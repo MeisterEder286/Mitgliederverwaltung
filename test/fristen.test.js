@@ -60,3 +60,13 @@ test('Abgeleitete Felder und Löschung eines Vermerks', () => {
   assert.strictEqual(l.geloescht_am, '2026-10-25');
   assert.strictEqual(l.eingesehen_am, null);
 });
+
+test('Funktion heute beendet: Ampel und Nachweisliste sofort ohne die Person, Löschfrist läuft ab heute', () => {
+  const { g, daten, konfig } = ladeFachdaten();
+  const heute = '2026-10-25';
+  assert.ok(g.Fristen.uebersicht(daten, heute, konfig).personen.some(p => p.mitglied_id === 12));
+  daten.Funktion.filter(f => f.mitglied_id === 12 && !f.bis).forEach(f => { f.bis = heute; });
+  assert.strictEqual(g.Fristen.ampelFuer(12, daten, heute, konfig), null);
+  assert.ok(!g.Fristen.uebersicht(daten, heute, konfig).personen.some(p => p.mitglied_id === 12));
+  assert.strictEqual(g.Fristen.zuLoeschenAb(12, daten, FZ, heute), '2027-01-25');
+});

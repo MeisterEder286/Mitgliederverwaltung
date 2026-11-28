@@ -176,11 +176,11 @@ var BerichteModul = (function () {
     var arten = Bereichsdaten.index(d.Funktionsart, 'funktionsart_id');
     return (d.Abteilung || []).map(function (a) {
       var zug = (d.Abteilungszugehoerigkeit || []).filter(function (z) {
-        return z.abteilung_id === a.abteilung_id && Mitgliedschaft.laeuft(z.eintrittsdatum || '0000-01-01', z.austrittsdatum, bd.heute) && m[z.mitglied_id];
+        return z.abteilung_id === a.abteilung_id && Mitgliedschaft.aktuell(z.eintrittsdatum || '0000-01-01', z.austrittsdatum, bd.heute) && m[z.mitglied_id];
       });
       var leitung = (d.Funktion || []).filter(function (f) {
         var fa = arten[f.funktionsart_id];
-        return f.abteilung_id === a.abteilung_id && Mitgliedschaft.laeuft(f.von, f.bis, bd.heute) && fa && /abteilungsleit/i.test(fa.bezeichnung);
+        return f.abteilung_id === a.abteilung_id && Mitgliedschaft.aktuell(f.von, f.bis, bd.heute) && fa && /abteilungsleit/i.test(fa.bezeichnung);
       }).map(function (f) { return { name: Bereichsdaten.name(m[f.mitglied_id]), seit: f.von }; });
       return { abteilung_id: a.abteilung_id, bezeichnung: a.bezeichnung, blsv_sportart: a.blsv_sportart || null,
         meldepflichtig: a.meldepflichtig === true, aktiv_abteilung: a.aktiv !== false,
