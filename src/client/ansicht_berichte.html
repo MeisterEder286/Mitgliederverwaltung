@@ -42,6 +42,7 @@
   }
   function datumEingabe(titel, iso) {
     var l = eingabe(titel, 'text', A.datum(iso), { placeholder: 'TT.MM.JJJJ', inputMode: 'numeric' });
+    A.datumshilfe(l.eingabe);
     l.iso = function () { return A.isoDatum(l.eingabe.value); };
     return l;
   }

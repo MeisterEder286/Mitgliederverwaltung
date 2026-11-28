@@ -101,4 +101,10 @@ test('ausFormular: Texte aus Formularen typgerecht wandeln', () => {
   assert.deepStrictEqual(m, { beitragskonto_id: 7, geburtsdatum: '2004-05-03', plz: '084061', ehrenmitglied: false, version: 'x' });
   assert.strictEqual(g.Werte.ausFormular('Beitragsart', { betrag: '5,00' }).betrag, 5);
   assert.strictEqual(g.Werte.ausFormular('Beitragsart', { betrag: 'abc' }).betrag, 'abc');
+  // Kurzform mit zweistelligem Jahr wird zur Langform ergänzt; Geburtsdaten nie in der Zukunft
+  const jj = (new Date().getFullYear() + 1) % 100, zwei = ('0' + jj).slice(-2);
+  const k = rein(g.Werte.ausFormular('Mitglied', { geburtsdatum: '1.2.' + zwei, sterbedatum: '1.1.26' }));
+  assert.deepStrictEqual(k, { geburtsdatum: (1900 + jj) + '-02-01', sterbedatum: '2026-01-01' });
+  assert.strictEqual(g.Werte.ausFormular('Mitgliedschaftszeitraum', { eintrittsdatum: '3.4.85' }).eintrittsdatum, '1985-04-03');
+  assert.strictEqual(g.Werte.ausFormular('Mitgliedschaftszeitraum', { eintrittsdatum: '3.4.' + zwei }).eintrittsdatum, (2000 + jj) + '-04-03');
 });

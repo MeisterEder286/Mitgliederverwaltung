@@ -81,7 +81,7 @@
     zeichne: function (ziel) {
       ziel.appendChild(A.el('h1', 'Auswertungen'));
       var o = zustand.optionen;
-      var stichtag = A.el('input', null, { type: 'text', value: A.datum(o.stichtag || A.startdaten.heute || A.heute()), placeholder: 'TT.MM.JJJJ', inputMode: 'numeric' });
+      var stichtag = A.datumshilfe(A.el('input', null, { type: 'text', value: A.datum(o.stichtag || A.startdaten.heute || A.heute()), placeholder: 'TT.MM.JJJJ', inputMode: 'numeric' }));
       var grenzen = A.el('input', null, { type: 'text', value: o.grenzen, inputMode: 'numeric' });
       var vorgabe = A.el('select', null, { aria: { label: 'Vorgabe Altersgrenzen' } }, [
         A.el('option', 'Vorgabe wählen …', { value: '' }), A.el('option', 'BLSV (bis 14 / 15–18 / 19–26 / ab 27)', { value: '14, 18, 26' }),

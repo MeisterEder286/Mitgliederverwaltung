@@ -742,7 +742,7 @@
   // ------------------------------------------------------------------ SEPA
 
   function zeigeSepa(ziel) {
-    var datum = A.el('input', null, { type: 'text', id: 'fin-sepa-datum', placeholder: 'TT.MM.JJJJ', inputMode: 'numeric' });
+    var datum = A.datumshilfe(A.el('input', null, { type: 'text', id: 'fin-sepa-datum', placeholder: 'TT.MM.JJJJ', inputMode: 'numeric' }));
     var datumFeld = A.el('label', null, { className: 'fin-feld', htmlFor: 'fin-sepa-datum' }, [A.el('span', 'Einzugsdatum (leer = laut Sollstellung)'), datum]);
     var ergebnis = A.el('div');
     // Umfang (aus Access: Jahresbeitragseinzug / „Laufender Einzug“ für Nachzügler)

@@ -179,7 +179,10 @@ Bausteine in `client/kern` (Auszug):
   erfolgreichem Speichern `formular.gespeichert()` aufrufen (`App.speichere` tut das selbst).
   Felder mit `pflicht` → Hinweis „* Pflichtfeld“ am Formularende. Datumsfelder (`typ: 'datum'`) setzen beim Tippen
   reiner Ziffern die Punkte und vereinheitlichen beim Verlassen (`App.normalisiereDatum`: „1.1.2026“,
-  „01012026“, „2026-01-01“ → „01.01.2026“; zweistellige Jahre werden nicht geraten und bleiben unverändert).
+  „01012026“, „2026-01-01“, Kurzform „1.1.26“/„010126“ → „01.01.2026“). Zweistellige Jahre ergänzt
+  `App.vollesJahr`: 20JJ bis 20 Jahre voraus, sonst 19JJ; Geburtsdaten (Feldname mit „geburt“ oder
+  `vergangenheit: true`) nie nach dem laufenden Jahr. `App.isoDatum` versteht die Kurzform ebenfalls,
+  `App.datumshilfe(input)` gibt es auch für einzelne Datumsfelder; serverseitig gilt dieselbe Regel in `Werte.ausFormular`.
 - `App.tabelle(spalten, zeilen, { karten: true, kartenTitel: 'feld' })` – unter 600 px jede Zeile als Karte
   (nur CSS, Spaltentitel aus `td[data-titel]`, `kartenTitel`-Zelle als fette Überschrift); statt der Spaltenköpfe
   erscheint dort die Auswahl „Sortieren nach“. Klickbare Zeilen bleiben per Tastatur bedienbar.
