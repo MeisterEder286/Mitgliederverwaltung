@@ -69,7 +69,7 @@ var Verwaltung = (function () {
         return;
       }
       var passend = (basis.tabs.Funktion || []).some(function (f) {
-        if (f.mitglied_id !== b.mitglied_id || !Mitgliedschaft.laeuft(f.von, f.bis, h)) return false;
+        if (f.mitglied_id !== b.mitglied_id || !Mitgliedschaft.aktuell(f.von, f.bis, h)) return false;
         var name = String((arten[f.funktionsart_id] || {}).bezeichnung || '');
         var amtOk = AMT_ZU_ROLLE[b.rolle].some(function (a) { return name.indexOf(a) === 0; });
         if (!amtOk) return false;

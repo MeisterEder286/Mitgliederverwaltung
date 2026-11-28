@@ -476,3 +476,28 @@ test('E-Mail-Verteiler Abteilungsleiter: nur „Meine Abteilung“, nur Adressen
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('Abteilung heute beenden: Person sofort ohne diese Abteilung (Detail, Liste, Filter)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1000 });
+  try {
+    const p = ui.page;
+    const zug = ui.objekte('Abteilungszugehoerigkeit');
+    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && zug.filter(z => z.mitglied_id === x.mitglied_id && !z.austrittsdatum).length === 1);
+    const z = zug.find(x => x.mitglied_id === m.mitglied_id && !x.austrittsdatum);
+    await p.evaluate(id => App.zeige('mitglied', { id }), m.mitglied_id);
+    await p.waitForSelector('.mv-kopf');
+    await p.getByRole('tab', { name: 'Mitgliedschaft & Abteilungen' }).click();
+    const beenden = p.locator('[role=tabpanel] button', { hasText: 'beenden' });
+    await beenden.first().waitFor();
+    assert.strictEqual(await beenden.count(), 1);
+    await beenden.click();
+    await p.waitForSelector('dialog');
+    await p.locator('dialog button', { hasText: 'Beenden' }).click();
+    await p.waitForSelector('dialog', { state: 'detached' });
+    assert.ok(ui.objekte('Abteilungszugehoerigkeit').some(x => x.zugehoerigkeit_id === z.zugehoerigkeit_id && x.austrittsdatum));
+    await p.waitForFunction(() => !document.querySelector('[role=tabpanel] button.klein') || ![...document.querySelectorAll('[role=tabpanel] button')].some(b => b.textContent === 'beenden'));
+    const abt = await p.evaluate(id => App.daten.liste('mitglieder').find(x => x.mitglied_id === id).abteilungen, m.mitglied_id);
+    assert.ok(!abt.includes(z.abteilung_id), 'abgeleitete Abteilungen ohne die beendete');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

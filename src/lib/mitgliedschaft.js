@@ -50,6 +50,15 @@ var Mitgliedschaft = (function () {
     return !bis || bis >= stichtag;
   }
 
+  /**
+   * Läuft ein Zeitraum heute noch, für Ansichten des aktuellen Stands? Anders als laeuft() gilt ein Ende am
+   * heutigen Tag schon als beendet: Beenden schlägt heute als Ende vor, und danach soll der Eintrag sofort aus
+   * Listen, Ampeln und Filtern verschwinden. Stichtagsauswertungen und Zugriffsrechte nutzen weiter laeuft().
+   */
+  function aktuell(von, bis, heute) {
+    return laeuft(von, bis, heute) && (!bis || bis > heute);
+  }
+
   function endeVon(z) { return z.austrittsdatum || z.austritt_wirksam || null; }
 
   /** Zeiträume einer Person, nach Eintritt sortiert. */
@@ -157,7 +166,7 @@ var Mitgliedschaft = (function () {
     volleMonate: volleMonate, volleJahre: volleJahre, alter: alter, alterImJahr: alterImJahr,
     laeuft: laeuft, endeVon: endeVon, zeitraeumeVon: zeitraeumeVon, laufenderZeitraum: laufenderZeitraum,
     status: status, mitgliedSeit: mitgliedSeit, gekuendigt: gekuendigt, mitgliedsjahre: mitgliedsjahre,
-    funktionsjahre: funktionsjahre, istJugend: istJugend, laufendeFunktionen: laufendeFunktionen,
+    funktionsjahre: funktionsjahre, istJugend: istJugend, laufendeFunktionen: laufendeFunktionen, aktuell: aktuell,
     plusMonate: plusMonate, plusTage: plusTage
   };
 })();

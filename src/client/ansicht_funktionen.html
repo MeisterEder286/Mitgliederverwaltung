@@ -111,10 +111,9 @@
     ziel.appendChild(A.abschnitt('Funktionen', knoepfe, 'h1'));
     ziel.appendChild(A.el('p', 'Erfasst wird nur, wer ein Amt oder eine Tätigkeit übernimmt (Trainer, Betreuer, Abteilungsleitung, Vorstandschaft). Einträge haben ein Von- und Bis-Datum und werden nie überschrieben.', { className: 'leise' }));
     var alle = A.daten.liste('funktionen');
-    // Beenden setzt „bis“ standardmäßig auf heute. Eine Funktion mit erreichtem Ende gilt hier als beendet,
-    // sonst bliebe sie bis morgen unter „Laufende Funktionen“ stehen.
+    // H().laeuft: ein Ende am heutigen Tag gilt schon als beendet (Beenden schlägt heute vor).
     var h = H().heute();
-    var laufend = alle.filter(function (f) { return H().laeuft(f.von, f.bis) && (!f.bis || f.bis > h); });
+    var laufend = alle.filter(function (f) { return H().laeuft(f.von, f.bis); });
     var beendet = alle.filter(function (f) { return f.bis && f.bis <= h; });
 
     var nameSp = { feld: 'mitglied_id', titel: 'Name', wert: function (f) { return A.name(H().mitglied(f.mitglied_id)); }, sort: function (f) { return A.name(H().mitglied(f.mitglied_id)); } };

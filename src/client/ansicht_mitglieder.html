@@ -157,7 +157,8 @@
     marke.appendChild(document.createTextNode(statusText(m)));
     return marke;
   }
-  function laeuft(von, bis) { var h = heute(); return (!von || von <= h) && (!bis || bis >= h); }
+  // Aktueller Stand: ein Ende am heutigen Tag gilt schon als beendet (wie Mitgliedschaft.aktuell auf dem Server).
+  function laeuft(von, bis) { var h = heute(); return (!von || von <= h) && (!bis || bis > h); }
   function zugehoerigkeitenVon(id) { return A.daten.liste('zugehoerigkeiten').filter(function (z) { return z.mitglied_id === id; }); }
   function funktionenVon(id) { return A.daten.liste('funktionen').filter(function (f) { return f.mitglied_id === id; }); }
   function altersklasse(alter) {

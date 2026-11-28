@@ -188,7 +188,7 @@ var SnapshotKern = (function () {
   function fzAmpel(mitgliedId, ix, heute) {
     var pflicht = (ix.funktionenJe[mitgliedId] || []).some(function (f) {
       var art = ix.funktionsart[f.funktionsart_id];
-      return art && art.fz_pflichtig === true && Mitgliedschaft.laeuft(f.von, f.bis, heute);
+      return art && art.fz_pflichtig === true && Mitgliedschaft.aktuell(f.von, f.bis, heute);
     });
     if (!pflicht) return null;
     var beste = null;
@@ -387,10 +387,10 @@ var SnapshotKern = (function () {
       o.jugend = Mitgliedschaft.istJugend(m.geburtsdatum, heute, isFinite(bisAlter) && ix.konfig.jugend_bis_alter !== '' && ix.konfig.jugend_bis_alter !== undefined ? bisAlter : 17);
     }
     o.abteilungen = (ix.zugehJe[id] || []).filter(function (a) {
-      return Mitgliedschaft.laeuft(a.eintrittsdatum || '0000-01-01', a.austrittsdatum, heute) && zeileSichtbar('Abteilungszugehoerigkeit', a, kreis, ktx);
+      return Mitgliedschaft.aktuell(a.eintrittsdatum || '0000-01-01', a.austrittsdatum, heute) && zeileSichtbar('Abteilungszugehoerigkeit', a, kreis, ktx);
     }).map(function (a) { return a.abteilung_id; });
     o.funktionen_laufend = (ix.funktionenJe[id] || []).filter(function (f) {
-      return Mitgliedschaft.laeuft(f.von, f.bis, heute) && zeileSichtbar('Funktion', f, kreis, ktx);
+      return Mitgliedschaft.aktuell(f.von, f.bis, heute) && zeileSichtbar('Funktion', f, kreis, ktx);
     }).map(function (f) { return f.funktionsart_id; });
     if (hat(sicht, 'hochsensibel')) o.fz_ampel = fzAmpel(id, ix, heute);
     return o;

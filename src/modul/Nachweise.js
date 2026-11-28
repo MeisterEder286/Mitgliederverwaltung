@@ -115,7 +115,7 @@ var NachweiseModul = (function () {
       }
       if (fehler.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', fehler);
       // Bezug zu einer laufenden nachweispflichtigen Funktion (nur informativ)
-      var pf = Fristen.pflichtigeFunktionen(id, basis.tabs).filter(function (f) { return !f.bis || f.bis >= heute(); });
+      var pf = Fristen.pflichtigeFunktionen(id, basis.tabs).filter(function (f) { return !f.bis || f.bis > heute(); });
       var gewuenscht = Number(eingabe.funktion_id);
       werte.funktion_id = pf.some(function (f) { return f.funktion_id === gewuenscht; }) ? gewuenscht : (pf[0] ? pf[0].funktion_id : null);
       var abg = Fristen.abgeleitet(werte, basis.tabs, art, heute(), basis.konfig);

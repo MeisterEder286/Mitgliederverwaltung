@@ -60,3 +60,11 @@ test('Jugend, Datumsrechnung', () => {
   assert.strictEqual(M.plusMonate('2021-10-18', 60), '2026-10-18');
   assert.strictEqual(M.plusTage('2026-12-31', 1), '2027-01-01');
 });
+
+test('aktuell: Ende am heutigen Tag gilt schon als beendet, laeuft() zählt den Tag noch mit', () => {
+  assert.strictEqual(M.laeuft('2020-01-01', '2026-10-25', '2026-10-25'), true);
+  assert.strictEqual(M.aktuell('2020-01-01', '2026-10-25', '2026-10-25'), false);
+  assert.strictEqual(M.aktuell('2020-01-01', '2026-10-26', '2026-10-25'), true);
+  assert.strictEqual(M.aktuell('2020-01-01', null, '2026-10-25'), true);
+  assert.strictEqual(M.aktuell('2026-10-26', null, '2026-10-25'), false);
+});

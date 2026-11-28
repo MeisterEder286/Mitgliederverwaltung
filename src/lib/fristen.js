@@ -24,7 +24,9 @@ var Fristen = (function () {
   function liste(daten, tab) { return (daten && daten[tab]) || []; }
   function nachId(rows, feld) { var m = {}; rows.forEach(function (r) { m[r[feld]] = r; }); return m; }
   function istFz(art) { return !!art && art.kategorie === 'Führungszeugnis'; }
-  function laeuft(f, tag) { return !!f.von && f.von <= tag && (!f.bis || f.bis >= tag); }
+  // Ende am Tag selbst gilt als beendet (wie Mitgliedschaft.aktuell): nach „Funktion beenden“ mit heute
+  // fällt die Person sofort aus Ampel und Nachweisliste, und die Löschfrist beginnt.
+  function laeuft(f, tag) { return !!f.von && f.von <= tag && (!f.bis || f.bis > tag); }
 
   /** Wiedervorlagedatum: FZ = eingesehen_am + Monate (Qualifikationsart vor _Konfig), sonst gueltig_bis. */
   function wiedervorlage(q, art, konfig) {
@@ -52,7 +54,7 @@ var Fristen = (function () {
    */
   function zuLoeschenAb(personId, daten, art, heute) {
     var fs = pflichtigeFunktionen(personId, daten);
-    if (fs.some(function (f) { return !f.bis || f.bis >= heute; })) return null;
+    if (fs.some(function (f) { return !f.bis || f.bis > heute; })) return null;
     if (!fs.length) return heute;
     var letztesEnde = fs.map(function (f) { return f.bis; }).sort().pop();
     var monate = art && art.loeschfrist_monate !== null && art.loeschfrist_monate !== undefined ? Number(art.loeschfrist_monate) : 3;
