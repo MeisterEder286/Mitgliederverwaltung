@@ -1,0 +1,647 @@
+<!--
+  hilfe – Erklärungen zu Fachbegriffen in der ganzen Oberfläche (eingebunden in client/index direkt nach client/kern).
+
+  Zweck:      Ein Begriffslexikon (App.HILFE) und ein kleines „i“ neben Überschriften, Spaltenköpfen, Feldnamen und
+              Kacheln, deren Text im Lexikon steht. Darüberfahren mit der Maus zeigt die Kurzerklärung (title),
+              Klick oder Tippen öffnet eine Infoblase mit der ausführlichen Erklärung. Unter Reiterleisten steht für
+              den gewählten Reiter eine Zeile „Worum geht es hier?“.
+  Datenquelle: keine – reine Texte in dieser Datei.
+  Wer darf:   –
+  Besonderheiten:
+    - Die Hilfe wird automatisch angebracht (MutationObserver auf document.body): Ansichten müssen nichts tun.
+      Zugeordnet wird über den sichtbaren Text (Groß-/Kleinschreibung, Umlaute, „*“, „:“, Zähler wie „(12)“,
+      Jahreszahlen und Sortierpfeile am Ende egal). Ausdrücklich geht es mit data-hilfe="schluessel".
+    - Der „i“-Knopf hat keinen Textinhalt (Zeichen per CSS), damit textContent der Überschriften unverändert bleibt;
+      in Überschriften/Beschriftungen ist er aria-hidden (zugänglicher Name bleibt gleich), die Kurzerklärung steht
+      dann als aria-description am Element. Die Zeile unter den Reitern ist voll per Tastatur bedienbar.
+    - Innerhalb von Knöpfen (Kacheln, Reiter, Navigation) kein verschachtelter Knopf, dort nur title.
+    - Fußzeile: „Erklärungen ausblenden/einblenden“ (je Browser gemerkt, localStorage – nur Bequemlichkeit).
+    - Texte nur über textContent (keine HTML-Einschleusung).
+-->
+<style>
+  .hilfe-i {
+    display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+    width: 20px; height: 20px; min-height: 0; margin: 0 0 0 6px; padding: 0;
+    border: 1.5px solid var(--akzent); border-radius: 50%; background: var(--grund); color: var(--akzent-dunkel);
+    font: 700 13px/1 Georgia, "Times New Roman", serif; font-style: italic; cursor: help; flex: 0 0 auto;
+    position: relative;
+  }
+  .hilfe-i::before { content: "i"; }
+  /* größere Tippfläche ohne größeres Zeichen (Bedienflächen ≥ 44 px) */
+  .hilfe-i::after { content: ""; position: absolute; inset: -12px; }
+  .hilfe-i:hover, .hilfe-i[aria-expanded="true"] { background: var(--akzent); color: var(--akzent-text); }
+  h1 .hilfe-i { width: 22px; height: 22px; font-size: 14px; }
+  th .hilfe-i { width: 17px; height: 17px; font-size: 11px; margin-left: 4px; }
+  .hilfe-blase {
+    position: absolute; z-index: 40; width: min(380px, calc(100vw - 24px));
+    background: var(--grund); color: var(--text); border: 1px solid var(--akzent); border-radius: var(--radius);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2); padding: 12px 40px 12px 14px; font-size: 0.92rem; font-weight: 400;
+    line-height: 1.45; text-align: left; white-space: normal; letter-spacing: normal;
+  }
+  .hilfe-blase strong { display: block; margin: 0 0 4px; font-size: 1rem; }
+  .hilfe-blase p { margin: 0 0 6px; }
+  .hilfe-blase p:last-child { margin-bottom: 0; }
+  .hilfe-blase ul { margin: 0 0 6px; padding-left: 18px; }
+  .hilfe-blase .hilfe-zu {
+    position: absolute; top: 4px; right: 4px; width: 36px; height: 36px; border: 0; background: none;
+    font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-leise); border-radius: var(--radius);
+  }
+  .hilfe-blase .hilfe-zu:hover { background: var(--hover); }
+  .hilfe-zeile {
+    display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 12px; padding: 8px 12px;
+    background: var(--flaeche); border-left: 3px solid var(--akzent); border-radius: 0 var(--radius) var(--radius) 0;
+    font-size: 0.88rem; color: var(--text-leise);
+  }
+  .hilfe-zeile .hilfe-i { margin: 1px 0 0; }
+  .hilfe-aus .hilfe-i, .hilfe-aus .hilfe-zeile { display: none !important; }
+  .hilfe-schalter { background: none; border: 0; padding: 0; min-height: 44px; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+  @media print { .hilfe-i, .hilfe-zeile, .hilfe-blase, .hilfe-schalter { display: none !important; } }
+</style>
+<script>
+(function () {
+  'use strict';
+  var App = window.App;
+
+  /*
+   * Begriffslexikon. Schlüssel → { titel, kurz, lang, begriffe }.
+   *   kurz      ein Satz – erscheint beim Darüberfahren und unter Reitern
+   *   lang      ausführlich; Absätze mit Leerzeile, Aufzählung mit „• “ am Zeilenanfang
+   *   begriffe  sichtbare Texte (Überschrift, Spalte, Feld, Kachel, Reiter), bei denen das „i“ erscheint
+   */
+  var HILFE = {
+    // ---------------------------------------------------------------- Ansichten / Bereiche
+    start: { titel: 'Start', begriffe: ['Start'],
+      kurz: 'Ihre Startseite: wichtige Zahlen, Schnellsuche und was gerade zu erledigen ist.',
+      lang: 'Die Kacheln zeigen, was für Ihre Rolle wichtig ist. Ein Klick auf eine Kachel öffnet die passende Liste.\n\n' +
+        'Eine grau gestrichelte Kachel mit 0 bedeutet: Hier ist gerade nichts zu tun.' },
+    dashboard: { titel: 'Dashboard', begriffe: ['Dashboard'],
+      kurz: 'Der Verein auf einen Blick: Mitgliederentwicklung, Beiträge, Ehrungen und Altersstruktur – nur Zahlen, keine Namen.',
+      lang: 'Oben lässt sich das Jahr wählen. Zu jedem Diagramm gibt es die Zahlen auch als aufklappbare Tabelle.\n\n' +
+        'Die gestrichelte Linie im Mitgliederverlauf ist das Vorjahr zum Vergleich.' },
+    mitglieder: { titel: 'Mitglieder', begriffe: ['Mitglieder', 'Meine Abteilung'],
+      kurz: 'Alle Mitglieder mit Suche, Filter und Sortierung. Ein Klick auf eine Zeile öffnet die Person.',
+      lang: 'Suche nach Name, Mitgliedsnummer oder Ort – Umlaute sind egal (Müller = Mueller).\n\n' +
+        'Ganz unten finden Sie Listen zum Drucken/Exportieren und den E-Mail-Verteiler.' },
+    familien: { titel: 'Familien', begriffe: ['Familien'],
+      kurz: 'Familien- und Ehegattenbeiträge: wer gehört dazu, wer fällt wegen des Alters heraus, was passt nicht zu den Regeln.',
+      lang: 'Eine Familie zahlt gemeinsam einen Pauschalbetrag statt Einzelbeiträgen. Kinder zählen nur bis zu einer ' +
+        'Altersgrenze mit (bei Schule/Studium/Ausbildung länger).\n\nAm besten einmal im Herbst „Fallen heraus“ prüfen.' },
+    funktionen: { titel: 'Funktionen', begriffe: ['Funktionen', 'Trainer & Funktionen'],
+      kurz: 'Ämter und Aufgaben im Verein (z. B. Trainer, Kassier, Abteilungsleiter) mit Beginn und Ende.',
+      lang: 'Funktionen werden nie gelöscht, sondern beendet – so bleibt die Ämterhistorie erhalten (wichtig für Ehrungen).\n\n' +
+        'Manche Funktionen verlangen einen Nachweis, z. B. ein erweitertes Führungszeugnis bei Arbeit mit Kindern.' },
+    nachweise: { titel: 'Nachweise', begriffe: ['Nachweise', 'Nachweise & Lizenzen'],
+      kurz: 'Führungszeugnisse, Trainerlizenzen und Kurse – wer hat was, was läuft ab, was muss gelöscht werden.',
+      lang: 'Beim Führungszeugnis wird nur vermerkt, DASS und WANN es eingesehen wurde – niemals der Inhalt, keine Kopie ' +
+        '(§ 72a SGB VIII).\n\nDie Ampel zeigt: grün = gültig, gelb = läuft bald ab, rot = fehlt oder abgelaufen.' },
+    ehrungen: { titel: 'Ehrungen', begriffe: ['Ehrungen', 'Ehrung'],
+      kurz: 'Wer ist wann für eine Ehrung fällig (z. B. 25 Jahre Mitgliedschaft)? Jahresliste, Verleihung, Urkunden.',
+      lang: 'Ablauf: Jahresliste prüfen → „übernehmen“ → nach der Versammlung „verliehen“ eintragen.\n\n' +
+        'Eine Ehrung wird nie doppelt vergeben. Verpasste Ehrungen erscheinen als Nachholung.' },
+    finanzen: { titel: 'Finanzen', begriffe: ['Finanzen'],
+      kurz: 'Beiträge: wer zahlt von welchem Konto, was ist gefordert (Soll), was ist eingegangen (Ist), SEPA-Einzug.',
+      lang: 'Der Jahresablauf in Kürze:\n' +
+        '• Sollstellungen anlegen (einmal je Jahr): Für jedes Konto wird festgehalten, wie viel es zahlen muss.\n' +
+        '• SEPA-Lauf: Datei für das Online-Banking erzeugen, die Beiträge werden abgebucht.\n' +
+        '• Danach als bezahlt buchen, Rücklastschriften erfassen, ggf. mahnen.' },
+    konto: { titel: 'Beitragskonto', begriffe: ['Beitragskonto', 'Konto'],
+      kurz: 'Ein Beitragskonto ist die Bankverbindung (oder Überweisung/bar), über die ein oder mehrere Mitglieder ihren Beitrag zahlen.',
+      lang: 'Mehrere Personen können über dasselbe Konto zahlen, z. B. Kinder über das Konto der Eltern. Jedes Konto hat ' +
+        'einen Kontoinhaber und – bei Lastschrift – ein SEPA-Mandat.' },
+    korrespondenz: { titel: 'Schreiben', begriffe: ['Schreiben'],
+      kurz: 'Briefe und E-Mails an Mitglieder aus Vorlagen (Aufnahmebestätigung, Rechnung, Mahnung …).',
+      lang: 'Ablauf: Vorlage wählen → Empfänger wählen → Vorschau → drucken bzw. senden. Es wird nie automatisch etwas ' +
+        'verschickt. Jedes Schreiben bleibt beim Mitglied gespeichert und kann nachgedruckt werden.' },
+    notizen: { titel: 'Notizen', begriffe: ['Notizen'],
+      kurz: 'Vermerke zu Personen und Konten, z. B. Telefonate oder Rückfragen, mit optionaler Wiedervorlage.',
+      lang: 'Bitte nur sachliche Vermerke – keine Gesundheitsdaten oder andere besonders schützenswerte Angaben. ' +
+        'Betroffene haben ein Auskunftsrecht, Notizen stehen auch in der Datenschutz-Auskunft.' },
+    berichte: { titel: 'Berichte', begriffe: ['Berichte'],
+      kurz: 'Fertige Berichte: Meldung an den BLSV, Jahresvergleich, Geburtstage, Jubiläen, Ein- und Austritte.' },
+    auswertungen: { titel: 'Auswertungen', begriffe: ['Auswertungen'],
+      kurz: 'Frei einstellbare Statistiken: Altersgruppen, Entwicklung, Abteilungen, Beitragsstruktur, Mitgliederlisten.' },
+    datenschutz: { titel: 'Datenschutz', begriffe: ['Datenschutz'],
+      kurz: 'Einwilligungen, Anfragen von Betroffenen (DSGVO), Löschen und Protokoll – was das Gesetz von uns verlangt.' },
+    verwaltung: { titel: 'Verwaltung', begriffe: ['Verwaltung'],
+      kurz: 'Einrichtung des Programms: Benutzer und Rollen, Einstellungen, Stammdaten (Beitragsarten, Abteilungen …), Datenqualität.' },
+    messwerte: { titel: 'Messwerte', begriffe: ['Messwerte'],
+      kurz: 'Technische Messwerte: wie schnell das Programm antwortet. Nur für die technische Betreuung interessant.' },
+    beitritt: { titel: 'Beitritte importieren', begriffe: ['Beitritte importieren'],
+      kurz: 'Aufnahmeanträge aus Dateien (Access-XML) oder von der Homepage übernehmen, statt sie abzutippen.',
+      lang: 'Die Vorschau zeigt je Antrag die Personen, das Konto und Warnungen. Jeder Antrag wird ganz oder gar nicht ' +
+        'gespeichert. Danach am besten gleich die Aufnahmebestätigungen erstellen.' },
+
+    // ---------------------------------------------------------------- Finanzen
+    sollstellung: { titel: 'Sollstellung', begriffe: ['Sollstellung', 'Sollstellungen', 'Neue Sollstellungen', 'Sollstellungen des Kontos', 'Sollst.'],
+      kurz: 'Die Forderung „Konto X muss für Jahr J den Betrag B zahlen“ – sozusagen die Beitragsrechnung des Jahres.',
+      lang: '„Soll“ heißt: Das soll eingehen. Einmal im Jahr wird für jedes Beitragskonto eine Sollstellung angelegt – ' +
+        'erst als „Probelauf“ zum Prüfen, dann mit „Anlegen“.\n\n' +
+        'Sie wird danach nicht mehr nachgerechnet: Ändert sich später Beitrag oder Familie, bleibt die Forderung des ' +
+        'Jahres wie sie war. Der SEPA-Lauf bucht genau diese Beträge ab.\n\n' +
+        'Neue Mitglieder im Lauf des Jahres bekommen ihre Sollstellung über „Nachzügler anlegen“.' },
+    soll: { titel: 'Soll', begriffe: ['Soll', 'Soll gesamt', 'Beitragssoll', 'Jahressoll'],
+      kurz: 'Der Betrag, der eingehen soll (Summe der Sollstellungen).' },
+    ist: { titel: 'Ist', begriffe: ['Ist', 'eingegangen', 'Eingegangen', 'Eingegangener Betrag'],
+      kurz: 'Der Betrag, der tatsächlich eingegangen ist.' },
+    offen: { titel: 'Offen', begriffe: ['offen', 'Offen', 'Summe offen', 'offen aus Vorjahren'],
+      kurz: 'Noch nicht bezahlt: Soll minus Ist.' },
+    quote: { titel: 'Quote', begriffe: ['Quote'],
+      kurz: 'Anteil des Solls, der schon eingegangen ist (Ist ÷ Soll in Prozent).' },
+    saldo: { titel: 'Saldo', begriffe: ['Saldo'],
+      kurz: 'Differenz zweier Werte, z. B. Eintritte minus Austritte oder Soll minus Ist.' },
+    einzugsstand: { titel: 'Einzugsstand', begriffe: ['Einzugsstand'],
+      kurz: 'Überblick über das Beitragsjahr: wie viel gefordert, eingezogen und noch offen ist, Rücklastschriften und Mahnungen.' },
+    beitragsjahr: { titel: 'Beitragsjahr', begriffe: ['Beitragsjahr', 'Beitragsjahr und Berechnung'],
+      kurz: 'Das Kalenderjahr, für das ein Beitrag gilt. Oben neben dem Programmnamen steht das aktuelle Beitragsjahr.' },
+    sepa: { titel: 'SEPA-Lauf', begriffe: ['SEPA-Lauf', 'SEPA-Lastschrift', 'SEPA'],
+      kurz: 'Erzeugt die Lastschrift-Datei für das Online-Banking, mit der die Beiträge von den Konten abgebucht werden.',
+      lang: 'Ablauf:\n• „Probelauf“ – zeigt, wer abgebucht wird und wer warum nicht.\n• „XML erzeugen“ – Datei ' +
+        'herunterladen und im Online-Banking hochladen.\n• Danach „alle als bezahlt buchen“; Rücklastschriften einzeln erfassen.\n\n' +
+        'Es werden nur Sollstellungen mit Zahlweg Lastschrift und gültigem Mandat eingezogen.' },
+    mandat: { titel: 'SEPA-Mandat', begriffe: ['Mandat', 'SEPA-Mandat', 'SEPA-Mandat & Dokumente'],
+      kurz: 'Die unterschriebene Erlaubnis des Kontoinhabers, dass der Verein den Beitrag abbuchen darf.',
+      lang: 'Ohne gültiges Mandat darf nicht abgebucht werden. Ein Mandat verfällt, wenn es 36 Monate lang nicht genutzt wurde.\n\n' +
+        'Neuer Kontoinhaber = neues Mandat (neue Unterschrift nötig). Neue IBAN beim selben Inhaber: Das Mandat gilt weiter.' },
+    mandatsreferenz: { titel: 'Mandatsreferenz', begriffe: ['Mandatsreferenz'],
+      kurz: 'Eindeutige Kennung des Mandats. Steht auf dem Kontoauszug des Mitglieds. Wird vom System vergeben.' },
+    mandatsdatum: { titel: 'Mandatsdatum', begriffe: ['Mandatsdatum', 'Mandatsdatum (Unterschrift)', 'Mandat unterschrieben am'],
+      kurz: 'Datum, an dem der Kontoinhaber das SEPA-Mandat unterschrieben hat.' },
+    mandatsaenderung: { titel: 'Mandatsänderung', begriffe: ['Mandatsänderung'],
+      kurz: 'Hat sich die IBAN beim selben Inhaber geändert, meldet der nächste SEPA-Lauf das der Bank automatisch mit.' },
+    sequenz: { titel: 'Sequenz (FRST/RCUR)', begriffe: ['Sequenz', 'Seq.'],
+      kurz: 'Kennzeichen für die Bank: FRST = erste Abbuchung mit diesem Mandat, RCUR = Folgeabbuchung.',
+      lang: 'Das System setzt die Sequenz selbst. Nach einer Rücklastschrift oder Mandatsänderung kann wieder FRST nötig sein.' },
+    glaeubiger: { titel: 'Gläubiger-ID', begriffe: ['Gläubiger und Vereinskonto', 'Gläubiger-ID'],
+      kurz: 'Die Gläubiger-Identifikationsnummer des Vereins (von der Bundesbank) und das Konto, auf das die Beiträge gehen.' },
+    iban: { titel: 'IBAN', begriffe: ['IBAN', 'IBAN (maskiert)'],
+      kurz: 'Die internationale Kontonummer. Wird nur teilweise angezeigt; „aufdecken“ zeigt sie kurz ganz und wird protokolliert.' },
+    bic: { titel: 'BIC', begriffe: ['BIC'],
+      kurz: 'Kennung der Bank. Bei deutschen Konten meist nicht nötig.' },
+    zahlweg: { titel: 'Zahlweg', begriffe: ['Zahlweg'],
+      kurz: 'Wie gezahlt wird: Lastschrift (der Verein bucht ab), Überweisung (Mitglied überweist nach Rechnung) oder bar.' },
+    kontoinhaber: { titel: 'Kontoinhaber', begriffe: ['Inhaber', 'Kontoinhaber', 'Kontoinhaber (Nachname, Vorname)', 'Name des Kontoinhabers', 'Zahler', 'Mitgliedsnr. des Inhabers'],
+      kurz: 'Wem das Bankkonto gehört. Muss kein Mitglied sein (z. B. Großeltern zahlen für das Enkelkind).' },
+    ruecklastschrift: { titel: 'Rücklastschrift', begriffe: ['Rücklastschrift', 'Rücklastschriften', 'Rücklast.'],
+      kurz: 'Eine Abbuchung kam zurück – z. B. Konto gedeckt nicht, Konto aufgelöst oder Widerspruch des Inhabers.',
+      lang: 'Die Bank berechnet dafür eine Gebühr, die das System automatisch zur Forderung hinzurechnet. Danach ' +
+        'Mitglied anschreiben (Postausgang) und ggf. mahnen.' },
+    gebuehr: { titel: 'Gebühr', begriffe: ['Gebühr', 'Gebühren'],
+      kurz: 'Bankgebühr für eine Rücklastschrift, die an das Mitglied weiterberechnet wird.' },
+    mahnstufe: { titel: 'Mahnstufe', begriffe: ['Mahnstufe', 'Mahnst.', 'gemahnt'],
+      kurz: 'Wie oft schon gemahnt wurde: 0 = noch nicht, 1 = erste Mahnung, 2 = zweite usw.' },
+    widerspruch: { titel: 'Widerspruch / streitig', begriffe: ['Offen und streitig', 'Summe offen/strittig', 'offene/strittige Beiträge'],
+      kurz: 'Offene Beträge und solche, gegen die der Kontoinhaber Widerspruch eingelegt hat.' },
+    storniert: { titel: 'Storniert', begriffe: ['storniert'],
+      kurz: 'Die Forderung wurde aufgehoben und ist endgültig erledigt (wird nicht mehr eingezogen).' },
+    buchung: { titel: 'Buchung', begriffe: ['Buchung', 'Buchungsdatum', 'Gebucht'],
+      kurz: 'Eintrag einer Zahlung. Das Buchungsdatum ist der Tag, an dem das Geld eingegangen ist.' },
+    verwendungszweck: { titel: 'Verwendungszweck', begriffe: ['Verwendungszweck'],
+      kurz: 'Text, der beim Mitglied auf dem Kontoauszug steht.' },
+    konten: { titel: 'Konten', begriffe: ['Konten'],
+      kurz: 'Alle Beitragskonten: Bankverbindung, Zahlweg, Mandat und wer darüber zahlt.' },
+    gemeinschaft: { titel: 'Gemeinschaft', begriffe: ['Gemeinschaft', 'Gemeinschaften', 'Beitragsgemeinschaft', 'Pauschalen der Gemeinschaften'],
+      kurz: 'Mehrere Personen, die zusammen einen Pauschalbeitrag zahlen – eine Familie oder ein Ehepaar.',
+      lang: 'Statt jeder Einzelbeitrag gilt dann der Familien- bzw. Ehegattenbeitrag. Welche Pauschale gilt, steht unter „Regel“. ' +
+        'Die Regeln selbst werden unter Verwaltung → Stammdaten → Beitragsarten eingestellt.' },
+    regel: { titel: 'Regel', begriffe: ['Regel'],
+      kurz: 'Die Beitragsregel (Tarif), nach der eine Gemeinschaft zahlt, z. B. Familienbeitrag oder Ehegattenbeitrag.' },
+    festbetrag: { titel: 'Festbetrag', begriffe: ['Festbetrag', 'Festbetrag (€)'],
+      kurz: 'Fester Jahresbetrag, z. B. für eine Familie – ersetzt die Summe der Einzelbeiträge.' },
+    beitragsart: { titel: 'Beitragsart', begriffe: ['Beitragsart', 'Beitragsarten', 'Beitrag', 'Beiträge'],
+      kurz: 'Der Tarif einer Person, z. B. Erwachsener, Kind/Jugendlicher, Fördermitglied – mit dem Jahresbetrag.',
+      lang: 'Die Beitragsarten werden unter Verwaltung → Stammdaten gepflegt. Bei Tarifen mit Altersgrenze wechselt das ' +
+        'System zum Stichtag automatisch (siehe Tarifwechsel).' },
+    familienbeitrag: { titel: 'Familien-/Ehegattenbeitrag', begriffe: ['Familienbeitrag', 'Familien-/Ehegattenbeitrag', 'Ehegattenbeitrag', 'Familienbeitrag und Ausbildung'],
+      kurz: 'Pauschalbetrag für eine ganze Familie bzw. ein Ehepaar, statt Einzelbeiträgen.',
+      lang: 'Standard: Familienbeitrag = bis 2 Erwachsene und beliebig viele Kinder bis 18, mit Schule/Studium/Ausbildung ' +
+        'bis 25. Ehegattenbeitrag = 2 Erwachsene ohne Kinder. Die genauen Grenzen stehen in den Beitragsarten.' },
+    einzelbeitrag: { titel: 'Einzelbeitrag', begriffe: ['Einzelbeitrag', 'Einzelbeiträge zusätzlich'],
+      kurz: 'Der normale Beitrag einer einzelnen Person nach ihrer Beitragsart.' },
+    klaerliste: { titel: 'Klärliste', begriffe: ['Klärliste', 'Klärfälle', 'Klärliste: Fehler'],
+      kurz: 'Liste der Konten und Mitglieder, bei denen vor dem Einzug etwas geklärt werden muss.',
+      lang: 'Zum Beispiel: Mitglied ohne Beitragskonto, Kontoinhaber ausgetreten, IBAN ungültig, Mandat verfallen, ' +
+        'Anschrift unvollständig, Beitragsart passt nicht zum Alter.\n\n' +
+        '„Fehler“ verhindern den Einzug, „Warnungen“ sollte man sich ansehen.' },
+    schwere: { titel: 'Schwere', begriffe: ['Schwere'],
+      kurz: 'Fehler = muss behoben werden (sonst kein Einzug bzw. falsche Daten), Warnung = bitte prüfen.' },
+    tarifwechsel: { titel: 'Tarifwechsel', begriffe: ['Tarifwechsel', 'Tarifwechsel nach Alter'],
+      kurz: 'Wer wegen seines Alters zum Stichtag (meist 01.01.) in eine andere Beitragsart wechselt, z. B. Jugend → Erwachsener.',
+      lang: 'Das System schlägt die Wechsel vor; mit „Übernehmen“ werden sie gespeichert. Nur Beitragsarten mit ' +
+        'Altersgrenze werden gewechselt (Fördermitglied o. ä. bleibt).' },
+    beitragsaenderung: { titel: 'Beitragsänderung', begriffe: ['Beitragsänderung', 'Jahressoll bisher', 'Jahressoll neu', 'Konten mit neuem Beitrag'],
+      kurz: 'Neue Beitragshöhen ab dem 01.01. eines Jahres eintragen (nach Beschluss der Mitgliederversammlung).',
+      lang: 'Ablauf: Jahr wählen, neue Beträge eintragen → „Vorschau berechnen“ (alt/neu je Konto) → „Übernehmen“ → ' +
+        '„Vorabinformation erstellen“.\n\nGeht nur, solange es für das Jahr noch keine Sollstellungen gibt. Frühere ' +
+        'Jahre rechnen weiter mit dem alten Betrag.' },
+    rechnungen: { titel: 'Rechnungen', begriffe: ['Rechnungen'],
+      kurz: 'Offene Beiträge von Mitgliedern, die überweisen statt abbuchen zu lassen – daraus werden Rechnungen geschrieben.' },
+    jahresuebersicht: { titel: 'Jahresübersicht', begriffe: ['Jahresübersicht'],
+      kurz: 'Soll, Ist und Offen für alle Beitragsjahre auf einen Blick.' },
+    nachzuegler: { titel: 'Nachzügler', begriffe: ['Nachzügler', 'Laufender Einzug'],
+      kurz: 'Neue Mitglieder, die nach dem Jahreslauf eingetreten sind. Sie bekommen nachträglich eine Sollstellung und werden im nächsten SEPA-Lauf eingezogen.' },
+    vorabinformation: { titel: 'Vorabinformation', begriffe: ['Vorabinformation', 'SEPA-Vorabinformation'],
+      kurz: 'Ankündigung an den Kontoinhaber, wann welcher Betrag abgebucht wird – bei SEPA vorgeschrieben (Pre-Notification).' },
+    probelauf: { titel: 'Probelauf', begriffe: ['Probelauf'],
+      kurz: 'Zeigt, was passieren würde – ohne etwas zu speichern. Erst prüfen, dann ausführen.' },
+    nicht_im_lauf: { titel: 'Nicht im Lauf', begriffe: ['Nicht im Lauf', 'ausgeschlossen', 'übersprungen / Hinweise', 'Übersprungen / Hinweise'],
+      kurz: 'Diese Konten werden diesmal nicht berücksichtigt – der Grund steht jeweils dabei (z. B. kein Mandat, Betrag 0).' },
+    zahlungshistorie: { titel: 'Zahlungshistorie', begriffe: ['Zahlungshistorie (alle Jahre)', 'Zahlungen', 'Beitrag & Zahlungen'],
+      kurz: 'Alle Forderungen und Zahlungen über alle Jahre – auch über frühere Konten.' },
+    zusammensetzung: { titel: 'Zusammensetzung', begriffe: ['Zusammensetzung'],
+      kurz: 'Aus welchen Einzelbeträgen (Personen, Pauschale, Gebühren) sich der Betrag eines Kontos zusammensetzt.' },
+    differenz: { titel: 'Differenz', begriffe: ['Differenz'],
+      kurz: 'Unterschied zwischen zwei Werten, z. B. neu minus bisher.' },
+    kontrollliste: { titel: 'Prüfliste', begriffe: ['Prüfliste vor dem Export'],
+      kurz: 'Vor dem Erzeugen der Datei noch einmal prüfen: Summen, Anzahl und Auffälligkeiten.' },
+
+    // ---------------------------------------------------------------- Mitglieder
+    mitgliedsnummer: { titel: 'Mitgliedsnummer', begriffe: ['Mitgliedsnummer', 'Mitgliedsnummern'],
+      kurz: 'Eindeutige Nummer jedes Mitglieds. Wird vom System vergeben; bei Wiedereintritt bleibt die alte Nummer.' },
+    status: { titel: 'Status', begriffe: ['Status'],
+      kurz: 'Zustand eines Eintrags, z. B. beim Mitglied: aktiv, ausgetreten, verstorben; bei Sollstellungen: offen, bezahlt, gemahnt …' },
+    aktiv_passiv: { titel: 'aktiv / passiv', begriffe: ['passiv', 'Abteilung aktiv/passiv', 'davon passiv', 'Passive Mitglieder'],
+      kurz: 'Aktiv = treibt Sport in der Abteilung. Passiv = Mitglied ohne eigenen Sportbetrieb (unterstützend).' },
+    stammdaten_person: { titel: 'Stammdaten', begriffe: ['Stammdaten'],
+      kurz: 'Die Grunddaten: beim Mitglied Name, Anschrift, Geburtsdatum, Kontakt; in der Verwaltung die Auswahllisten (Beitragsarten, Abteilungen, Funktionsarten …).' },
+    mitgliedschaft: { titel: 'Mitgliedschaft', begriffe: ['Mitgliedschaft', 'Mitgliedschaft & Abteilungen'],
+      kurz: 'Eintritt, Austritt und Zeiträume der Mitgliedschaft im Verein sowie die Abteilungen.' },
+    eintritt: { titel: 'Eintritt', begriffe: ['Eintritt', 'Eintritte', 'Mitglied seit', 'Neumitglieder', 'Neuaufnahmen'],
+      kurz: 'Beginn der Mitgliedschaft. Zählt für Ehrungen ab dem letzten Eintritt.' },
+    austritt: { titel: 'Austritt', begriffe: ['Austritt', 'Austritte', 'Austrittsgrund', 'Wirksam zum'],
+      kurz: 'Ende der Mitgliedschaft. „Wirksam zum“ ist der Tag, ab dem die Person kein Mitglied mehr ist (laut Satzung meist Jahresende).' },
+    kuendigung: { titel: 'Kündigung eingegangen', begriffe: ['Kündigung eingegangen', 'Kündigung eingegangen am'],
+      kurz: 'Tag, an dem die Kündigung beim Verein angekommen ist – wichtig für die Kündigungsfrist.' },
+    wiedereintritt: { titel: 'Wiedereintritt', begriffe: ['Wiedereintritt', 'Wiedereintritt am', 'davon Wiedereintritte'],
+      kurz: 'Eine ausgetretene Person wird wieder Mitglied. Sie behält ihre alte Mitgliedsnummer – bitte nicht neu anlegen.' },
+    vertretung: { titel: 'Gesetzliche Vertretung', begriffe: ['Gesetzliche Vertretung'],
+      kurz: 'Bei Minderjährigen: wer für das Kind handelt (meist die Eltern). Schreiben und E-Mails gehen dorthin.' },
+    abteilung: { titel: 'Abteilung', begriffe: ['Abteilung', 'Abteilungen'],
+      kurz: 'Sportart bzw. Sparte im Verein (z. B. Fußball, Turnen). Ein Mitglied kann in mehreren Abteilungen sein.' },
+    ebene: { titel: 'Ebene', begriffe: ['Ebene', 'Ebene/Abteilung'],
+      kurz: 'Ob eine Funktion für den ganzen Verein (Vorstand) oder für eine Abteilung gilt.' },
+    zuordnen: { titel: 'Mitglied der Abteilung zuordnen', begriffe: ['Mitglied der Abteilung zuordnen'],
+      kurz: 'Ein bestehendes Vereinsmitglied in die eigene Abteilung aufnehmen.',
+      lang: 'Aus Datenschutzgründen gibt es keine Trefferliste: Nachname UND Mitgliedsnummer oder Geburtsdatum eingeben. ' +
+        'Nur bei genau einem Treffer kann zugeordnet werden.' },
+    wer_zahlt: { titel: 'Wer zahlt den Beitrag?', begriffe: ['Wer zahlt den Beitrag?'],
+      kurz: 'Über welches Beitragskonto die Person zahlt: eigenes neues Konto, Konto einer anderen Person (z. B. der Eltern) oder noch offen.',
+      lang: 'Gibt es die eingegebene IBAN schon, schlägt das System das vorhandene Konto vor. Für ein neues Konto mit ' +
+        'Lastschrift braucht es ein unterschriebenes SEPA-Mandat.' },
+    wer_tritt_bei: { titel: 'Wer tritt bei?', begriffe: ['Wer tritt bei?'],
+      kurz: 'Die neuen Personen erfassen. Mit „+ Weitere Person“ eine ganze Familie in einem Schritt aufnehmen.' },
+    jahrgang: { titel: 'Jahrgang', begriffe: ['Jahrgang', 'Jg.', 'Jahrgangsliste'],
+      kurz: 'Geburtsjahr. Die Jahrgangsliste zeigt alle Mitglieder eines oder mehrerer Geburtsjahre.' },
+    verteiler: { titel: 'E-Mail-Verteiler', begriffe: ['E-Mail-Verteiler'],
+      kurz: 'Zeigt E-Mail-Adressen zum Kopieren in das eigene Mailprogramm – es wird nichts gesendet.',
+      lang: 'Adressen immer ins Feld „BCC“ einfügen, damit Empfänger die anderen Adressen nicht sehen. Minderjährige sind ' +
+        'über die Adresse der gesetzlichen Vertretung enthalten. Für Newsletter den Haken „nur mit Einwilligung“ setzen.' },
+    listen: { titel: 'Listen & Export', begriffe: ['Listen & Export'],
+      kurz: 'Fertige Listen (Kontakt, Jahrgang, Geburtstage, Passive) zum Drucken oder als CSV für Excel.',
+      lang: 'Jeder Export wird protokolliert. Kontaktlisten bitte nicht in Messenger-Gruppen weitergeben.' },
+    ehrenmitglied: { titel: 'Ehrenmitglied', begriffe: ['Ehrenmitglied'],
+      kurz: 'Vom Verein ernanntes Ehrenmitglied – zahlt in der Regel keinen Beitrag.' },
+    dokumente: { titel: 'Dokumente', begriffe: ['Dokumente', 'Dokumente & Notizen', 'Dokumente & Schreiben', 'Ablage', 'Link (Google Drive)', 'Link zur PDF im Drive-Ordner'],
+      kurz: 'Verweise auf unterschriebene Unterlagen (Aufnahmeantrag, SEPA-Mandat) im Drive-Ordner und alle erstellten Schreiben.',
+      lang: 'Die Dateien selbst liegen im Google-Drive-Ordner des Vereins; hier wird nur der Link hinterlegt.' },
+
+    // ---------------------------------------------------------------- Familien
+    fallen_heraus: { titel: 'Fallen heraus', begriffe: ['Fallen heraus'],
+      kurz: 'Kinder, die im nächsten Jahr wegen der Altersgrenze (oder Ende der Ausbildung) nicht mehr im Familienbeitrag sind.',
+      lang: 'Wer Schule/Studium/Ausbildung nachweist, bekommt das voraussichtliche Ende eingetragen und bleibt bis dahin ' +
+        'drin. Die anderen auswählen → „Auf Einzelbeitrag umstellen“ → Anschreiben erstellen.' },
+    ausbildung: { titel: 'Ausbildung / Studium', begriffe: ['Ausbildung/Studium', 'Schule/Studium/Ausbildung', 'Ausbildung voraussichtl. bis', 'Ende Ausbildung (prognostiziert)', 'voraussichtlich bis', 'voraussichtlich bis (prognostiziert)', 'mit Ausbildung/Studium'],
+      kurz: 'Mit Nachweis über Schule, Studium oder Ausbildung zählen Kinder länger im Familienbeitrag (Standard bis 25).',
+      lang: '„Prognostiziert“ heißt: vom System geschätztes Ende, solange kein Datum eingetragen ist.' },
+    prognose: { titel: 'Prognose', begriffe: ['Prognose'],
+      kurz: 'Vorausschau auf die nächsten Jahre bei unverändertem Bestand.' },
+    abweichungen: { titel: 'Abweichungen', begriffe: ['Abweichungen'],
+      kurz: 'Gemeinschaften, die nicht zu ihrer Beitragsregel passen – z. B. zu viele Erwachsene, Kind über der Altersgrenze, falscher Betrag.',
+      lang: 'Speichern ist trotzdem möglich; die Liste dient zum Prüfen. Das Alter zählt zum Stichtag (01.01.). Dieselben ' +
+        'Punkte stehen auch in Verwaltung → Datenqualität.' },
+    nachweis_vorgelegt: { titel: 'Nachweis vorgelegt', begriffe: ['Nachweis vom', 'Nachweis vorgelegt am', 'Nachweis anfordern'],
+      kurz: 'Wann ein Schul-, Studien- oder Ausbildungsnachweis vorgelegt wurde (für den Familienbeitrag).' },
+    regeln_zuordnen: { titel: 'Regeln zuordnen', begriffe: ['Regeln zuordnen', 'Eingestellte Regeln'],
+      kurz: 'Für Gemeinschaften ohne Regel schlägt das System den passenden Tarif vor. Häkchen prüfen, dann „Ausgewählte zuordnen“.' },
+
+    // ---------------------------------------------------------------- Funktionen / Nachweise / Ehrungen
+    funktionsart: { titel: 'Funktionsart', begriffe: ['Funktionsarten', 'Funktion'],
+      kurz: 'Art des Amtes (z. B. Trainer, Kassier). Legt fest, ob ein Nachweis nötig ist und ob das Amt für Ehrungen zählt.' },
+    ehrungsfaehig: { titel: 'Ehrungsfähig', begriffe: ['Ehrungsfähig'],
+      kurz: 'Ob die Jahre in diesem Amt für eine Ehrung (z. B. für langjähriges Ehrenamt) zählen.' },
+    fz: { titel: 'Erweitertes Führungszeugnis', begriffe: ['Führungszeugnis', 'Führungszeugnisse', 'Führungszeugnis nötig', 'Führungszeugnisse gültig', 'Führungszeugnis-Vermerke', 'Zeugnis ausgestellt am', 'Zeugnis vom'],
+      kurz: 'Pflicht für alle, die mit Kindern und Jugendlichen arbeiten (§ 72a SGB VIII). Gilt in der Regel 5 Jahre.',
+      lang: 'Vermerkt wird NUR: eingesehen am, ausgestellt am, „ohne einschlägigen Eintrag“. Keine Inhalte, keine Kopie, ' +
+        'kein Upload.\n\nNach Ende der Tätigkeit werden die Vermerke nach der eingestellten Frist gelöscht.' },
+    nachweis_noetig: { titel: 'Nachweis nötig', begriffe: ['Nachweis nötig', 'Nachweis', 'Nachweisarten', 'wegen Funktion'],
+      kurz: 'Für diese Funktion muss ein Nachweis vorliegen, z. B. Führungszeugnis oder Trainerlizenz.' },
+    eingesehen: { titel: 'Eingesehen', begriffe: ['Eingesehen', 'Eingesehen am', 'eingesehen'],
+      kurz: 'Tag, an dem eine berechtigte Person den Nachweis im Original angesehen hat.' },
+    wiedervorlage: { titel: 'Wiedervorlage', begriffe: ['Wiedervorlage', 'Wiedervorlage am', 'Wiedervorlage in ≤ 3 Monaten', 'Wiedervorlagen', 'gültig bis / Wiedervorlage', 'Wiedervorlage (Monate)'],
+      kurz: 'Erinnerung: Ab diesem Tag erscheint der Eintrag wieder unter „Zu erledigen“ bzw. auf der Startseite.' },
+    loeschen_ab: { titel: 'Löschen ab', begriffe: ['löschen ab', 'zu löschen (Funktion beendet)', 'Zu löschen'],
+      kurz: 'Ab diesem Tag müssen die Vermerke gelöscht werden, weil die Funktion beendet ist und die Aufbewahrungsfrist abgelaufen ist.' },
+    lizenzen: { titel: 'Lizenzen & Kurse', begriffe: ['Lizenzen & Kurse', 'Lizenzen abgelaufen / laufen ab'],
+      kurz: 'Trainer- und Übungsleiterlizenzen, Erste-Hilfe-Kurse usw. mit Ablaufdatum.' },
+    ampel: { titel: 'Ampel', begriffe: ['FZ-Ampel', 'Ampel'],
+      kurz: 'Grün = Nachweis gültig, Gelb = läuft bald ab, Rot = fehlt oder abgelaufen, Grau = nicht nötig.' },
+    ehrungsstufe: { titel: 'Stufe', begriffe: ['Ehrungsstufen', 'Jahre/Alter'],
+      kurz: 'Welche Ehrung ansteht (z. B. Silberne Ehrennadel für 25 Jahre) und worauf sie beruht (Mitgliedsjahre, Alter, Ehrenamt).' },
+    faellig: { titel: 'Fällig', begriffe: ['fällig', 'neu fällig (noch nicht übernommen)', 'Ehrungen anstehend'],
+      kurz: 'Die Voraussetzungen sind erfüllt – die Ehrung (oder Aufgabe) steht an.' },
+    verband: { titel: 'Verband', begriffe: ['Verband'],
+      kurz: 'Wer die Ehrung vergibt: der Verein selbst oder ein Verband (z. B. BLSV, Fachverband).' },
+    veroeffentlichung: { titel: 'Veröffentlichung', begriffe: ['Veröffentlichung', 'Veröffentlichung erlaubt'],
+      kurz: 'Ob der Name (z. B. bei Ehrungen oder Geburtstagen) in Vereinsmedien genannt werden darf – nur mit Einwilligung.' },
+
+    // ---------------------------------------------------------------- Schreiben / Notizen
+    postausgang: { titel: 'Postausgang', begriffe: ['Postausgang'],
+      kurz: 'Schreiben, die fällig sind, aber noch nicht erstellt wurden – z. B. fehlende Aufnahme- oder Austrittsbestätigungen.',
+      lang: '„Vorbereiten“ öffnet das passende Schreiben. Gesendet wird erst nach Vorschau und Bestätigung, nie automatisch.' },
+    vorlage: { titel: 'Vorlage', begriffe: ['Vorlage', 'Vorlagen'],
+      kurz: 'Textbaustein für ein Schreiben mit Platzhaltern wie {{vorname}}, die beim Erstellen ausgefüllt werden.' },
+    serienbrief: { titel: 'Serienbrief-Export', begriffe: ['Serienbrief-Export'],
+      kurz: 'Empfängerdaten als Datei für den Seriendruck in Word.' },
+    kanal: { titel: 'Kanal', begriffe: ['Kanal', 'Kanal je Empfänger', 'Versand'],
+      kurz: 'Ob ein Empfänger das Schreiben als Brief (Druck) oder als E-Mail bekommt.' },
+    erstellte: { titel: 'Erstellte Schreiben', begriffe: ['Erstellte Schreiben'],
+      kurz: 'Alle bisher erstellten Briefe und E-Mails mit Status (gesendet, testmodus, fehlgeschlagen) – zum Nachdrucken.' },
+    leserkreis: { titel: 'Sichtbar für', begriffe: ['Sichtbar für', 'Leserkreis'],
+      kurz: 'Wer die Notiz lesen darf: Verwaltung, Finanzen (Kasse), Abteilung oder Jugendleitung – die Verwaltung sieht immer mit.' },
+    zu_erledigen: { titel: 'Zu erledigen', begriffe: ['Zu erledigen'],
+      kurz: 'Offene Rückfragen und fällige Wiedervorlagen, die noch bearbeitet werden müssen.' },
+    bezug: { titel: 'Bezug', begriffe: ['Bezug'],
+      kurz: 'Zu welcher Person oder welchem Konto die Notiz gehört.' },
+
+    // ---------------------------------------------------------------- Berichte / Auswertungen
+    blsv: { titel: 'BLSV-Bestandserhebung', begriffe: ['BLSV-Bestand', 'BLSV-Sportart', 'An den BLSV gemeldet am', 'meldepflichtig', 'Meldepflichtig'],
+      kurz: 'Jährliche Meldung der Mitgliederzahlen an den Bayerischen Landes-Sportverband (Stichtag 01.01.).',
+      lang: 'Im Januar Bestand prüfen, CSV für verein360 herunterladen und „Jahresstatistik einfrieren“, damit die ' +
+        'gemeldeten Zahlen später nachvollziehbar bleiben. Nachmeldungen sind möglich.' },
+    nachmeldung: { titel: 'Nachmeldung', begriffe: ['Nachmeldung', 'neue Sportart'],
+      kurz: 'Mitglieder, die nach der BLSV-Meldung noch dazugekommen sind bzw. eine neue Sportart bekommen haben.' },
+    stichtag: { titel: 'Stichtag', begriffe: ['Stichtag', 'Bestand am', 'Bestand zum'],
+      kurz: 'Der Tag, auf den sich die Zahlen beziehen (z. B. 01.01. für die BLSV-Meldung).' },
+    bestand: { titel: 'Bestand', begriffe: ['Bestand'],
+      kurz: 'Anzahl der Mitglieder zu einem Zeitpunkt.' },
+    jahresvergleich: { titel: 'Jahresvergleich', begriffe: ['Jahresvergleich'],
+      kurz: 'Eingefrorene Jahresstatistiken nebeneinander – wie hat sich der Verein entwickelt?' },
+    jubilaeen: { titel: 'Jubiläen', begriffe: ['Jubiläen', 'Geburtstage', 'Geburtstage im Monat'],
+      kurz: 'Runde Geburtstage und Mitgliedsjubiläen. Nur Personen mit Einwilligung zur Veröffentlichung werden gezeigt.' },
+    bewegungen: { titel: 'Ein- & Austritte', begriffe: ['Ein- & Austritte', 'Ein- und Austritte', 'Eintritte und Austritte je Monat'],
+      kurz: 'Wer im gewählten Zeitraum eingetreten bzw. ausgetreten ist.' },
+    altersuebergaenge: { titel: 'Altersübergänge', begriffe: ['Altersübergänge'],
+      kurz: 'Wer demnächst 18, 19 oder 65 wird – wichtig für Beitragsart, Wahlrecht und Statistik.' },
+
+    // ---------------------------------------------------------------- Datenschutz
+    einwilligung: { titel: 'Einwilligung', begriffe: ['Einwilligung', 'Einwilligungen', 'erteilt', 'erteilt am', 'widerrufen', 'Einwilligungen einer Person'],
+      kurz: 'Zustimmung des Mitglieds, z. B. zu Fotos, Newsletter oder Veröffentlichung von Geburtstagen. Kann jederzeit widerrufen werden.',
+      lang: 'Ohne Einwilligung dürfen diese Daten nicht verwendet werden. Der Verlauf (erteilt/widerrufen) bleibt nachvollziehbar.' },
+    anfragen: { titel: 'Betroffenenanfragen', begriffe: ['Anfragen', 'Betroffenenanfragen', 'Anfragen und Löschung'],
+      kurz: 'Wenn ein Mitglied Auskunft, Berichtigung oder Löschung seiner Daten verlangt (DSGVO). Frist: 1 Monat!',
+      lang: 'Die Auskunft nach Art. 15 DSGVO stellt das System zusammen. Jede Anfrage bekommt eine Frist und einen Status.' },
+    frist: { titel: 'Frist', begriffe: ['Frist', 'Aufbewahrungsfristen', 'Löschfrist (Monate)'],
+      kurz: 'Bis wann etwas erledigt sein muss bzw. wie lange Daten aufbewahrt werden dürfen.' },
+    loeschliste: { titel: 'Löschliste', begriffe: ['Löschliste'],
+      kurz: 'Daten, deren Aufbewahrungsfrist abgelaufen ist und die gelöscht werden müssen.',
+      lang: 'Löschen geht in drei Stufen:\n• Sperren – Daten bleiben, werden aber nicht mehr verwendet.\n' +
+        '• Anonymisieren – Name und Kontaktdaten werden entfernt, Zahlen für die Statistik bleiben.\n' +
+        '• Endgültig löschen – der Datensatz ist weg.\n\nAnonymisieren und Löschen sind nicht rückgängig zu machen.' },
+    sperren: { titel: 'Sperren', begriffe: ['Sperren (Art. 18)'],
+      kurz: 'Daten werden nicht gelöscht, aber nicht mehr verwendet (Einschränkung der Verarbeitung nach Art. 18 DSGVO).' },
+    anonymisieren: { titel: 'Anonymisieren', begriffe: ['Anonymisieren', 'Anonymisierung'],
+      kurz: 'Name, Anschrift und Kontakt werden entfernt; übrig bleiben nur Daten ohne Personenbezug (z. B. für Statistiken). Endgültig!' },
+    endgueltig: { titel: 'Endgültig löschen', begriffe: ['Endgültig löschen'],
+      kurz: 'Der Datensatz wird vollständig entfernt. Nicht rückgängig zu machen.' },
+    protokoll: { titel: 'Protokoll', begriffe: ['Protokoll', 'Protokoll bereinigen', 'Protokollwerte über Frist'],
+      kurz: 'Wer hat wann was geändert, angesehen oder exportiert. Alte Einträge werden nach der Frist bereinigt.' },
+
+    // ---------------------------------------------------------------- Verwaltung
+    benutzer: { titel: 'Benutzer', begriffe: ['Benutzer', 'Google-Konto'],
+      kurz: 'Wer sich mit welchem Google-Konto anmelden darf und welche Rolle er hat.' },
+    rolle: { titel: 'Rolle', begriffe: ['Rechte je Rolle'],
+      kurz: 'Legt fest, was jemand sehen und tun darf (z. B. Vorstand, Kassier, Abteilungsleitung). Was man nicht darf, wird gar nicht erst angezeigt.' },
+    einstellungen: { titel: 'Einstellungen', begriffe: ['Einstellungen'],
+      kurz: 'Grundeinstellungen des Programms (Fristen, E-Mail, SEPA, Jugendalter …). Änderungen wirken sofort für alle.' },
+    datenqualitaet: { titel: 'Datenqualität', begriffe: ['Datenqualität', 'Befunde'],
+      kurz: 'Automatische Prüfung auf fehlende oder widersprüchliche Angaben (z. B. fehlende Anschrift, Kind mit Erwachsenenbeitrag).' },
+    system: { titel: 'System', begriffe: ['System', 'Systemzähler', 'Betrieb & Technik'],
+      kurz: 'Technische Werkzeuge: Zwischenspeicher leeren, Zähler, Testdaten. Nur bei Bedarf nutzen.' },
+    altersgrenzen: { titel: 'Altersgrenzen', begriffe: ['Altersgrenzen', 'Ab Jahren', 'Höchstalter (Monate)'],
+      kurz: 'Ab bzw. bis zu welchem Alter etwas gilt (z. B. Jugendbeitrag, Familienbeitrag, Ehrungen).' },
+    online_aufnahme: { titel: 'Online-Aufnahme', begriffe: ['Online-Aufnahme', 'Online-Schlüssel', 'Online-Anträge von der Homepage'],
+      kurz: 'Aufnahmeanträge, die über das Formular auf der Vereinshomepage eingegangen sind und hier übernommen werden können.' },
+    rechtsgrundlage: { titel: 'Rechtsgrundlage', begriffe: ['Rechtsgrundlage'],
+      kurz: 'Warum wir diese Daten verarbeiten dürfen, z. B. Mitgliedsvertrag, gesetzliche Pflicht oder Einwilligung.' }
+  };
+
+  // ================================================================== Zuordnung Text → Eintrag
+
+  function normal(text) {
+    var s = String(text || '').replace(/\s+/g, ' ').trim();
+    var vorher;
+    do {
+      vorher = s;
+      s = s.replace(/\s*[▲▼*:…]+$/, '')            // Sortierpfeil, Pflichtstern, Doppelpunkt
+        .replace(/\s*\([\d.,\s/–-]*\)$/, '')       // Zähler „(12)“
+        .replace(/\s*\(\s*$/, '')                  // abgeschnittenes „(“
+        .replace(/\s+(\d{1,2}\.\d{1,2}\.)?\d{4}$/, '') // Jahr oder Datum am Ende
+        .replace(/\s+\d+$/, '')
+        .trim();
+    } while (s !== vorher);
+    return App.falte(s);
+  }
+  var index = {};
+  Object.keys(HILFE).forEach(function (k) {
+    HILFE[k].schluessel = k;
+    (HILFE[k].begriffe || []).forEach(function (b) { var n = normal(b); if (n && !index[n]) index[n] = k; });
+    var n = normal(HILFE[k].titel); if (n && !index[n]) index[n] = k;
+  });
+
+  App.HILFE = HILFE;
+  /** Eintrag zu einem Schlüssel oder einem sichtbaren Text – oder null. */
+  App.hilfeEintrag = function (schluesselOderText) {
+    if (!schluesselOderText) return null;
+    return HILFE[schluesselOderText] || HILFE[index[normal(schluesselOderText)]] || null;
+  };
+
+  // ================================================================== Infoblase
+
+  var blase = null, blaseKnopf = null;
+
+  function schliesseBlase() {
+    if (blase) blase.remove();
+    if (blaseKnopf && blaseKnopf.hasAttribute('aria-expanded')) blaseKnopf.setAttribute('aria-expanded', 'false');
+    blase = null; blaseKnopf = null;
+  }
+  function inhaltVon(e) {
+    var kinder = [App.el('strong', e.titel)];
+    String(e.lang || e.kurz).split(/\n\n/).forEach(function (absatz) {
+      var zeilen = absatz.split('\n');
+      var punkte = zeilen.filter(function (z) { return /^• /.test(z); });
+      var text = zeilen.filter(function (z) { return !/^• /.test(z); }).join(' ');
+      if (text) kinder.push(App.el('p', text));
+      if (punkte.length) kinder.push(App.el('ul', null, null, punkte.map(function (z) { return App.el('li', z.slice(2)); })));
+    });
+    if (e.lang && e.kurz && String(e.lang).indexOf(e.kurz) !== 0) kinder.splice(1, 0, App.el('p', e.kurz));
+    return kinder;
+  }
+  function oeffneBlase(knopf, e) {
+    if (blaseKnopf === knopf) { schliesseBlase(); return; }
+    schliesseBlase();
+    var dialog = knopf.closest('dialog');
+    var behaelter = dialog || document.body;
+    blase = App.el('div', null, { className: 'hilfe-blase', id: 'hilfe-blase', role: 'dialog', tabIndex: -1 }, inhaltVon(e));
+    blase.setAttribute('aria-label', 'Erklärung: ' + e.titel);
+    var zu = App.el('button', '×', { type: 'button', className: 'hilfe-zu', aria: { label: 'Erklärung schließen' } });
+    zu.addEventListener('click', function () { var k = blaseKnopf; schliesseBlase(); if (k) k.focus(); });
+    blase.appendChild(zu);
+    behaelter.appendChild(blase);
+    blaseKnopf = knopf;
+    if (knopf.hasAttribute('aria-expanded')) { knopf.setAttribute('aria-expanded', 'true'); knopf.setAttribute('aria-controls', 'hilfe-blase'); }
+    // Position: unter dem Knopf, waagrecht im Sichtfeld gehalten
+    var r = knopf.getBoundingClientRect(), b = blase.getBoundingClientRect();
+    var links = Math.max(12, Math.min(r.left - 12, window.innerWidth - b.width - 12));
+    var oben = r.bottom + 8;
+    if (oben + b.height > window.innerHeight - 8 && r.top - b.height - 8 > 8) oben = r.top - b.height - 8;
+    if (dialog) {
+      var d = dialog.getBoundingClientRect();
+      blase.style.left = (links - d.left + dialog.scrollLeft - dialog.clientLeft) + 'px';
+      blase.style.top = (oben - d.top + dialog.scrollTop - dialog.clientTop) + 'px';
+    } else {
+      blase.style.left = (links + window.scrollX) + 'px';
+      blase.style.top = (oben + window.scrollY) + 'px';
+    }
+    blase.focus({ preventScroll: true });
+  }
+  document.addEventListener('click', function (ev) {
+    if (blase && !blase.contains(ev.target) && ev.target !== blaseKnopf) schliesseBlase();
+  }, true);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && blase) {
+      var k = blaseKnopf; schliesseBlase();
+      if (k) k.focus();
+      ev.stopPropagation(); ev.preventDefault();   // ein offener Dialog bleibt offen
+    }
+  }, true);
+  window.addEventListener('resize', schliesseBlase);
+
+  /**
+   * „i“-Knopf zu einem Eintrag (Schlüssel, Text oder { titel, kurz, lang }). eingebettet = true: steht in einer
+   * Überschrift/Beschriftung – dann ein <span> mit aria-hidden (nicht per Tab erreichbar), damit der zugängliche Name des
+   * umgebenden Elements unverändert bleibt; die Kurzerklärung trägt dann das Element selbst (aria-description).
+   */
+  App.hilfe = function (eintrag, eingebettet) {
+    var e = typeof eintrag === 'object' && eintrag ? eintrag : App.hilfeEintrag(eintrag);
+    if (!e) return null;
+    // eingebettet als <span>: ein <button> in einem <label> würde selbst zum beschrifteten Element
+    var b = eingebettet ? App.el('span', null, { className: 'hilfe-i', title: e.kurz })
+      : App.el('button', null, { type: 'button', className: 'hilfe-i', title: e.kurz });
+    if (eingebettet) b.setAttribute('aria-hidden', 'true');
+    else { b.setAttribute('aria-label', 'Erklärung: ' + e.titel); b.setAttribute('aria-expanded', 'false'); }
+    b.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); oeffneBlase(b, e); });
+    b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') ev.stopPropagation(); });
+    return b;
+  };
+
+  // ================================================================== Automatisch anbringen
+
+  var MIT_KNOPF = 'h1, h2, h3, th, label, dt, legend, .kachel-text, .fin-feld, [data-hilfe]';
+  var NUR_TITEL = '.reiter button, .unterreiter button, .navigation button, .mehr-liste button, button.kachel';
+
+  function eintragFuer(el) {
+    if (el.dataset && el.dataset.hilfe) return App.hilfeEintrag(el.dataset.hilfe);
+    var text = '';
+    // nur der eigene Beschriftungstext, ohne Inhalt eingebetteter Eingabefelder/Auswahllisten
+    Array.prototype.forEach.call(el.childNodes, function (k) {
+      if (k.nodeType === 3) text += k.nodeValue;
+      else if (k.nodeType === 1 && !/^(SELECT|INPUT|TEXTAREA|UL|OL|TABLE)$/.test(k.tagName) && !k.classList.contains('hilfe-i')) text += k.textContent;
+    });
+    return App.hilfeEintrag(text);
+  }
+  function versorge(el) {
+    if (el.hilfeVersorgt || el.closest('.hilfe-blase, .hilfe-zeile, select, option')) return;
+    // Messwerte: technische Spalten („Funktion“, „Sperre“ …) meinen dort etwas anderes als im Fachlexikon
+    if (App.aktuell && App.aktuell().schluessel === 'messwerte' && el.tagName !== 'H1' && el.closest('#inhalt')) return;
+    el.hilfeVersorgt = true;
+    if (el.matches(NUR_TITEL)) {
+      var t = el.matches('button.kachel') ? eintragFuer(el.querySelector('.kachel-text') || el) : eintragFuer(el);
+      if (t && !el.title) el.title = t.kurz;
+      return;
+    }
+    if (el.closest('button, a') || el.querySelector('.hilfe-i')) return;   // kein Knopf im Knopf
+    var e = eintragFuer(el);
+    if (!e) return;
+    var k = App.hilfe(e, true);
+    if (!el.hasAttribute('aria-description')) el.setAttribute('aria-description', e.kurz);
+    // bei umschließenden Beschriftungen (label mit Eingabefeld) direkt hinter den Text
+    var feld = Array.prototype.filter.call(el.children, function (c) { return /^(SELECT|INPUT|TEXTAREA)$/.test(c.tagName) || c.querySelector && c.querySelector('select, input, textarea'); })[0];
+    if (feld) el.insertBefore(k, feld); else el.appendChild(k);
+  }
+  /** Zeile „Worum geht es hier?“ unter einer Reiterleiste für den gewählten Reiter. */
+  function reiterzeile(leiste) {
+    var aktiv = leiste.querySelector('button[aria-selected="true"]');
+    var e = aktiv ? eintragFuer(aktiv) : null;
+    var zeile = leiste.nextElementSibling && leiste.nextElementSibling.classList.contains('hilfe-zeile') ? leiste.nextElementSibling : null;
+    if (!e) { if (zeile) zeile.remove(); return; }
+    if (zeile && zeile.dataset.zu === e.schluessel) return;
+    var neu = App.el('div', null, { className: 'hilfe-zeile', dataset: { zu: e.schluessel || '' } }, [App.hilfe(e), App.el('span', e.kurz)]);
+    if (zeile) zeile.replaceWith(neu); else leiste.parentNode.insertBefore(neu, leiste.nextSibling);
+  }
+
+  var offen = [], geplant = false, reiterOffen = [];
+  function verarbeite() {
+    geplant = false;
+    var liste = offen; offen = [];
+    liste.forEach(function (w) {
+      if (!w.isConnected) return;
+      if (w.matches(MIT_KNOPF) || w.matches(NUR_TITEL)) versorge(w);
+      w.querySelectorAll(MIT_KNOPF + ', ' + NUR_TITEL).forEach(versorge);
+      if (w.matches('.reiter')) reiterOffen.push(w);
+      w.querySelectorAll('.reiter').forEach(function (r) { reiterOffen.push(r); });
+    });
+    var r = reiterOffen; reiterOffen = [];
+    r.forEach(function (l) { if (l.isConnected && l.parentNode) reiterzeile(l); });
+  }
+  function plane(el) {
+    offen.push(el);
+    if (!geplant) { geplant = true; Promise.resolve().then(verarbeite); }
+  }
+  function beobachte() {
+    plane(document.body);
+    new MutationObserver(function (aenderungen) {
+      aenderungen.forEach(function (a) {
+        if (a.type === 'attributes') {
+          var l = a.target.closest && a.target.closest('.reiter');
+          if (l) { reiterOffen.push(l); if (!geplant) { geplant = true; Promise.resolve().then(verarbeite); } }
+          return;
+        }
+        Array.prototype.forEach.call(a.addedNodes, function (n) {
+          if (n.nodeType === 1 && !n.classList.contains('hilfe-i') && !n.classList.contains('hilfe-blase') && !n.classList.contains('hilfe-zeile')) plane(n);
+          else if (n.nodeType === 3 && n.parentNode && n.parentNode.nodeType === 1) { n.parentNode.hilfeVersorgt = false; plane(n.parentNode); }
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+  }
+
+  // ================================================================== Ein-/Ausblenden (Fußzeile)
+
+  function merke(an) { try { window.localStorage.setItem('hilfe_aus', an ? '' : '1'); } catch (e) { /* ohne Speicher: nur für diese Sitzung */ } }
+  function gemerktAus() { try { return window.localStorage.getItem('hilfe_aus') === '1'; } catch (e) { return false; } }
+  function schalter() {
+    var fuss = document.querySelector('.fuss');
+    if (!fuss) return;
+    var b = App.el('button', '', { type: 'button', className: 'hilfe-schalter' });
+    function setze(aus) {
+      document.body.classList.toggle('hilfe-aus', aus);
+      b.textContent = aus ? 'Erklärungen einblenden' : 'Erklärungen ausblenden';
+      if (aus) schliesseBlase();
+    }
+    b.addEventListener('click', function () { var aus = !document.body.classList.contains('hilfe-aus'); setze(aus); merke(!aus); });
+    setze(gemerktAus());
+    fuss.insertBefore(b, fuss.querySelector('.fuss-verein'));
+  }
+
+  function los() { schalter(); beobachte(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', los); else los();
+})();
+</script>

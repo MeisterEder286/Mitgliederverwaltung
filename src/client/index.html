@@ -2,7 +2,7 @@
   index – Seitengerüst der WebApp (Template, ausgeliefert von doGet in src/Einstieg.js).
 
   Zweck:      Kopfleiste, Navigation, Inhaltsbereich, Fußzeile mit Impressum/Datenschutz (D1).
-              Logik in client/kern (Grundlage) und client/ansicht_* (je Ansicht), Gestaltung in client/stil (beide per include_ eingebunden).
+              Logik in client/kern (Grundlage), client/hilfe (Erklärungen, „i“) und client/ansicht_* (je Ansicht), Gestaltung in client/stil (beide per include_ eingebunden).
   Datenquelle: Startdaten werden – falls _Konfig.snapshot_einbetten = ja – als JSON im Block
               <script type="application/json" id="startdaten"> mitgeliefert, sonst lädt app sie über apiStart.
               Sie enthalten nur, was die Rolle sehen darf (serverseitig geschnitten).
@@ -49,6 +49,7 @@
 
   <script type="application/json" id="startdaten"><?!= startdatenJson ?></script>
   <?!= include_('client/kern') ?>
+  <?!= include_('client/hilfe') ?>
   <?!= include_('client/ansicht_start') ?>
   <?!= include_('client/ansicht_dashboard') ?>
   <?!= include_('client/ansicht_mitglieder') ?>
