@@ -28,6 +28,7 @@ keine externen Schriften oder Bibliotheken. Mobil bedienbar, Rollen- und Feldrec
 | Wofür | Wo |
 |---|---|
 | Kurzanleitung für Benutzer | `docs/BEDIENUNG.md` |
+| Manueller Oberflächen-Testplan (Blöcke je Chat, Fehlerliste) | `docs/testplan/00_UEBERSICHT.md` |
 | Einrichtung, Deployment, Trigger, Updates | `docs/BETRIEB.md` |
 | Migration aus Access | `docs/MIGRATION.md` |
 | Abgleich mit dem Access-VBA | `docs/VBA_ABGLEICH.md` |
