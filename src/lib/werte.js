@@ -246,9 +246,17 @@ var Werte = (function () {
    * Formulareingaben (meist Texte aus dem Browser) in Programmwerte gemäß Spaltentyp wandeln – vor
    * Rechte.erlaubteSchreibfelder/DB. Liefert ein neues Objekt; unbekannte Felder bleiben unverändert.
    *   ''/nur Leerzeichen → null · Ganzzahl/FK/Dezimal: "3" → 3, "1.234,50" → 1234.5, "5,00" → 5
-   *   ja/nein: 'ja'/'nein'/true/false → true/false · Datum: 'TT.MM.JJJJ' → 'JJJJ-MM-TT'
+   *   ja/nein: 'ja'/'nein'/true/false → true/false · Datum: 'TT.MM.JJJJ' bzw. 'T.M.JJ' → 'JJJJ-MM-TT'
    * Unpassende Werte bleiben stehen; die Typprüfung (pruefe) meldet sie dann am Feld.
    */
+  /** Zweistelliges Jahr → vierstellig wie App.vollesJahr im Browser: 20JJ bis 20 Jahre voraus, sonst 19JJ;
+   *  vergangenheit (Geburtsdatum): nie nach dem laufenden Jahr. */
+  function vollesJahr(jj, vergangenheit) {
+    var jetzt = new Date().getFullYear();
+    var j = 2000 + jj;
+    return String(j > (vergangenheit ? jetzt : jetzt + 20) ? j - 100 : j);
+  }
+
   function ausFormular(tab, werte) {
     var spalten = {};
     tabelle(tab).spalten.forEach(function (sp) { spalten[sp.name] = sp; });
@@ -266,9 +274,10 @@ var Werte = (function () {
       } else if (typ === 'ja/nein') {
         var j = typeof v === 'string' ? v.trim().toLowerCase() : v;
         o[k] = j === 'ja' || j === true ? true : j === 'nein' || j === false ? false : v;
-      } else if (typ === 'Datum' && typeof v === 'string' && /^\d{1,2}\.\d{1,2}\.\d{4}$/.test(v.trim())) {
+      } else if (typ === 'Datum' && typeof v === 'string' && /^\d{1,2}\.\d{1,2}\.(\d{4}|\d{2})$/.test(v.trim())) {
         var d = v.trim().split('.');
-        o[k] = d[2] + '-' + ('0' + d[1]).slice(-2) + '-' + ('0' + d[0]).slice(-2);
+        var jahr = d[2].length === 2 ? vollesJahr(Number(d[2]), /geburt/i.test(k)) : d[2];
+        o[k] = jahr + '-' + ('0' + d[1]).slice(-2) + '-' + ('0' + d[0]).slice(-2);
       } else {
         o[k] = v;
       }

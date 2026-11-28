@@ -435,6 +435,7 @@
       var e = A.el('input', null, { type: typ || 'text', placeholder: platzhalter || '' });
       e.setAttribute('aria-label', platzhalter || name);
       e.value = filter[name] || '';
+      if (typ === 'datum') A.datumshilfe(e);
       e.addEventListener('change', function () { filter[name] = typ === 'datum' ? (A.isoDatum(e.value) || '') : e.value.trim(); seite = 0; lade(); });
       return e;
     }

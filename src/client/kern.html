@@ -93,26 +93,38 @@
     if (!m) return String(iso);
     return m[3] + '.' + m[2] + '.' + m[1] + (mitZeit && m[4] ? ' ' + m[4] + ':' + m[5] : '');
   };
-  /** Eingabe 'TT.MM.JJJJ' oder 'JJJJ-MM-TT' → 'JJJJ-MM-TT' oder null. */
-  App.isoDatum = function (text) {
+  /** Eingabe 'TT.MM.JJJJ', Kurzform ('1.1.26', '010126') oder 'JJJJ-MM-TT' → 'JJJJ-MM-TT' oder null.
+   *  optionen wie App.normalisiereDatum. */
+  App.isoDatum = function (text, optionen) {
     if (!text) return null;
-    var s = String(text).trim();
+    var s = App.normalisiereDatum(text, optionen);
     var m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
     if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
     return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
   };
   /**
-   * Datumseingabe vereinheitlichen → 'TT.MM.JJJJ': '1.1.2026', '01012026', '2026-01-01'.
-   * Zweistellige Jahre bleiben bewusst unverändert (Geburtsdatum 1930 vs. Austritt 2030 wäre geraten) –
-   * der Server meldet sie dann als ungültig. Unbekanntes bleibt unverändert.
+   * Datumseingabe vereinheitlichen → 'TT.MM.JJJJ': '1.1.2026', '01012026', '2026-01-01', Kurzform '1.1.26'/'010126'.
+   * Zweistellige Jahre werden auf vier Stellen ergänzt (App.vollesJahr), damit Kurz- und Langform zusammenpassen.
+   * optionen.vergangenheit (z. B. Geburtsdatum): Jahr nie in der Zukunft. Unbekanntes bleibt unverändert.
    */
-  App.normalisiereDatum = function (text) {
+  App.normalisiereDatum = function (text, optionen) {
     var s = String(text || '').trim();
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
     if (m) return App.datum(s);
-    m = /^(\d{1,2})[.\/ -](\d{1,2})[.\/ -](\d{4})$/.exec(s) || /^(\d{2})(\d{2})(\d{4})$/.exec(s);
+    m = /^(\d{1,2})[.\/ -](\d{1,2})[.\/ -](\d{4}|\d{2})$/.exec(s) || /^(\d{2})(\d{2})(\d{4}|\d{2})$/.exec(s);
     if (!m || +m[1] < 1 || +m[1] > 31 || +m[2] < 1 || +m[2] > 12) return s;
-    return ('0' + m[1]).slice(-2) + '.' + ('0' + m[2]).slice(-2) + '.' + m[3];
+    var jahr = m[3].length === 2 ? App.vollesJahr(+m[3], optionen) : m[3];
+    return ('0' + m[1]).slice(-2) + '.' + ('0' + m[2]).slice(-2) + '.' + jahr;
+  };
+  /**
+   * Zweistelliges Jahr → vierstellig. Standard: 20JJ bis 20 Jahre in die Zukunft, sonst 19JJ
+   * ('26' → 2026, '75' → 1975). Mit { vergangenheit: true } nie nach dem laufenden Jahr ('30' → 1930).
+   */
+  App.vollesJahr = function (jj, optionen) {
+    var jetzt = Number(App.heute().slice(0, 4));
+    var grenze = optionen && optionen.vergangenheit ? jetzt : jetzt + 20;
+    var j = 2000 + jj;
+    return String(j > grenze ? j - 100 : j);
   };
   App.heute = function () {
     var d = new Date();
@@ -945,7 +957,7 @@
         eingabe = App.el('input', null, { id: id, type: typ });
         if (f.typ === 'datum') {
           eingabe.placeholder = 'TT.MM.JJJJ'; eingabe.inputMode = 'numeric'; eingabe.value = v ? App.datum(v) : '';
-          datumshilfe(eingabe);
+          App.datumshilfe(eingabe, datumsoptionen(f));
         }
         else if (f.typ === 'betrag') { eingabe.inputMode = 'decimal'; eingabe.value = v === null || v === undefined ? '' : String(v).replace('.', ','); }
         else eingabe.value = v === null || v === undefined ? '' : String(v);
@@ -975,7 +987,7 @@
           if (e.def.nurLesen) return;
           if (e.def.typ === 'janein') o[n] = s === 'ja' ? true : s === 'nein' ? false : null;
           else if (e.def.typ === 'auswahl' && e.def.zahl) o[n] = s === '' ? null : Number(s);
-          else if (e.def.typ === 'datum') o[n] = s ? (App.isoDatum(App.normalisiereDatum(s)) || s) : null;
+          else if (e.def.typ === 'datum') o[n] = s ? (App.isoDatum(s, datumsoptionen(e.def)) || s) : null;
           else if (e.def.typ === 'zahl') o[n] = s === '' ? null : Number(s);
           else if (e.def.typ === 'betrag') o[n] = s === '' ? null : Number(s.replace(/\./g, '').replace(',', '.'));
           else o[n] = s === '' ? null : s;
@@ -998,9 +1010,10 @@
 
   /**
    * Datumsfeld: Beim Tippen reiner Ziffern Punkte nach Tag und Monat einfügen ('0101' → '01.01'), beim
-   * Verlassen vereinheitlichen (App.normalisiereDatum). Eingefügte Texte (z. B. ISO-Datum) bleiben beim Tippen unberührt.
+   * Verlassen vereinheitlichen (App.normalisiereDatum, Kurzform '1.1.26' → '01.01.2026'). Eingefügte Texte
+   * (z. B. ISO-Datum) bleiben beim Tippen unberührt. Auch für einzelne Datumsfelder außerhalb von App.formular.
    */
-  function datumshilfe(eingabe) {
+  App.datumshilfe = function (eingabe, optionen) {
     var form = function (z) { return z.length <= 2 ? z : z.slice(0, 2) + '.' + z.slice(2, 4) + (z.length > 4 ? '.' + z.slice(4) : ''); };
     eingabe.addEventListener('input', function (e) {
       var s = eingabe.value, ziffern = s.replace(/\./g, '');
@@ -1010,9 +1023,14 @@
       eingabe.value = form(ziffern);
     });
     eingabe.addEventListener('blur', function () {
-      var neu = App.normalisiereDatum(eingabe.value);
+      var neu = App.normalisiereDatum(eingabe.value, optionen);
       if (neu !== eingabe.value) eingabe.value = neu;
     });
+    return eingabe;
+  };
+  /** Formularfeld → Optionen für die Jahresergänzung: Geburtsdaten (oder f.vergangenheit) liegen nie in der Zukunft. */
+  function datumsoptionen(f) {
+    return { vergangenheit: f.vergangenheit === true || /geburt/i.test(f.name || '') };
   }
 
   /**

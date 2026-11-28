@@ -202,7 +202,7 @@ test('Formular: Hinweis „* Pflichtfeld“ einmal, Datumseingaben werden verein
     await p.evaluate(() => {
       window.__formular = App.formular([
         { name: 'a', titel: 'Name', pflicht: true }, { name: 'b', titel: 'Ort', pflicht: true },
-        { name: 'd', titel: 'Eintritt', typ: 'datum' }
+        { name: 'd', titel: 'Eintritt', typ: 'datum' }, { name: 'geburtsdatum', titel: 'Geboren', typ: 'datum' }
       ], {});
       App.leere(document.getElementById('inhalt')).appendChild(window.__formular.element);
     });
@@ -214,7 +214,17 @@ test('Formular: Hinweis „* Pflichtfeld“ einmal, Datumseingaben werden verein
     const blur = async (text) => { await datum.fill(text); await datum.blur(); return datum.inputValue(); };
     assert.strictEqual(await blur('1.1.2026'), '01.01.2026');
     assert.strictEqual(await blur('3.4.1985'), '03.04.1985');
-    assert.strictEqual(await blur('1.1.26'), '1.1.26');   // zweistellige Jahre werden nicht geraten
+    assert.strictEqual(await blur('1.1.26'), '01.01.2026');   // Kurzform → Langform
+    assert.strictEqual(await blur('010126'), '01.01.2026');
+    assert.strictEqual(await blur('3.4.85'), '03.04.1985');
+    const naechstes = (new Date().getFullYear() + 1) % 100, zwei = ('0' + naechstes).slice(-2);
+    assert.strictEqual(await blur('1.1.' + zwei), '01.01.' + (2000 + naechstes));
+    await datum.fill('1.1.26');
+    assert.strictEqual(await p.evaluate(() => window.__formular.werte().d), '2026-01-01');   // auch ohne Verlassen des Felds
+    const geb = p.getByLabel('Geboren');   // Geburtsdatum nie in der Zukunft
+    await geb.fill('1.1.' + zwei); await geb.blur();
+    assert.strictEqual(await geb.inputValue(), '01.01.' + (1900 + naechstes));
+    assert.strictEqual(await p.evaluate(() => App.isoDatum('5.6.26')), '2026-06-05');
     assert.strictEqual(await blur('2026-02-03'), '03.02.2026');
     assert.strictEqual(await blur('quatsch'), 'quatsch');
     await datum.fill('5.6.2026');
