@@ -188,6 +188,14 @@ Bausteine in `client/kern` (Auszug):
   zurückgegebenes Promise) laufen, ist der Knopf `aria-busy` und ignoriert weitere Klicks.
 - `App.dialog(titel, inhalt, knoepfe, { beiAbbruch })` – Meldungen erscheinen während des Dialogs in diesem;
   `App.bestaetige(titel, text, jaText, 'gefahr')` → Promise<boolean> (Escape = false).
+- Hilfe (`client/hilfe`, nach `client/kern` eingebunden): Begriffslexikon `App.HILFE[schluessel] = { titel, kurz, lang,
+  begriffe }`. Ein MutationObserver bringt automatisch ein „i“ an Überschriften, `th`, `label`, `dt`, `legend` und
+  `.kachel-text` an, deren Text (normalisiert: Groß-/Kleinschreibung, Umlaute, `*`, `:`, Zähler „(12)“, Jahr am Ende,
+  Sortierpfeil) in `begriffe` steht; Reiter, Navigation und Kachel-Knöpfe bekommen nur `title`; unter jeder `.reiter`-Leiste
+  steht eine Zeile mit der Erklärung des gewählten Reiters. Ausdrücklich: `data-hilfe="schluessel"` am Element oder
+  `App.hilfe(schluessel)` → Knopf. Neue Fachbegriffe also nur im Lexikon eintragen. Das eingebettete „i“ ist ein
+  `span` mit `aria-hidden` (zugängliche Namen von Überschriften/Feldern bleiben gleich; Playwright `getByLabel`/
+  `getByRole(…, { name })` unverändert), die Kurzerklärung steht als `aria-description` am Element.
 - `App.meldung(text, art, { text, aktion })` – optionaler Aktionsknopf (z. B. „Rückgängig“);
   `App.ladefehler(ziel, text, nochmal)` – Ladefehler mit „Erneut versuchen“.
 

@@ -5,6 +5,11 @@ Für alle, die mit der Mitgliederverwaltung arbeiten – ohne Technikkenntnisse.
 angezeigt wird, liefert das System für diese Rolle auch gar nicht aus.
 
 ## Für alle
+- **Erklärungen („i“):** Neben vielen Überschriften, Spaltenköpfen, Feldern und Kacheln steht ein kleines **i**.
+  Darüberfahren mit der Maus zeigt eine Kurzerklärung, Klicken bzw. Tippen öffnet eine ausführliche Erklärung
+  (schließen mit × oder Escape). Unter jeder Reiterleiste (z. B. Finanzen → Sollstellungen) steht in einer grauen
+  Zeile, worum es im gewählten Reiter geht. Wer das nicht mehr braucht: in der Fußzeile „Erklärungen ausblenden“
+  (gilt für diesen Browser, „Erklärungen einblenden“ holt sie zurück).
 - **Navigation:** Die Bereiche sind in Gruppen zusammengefasst: Start · Mitglieder · Finanzen · Schreiben · Berichte ·
   Verwaltung (je nach Rolle weniger). Hat eine Gruppe mehrere Bereiche (z. B. Mitglieder: Mitglieder, Familien,
   Funktionen, Nachweise, Ehrungen), stehen sie als Knöpfe oben über der Liste. Auf dem Handy liegt die Navigation als
