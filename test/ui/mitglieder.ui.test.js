@@ -280,6 +280,18 @@ test('Abteilungsleiter: Meine Abteilung, Exaktsuche + Zuordnen, Funktion eintrag
     await ui.page.locator('dialog button', { hasText: 'Eintragen' }).click();
     await ui.page.waitForSelector('dialog', { state: 'detached' });
     assert.ok(ui.objekte('Funktion').some(f => f.mitglied_id === fremd.mitglied_id && f.zusatz === 'F-Jugend' && f.abteilung_id === 1));
+    // Beenden mit dem vorgeschlagenen Datum (heute): Zeile verschwindet aus „Laufende Funktionen“
+    const beendetText = () => ui.page.locator('h2', { hasText: 'Beendete Funktionen' }).textContent();
+    const vorher = await beendetText();
+    const zeile = ui.page.locator('tr', { hasText: 'F-Jugend' });
+    await zeile.locator('button', { hasText: 'beenden' }).click();
+    await ui.page.waitForSelector('dialog');
+    await ui.page.locator('dialog button', { hasText: 'Beenden' }).click();
+    await ui.page.waitForSelector('dialog', { state: 'detached' });
+    assert.ok(ui.objekte('Funktion').some(f => f.zusatz === 'F-Jugend' && f.bis));
+    await ui.page.waitForFunction(() => ![...document.querySelectorAll('tr')].some(tr => tr.textContent.includes('F-Jugend')));
+    const n = t => Number(/\((\d+)\)/.exec(t)[1]);
+    assert.strictEqual(n(await beendetText()), n(vorher) + 1);
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
