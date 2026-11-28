@@ -16,6 +16,8 @@
       Ansichten, erscheinen über der Listenansicht Unterreiter. Auf dem Handy ist die Navigation eine Leiste unten.
     - Texte immer über textContent (App.el), nie innerHTML – kein Einschleusen von HTML aus Daten.
     - App.rufe misst jeden Server-Aufruf (Auftragspunkt 8); die Ansicht „Messwerte“ zeigt die Werte.
+    - Ladezustand: App.rufe zeigt bei laufenden Aufrufen den Balken #taetigkeit; Platzhalter „Lädt …“ (Klasse
+      laedt) erscheinen per client/stil als Drehkreis + Skelett, beschäftigte Knöpfe (aria-busy) mit Drehkreis.
     - Suche/Filter/Sortierung laufen im Browser auf App.daten (Architektur „einmal laden, lokal arbeiten“).
       Schreibaufrufe liefern geänderte Datensätze zurück; App.daten.uebernehme() pflegt sie ein.
 -->
@@ -239,9 +241,33 @@
       runner[ziel].apply(runner, zielArgs);
     });
     if (sammler) sammler.push(p);
+    if (!HINTERGRUND[name] && (!still || sammler)) {
+      taetigkeit(1);
+      var fertig = function () { taetigkeit(-1); };
+      p.then(fertig, fertig);
+    }
     return p;
   };
   App.still = { __still: true };
+
+  // ------------------------------------------------------------------ Aktivitätsanzeige
+  // Dünner Balken oben (#taetigkeit) und Fortschritts-Mauszeiger, solange sichtbare Aufrufe laufen.
+  // Sichtbar sind alle Aufrufe ohne App.still sowie jeder Aufruf aus einer Knopfaktion; reine
+  // Hintergrundaufrufe (Messwerte melden, Nachlauf) zählen nie. Erst nach kurzer Verzögerung, gegen Flackern.
+  var HINTERGRUND = { apiClientMessungen: true, apiNachlauf: true };
+  var laufend = 0, taetigkeitTimer = null;
+  function taetigkeitZeigen(an) {
+    var balken = App.$('taetigkeit');
+    if (balken) balken.hidden = !an;
+    document.documentElement.classList.toggle('arbeitet', an);
+  }
+  function taetigkeit(delta) {
+    laufend = Math.max(0, laufend + delta);
+    if (laufend && !taetigkeitTimer) taetigkeitTimer = setTimeout(function () { taetigkeitTimer = null; if (laufend) taetigkeitZeigen(true); }, 150);
+    if (!laufend) { clearTimeout(taetigkeitTimer); taetigkeitTimer = null; taetigkeitZeigen(false); }
+  }
+  /** Anzahl laufender sichtbarer Server-Aufrufe (für Tests und Diagnose). */
+  App.laufend = function () { return laufend; };
 
   // ================================================================== Messwerk (docs/LEISTUNG.md)
   // In der Browser-Konsole: App.messen(true) → Aktionen ausführen → App.messbericht().
@@ -986,6 +1012,7 @@
    */
   App.speichere = function (formular, knopf, apiName, args) {
     knopf.disabled = true;
+    knopf.setAttribute('aria-busy', 'true');   // Drehkreis im Knopf, solange gespeichert wird
     formular.setzeFehler([]);
     return App.rufe.apply(null, [apiName].concat(args || []).concat([formular.werte()])).then(function (daten) {
       App.daten.uebernehme(daten);
@@ -995,7 +1022,8 @@
     }, function (err) {
       if (err.felder) formular.setzeFehler(err.felder);
       throw err;   // bei Konflikt lädt App.rufe den Snapshot bereits neu
-    }).then(function (d) { knopf.disabled = false; return d; }, function (e) { knopf.disabled = false; throw e; });
+    }).then(function (d) { knopf.disabled = false; knopf.removeAttribute('aria-busy'); return d; },
+            function (e) { knopf.disabled = false; knopf.removeAttribute('aria-busy'); throw e; });
   };
 
   // ================================================================== Dialog
@@ -1149,7 +1177,7 @@
       }
     }).catch(function () {
       var l = App.$('laedt');
-      if (l) l.textContent = 'Die Startdaten konnten nicht geladen werden. Bitte Seite neu laden.';
+      if (l) { l.className = 'meldung'; l.textContent = 'Die Startdaten konnten nicht geladen werden. Bitte Seite neu laden.'; }
     });
   };
 })();

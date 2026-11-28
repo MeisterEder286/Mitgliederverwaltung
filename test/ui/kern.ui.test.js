@@ -51,6 +51,23 @@ test('Doppelklick löst nur einen Serveraufruf aus', async () => {
   } finally { await ui.schliessen(); }
 });
 
+test('Laufender Aufruf zeigt den Aktivitätsbalken, Hintergrundaufrufe nicht', async () => {
+  const ui = await starteOberflaeche({ breite: 1000, verzoegerungMs: 500 });
+  try {
+    const balken = ui.page.locator('#taetigkeit');
+    assert.strictEqual(await balken.isVisible(), false);
+    await ui.page.evaluate(() => { window.__ping = App.rufe('apiPing'); });
+    await balken.waitFor({ state: 'visible' });
+    assert.strictEqual(await ui.page.evaluate(() => document.documentElement.classList.contains('arbeitet')), true);
+    await ui.page.evaluate(() => window.__ping);
+    await balken.waitFor({ state: 'hidden' });
+    // stille Aufrufe außerhalb einer Knopfaktion laufen unsichtbar
+    await ui.page.evaluate(() => { window.__ping = App.rufe('apiPing', App.still); });
+    assert.strictEqual(await ui.page.evaluate(() => App.laufend()), 0);
+    await ui.page.evaluate(() => window.__ping);
+  } finally { await ui.schliessen(); }
+});
+
 test('Rückfrage: Escape ergibt „nein“, Gefahr-Knopf ist rot markiert', async () => {
   const ui = await starteOberflaeche({ breite: 1000 });
   try {
