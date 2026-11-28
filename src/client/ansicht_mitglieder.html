@@ -674,9 +674,16 @@
   function zeichneDetail(ziel, param) {
     var m = mitglied(param && param.id);
     if (!m) {
+      var gesucht = param && param.id;
+      console.warn('Mitglied-Detail: ID nicht im geladenen Bestand', { param: param, geladen: A.daten.liste('mitglieder').length });
       ziel.appendChild(A.el('h1', 'Mitglied'));
       ziel.appendChild(A.el('p', 'Diese Person ist nicht (mehr) sichtbar.', { className: 'leise' }));
-      ziel.appendChild(A.knopf('Zur Liste', function () { A.zeige('mitglieder'); }, 'zweit'));
+      ziel.appendChild(A.el('p', (gesucht === undefined || gesucht === null || gesucht === '' ? 'Keine Personen-ID übergeben.' : 'Gesuchte ID: ' + gesucht + '.') +
+        ' Geladen: ' + A.daten.liste('mitglieder').length + ' Personen.', { className: 'leise' }));
+      ziel.appendChild(A.el('div', null, { className: 'knopfleiste' }, [
+        A.knopf('Zur Liste', function () { A.zeige('mitglieder'); }, 'zweit'),
+        A.knopf('Daten neu laden', function () { return A.ladeNeu(); }, 'zweit')
+      ]));
       return;
     }
     merkeZuletzt(m.mitglied_id);

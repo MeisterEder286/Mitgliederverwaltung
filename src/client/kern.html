@@ -389,7 +389,11 @@
     /** Liste aus dem Snapshot, z. B. App.daten.liste('mitglieder'). */
     liste: function (name) { return (App.daten.snapshot && App.daten.snapshot[name]) || []; },
     /** Datensatz über ID, z. B. App.daten.hole('mitglieder', 17). */
-    hole: function (name, id) { return (App.daten.index[name] || {})[id] || null; },
+    hole: function (name, id) {
+      var ix = App.daten.index[name] || {};
+      if (id === null || id === undefined) return null;
+      return ix[id] || ix[String(id).trim()] || (isFinite(Number(id)) ? ix[String(Number(id))] : null) || null;
+    },
     /**
      * Übernimmt eine Schreibantwort { aktualisiert: { listenname: [datensaetze] }, entfernt: { listenname: [ids] } }
      * bzw. einen vollständigen neuen Snapshot { snapshot: … }.
@@ -503,10 +507,14 @@
         if (ja) { aenderungsschutz = false; verlaufGeaendert(zustand); } else { position = ziel; merkeVerlauf(hier.s, hier.p, false); }
       });
     }
+    // Zustand ohne Parameter (manche Verlaufs-Umgebungen liefern ihn verkürzt): Parameter aus dem eigenen Stapel
+    var p = zustand.p || (stapel[ziel] && stapel[ziel].s === zustand.s ? stapel[ziel].p : null) || null;
+    // Meldung zum gerade gezeigten Eintrag (Echo nach push/replace): nicht erneut zeichnen
+    if (ziel === position && zustand.s === aktuelle.schluessel && JSON.stringify(p) === JSON.stringify(aktuelle.param)) return;
     aenderungsschutz = false;
     position = ziel;
-    stapel[position] = { s: zustand.s, p: zustand.p || null };
-    zeichneAnsicht(zustand.s, zustand.p || null, scrollStand[position] || 0);
+    stapel[position] = { s: zustand.s, p: p };
+    zeichneAnsicht(zustand.s, p, scrollStand[position] || 0);
   }
 
   /** Startet den Verlauf: direkter Link (#ansicht/…) oder Startseite. */
