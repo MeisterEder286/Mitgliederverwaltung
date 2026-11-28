@@ -367,3 +367,23 @@ test('Protokoll nachgelagert: Lesen scheitert nicht an einer belegten Sperre –
   assert.strictEqual(prot.length, vorher - 1, 'aktueller Blattstand gelesen');
   assert.strictEqual(warteKeys(f).length, 1, 'Eintrag wartet weiter');
 });
+test('anhaengen ohneDatenpruefung: veraltete Auswahlliste blockiert den Eintrag nicht (Protokoll-Aktion „fehler“)', () => {
+  const { g } = aufbau();
+  // Blatt wie in Sheets: Zellen mit Datenprüfung „Eingabe ablehnen“ lassen setValues mit fremdem Wert scheitern.
+  function blatt() {
+    const st = { pruefung: true, geschrieben: null };
+    return {
+      st,
+      getLastRow: () => 22, getMaxRows: () => 1000, insertRowsAfter() {},
+      getRange: () => ({
+        clearDataValidations() { st.pruefung = false; },
+        setValues(z) { if (st.pruefung && z.some(r => r.includes('fehler'))) throw new Error('verstößt gegen die Datenvalidierungsregeln'); st.geschrieben = z; }
+      })
+    };
+  }
+  const alt = blatt();
+  assert.throws(() => g.DB.anhaengen(alt, [[23, 'fehler']]), /Datenvalidierung/);
+  const neu = blatt();
+  g.DB.anhaengen(neu, [[23, 'fehler']], undefined, { ohneDatenpruefung: true });
+  assert.deepStrictEqual(neu.st.geschrieben, [[23, 'fehler']]);
+});

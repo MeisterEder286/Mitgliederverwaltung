@@ -569,14 +569,20 @@ var DB = (function () {
    * feste Rastergröße (neu: 1000 Zeilen); ein Bereich darüber hinaus wirft einen Fehler. Deshalb wird
    * das Raster bei Bedarf vorher vergrößert. `letzte` kann mitgegeben werden, wenn der Aufrufer sie schon kennt.
    */
-  function anhaengen(b, zeilen, letzte) {
+  /**
+   * optionen.ohneDatenpruefung: Datenprüfung (Auswahlliste aus setup) im Zielbereich vorher entfernen. Für Tabs, die nur
+   * das Skript beschreibt (_Protokoll): Eine veraltete Liste würde sonst jeden neuen Wert ablehnen (setValues wirft).
+   */
+  function anhaengen(b, zeilen, letzte, optionen) {
     if (!zeilen.length) return;
-    if (letzte === undefined) { letzte = b.getLastRow(); sheetsAufrufe++; }
+    if (letzte === undefined || letzte === null) { letzte = b.getLastRow(); sheetsAufrufe++; }
     var max = b.getMaxRows();
     sheetsAufrufe++;
     var bis = letzte + zeilen.length;
     if (bis > max) { b.insertRowsAfter(max, Math.max(bis - max, 100)); sheetsAufrufe++; }
-    b.getRange(letzte + 1, 1, zeilen.length, zeilen[0].length).setValues(zeilen);
+    var bereich = b.getRange(letzte + 1, 1, zeilen.length, zeilen[0].length);
+    if (optionen && optionen.ohneDatenpruefung && bereich.clearDataValidations) { bereich.clearDataValidations(); sheetsAufrufe++; }
+    bereich.setValues(zeilen);
     sheetsAufrufe++;
   }
 

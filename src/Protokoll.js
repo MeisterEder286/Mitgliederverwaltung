@@ -133,7 +133,9 @@ var Protokoll = (function () {
       var werte = Object.assign({}, o, { protokoll_id: letzte + i });   // letzte Zeile = bisherige Einträge (+ Kopfzeile)
       return kopf.map(function (k) { return Object.prototype.hasOwnProperty.call(werte, k) ? werte[k] : ''; });
     });
-    DB.anhaengen(sh, zeilen, letzte);   // vergrößert das Raster bei Bedarf, zählt selbst
+    // ohne Datenprüfung: die Auswahlliste „aktion“ aus setup kann älter sein als der Code (z. B. „fehler“) – sonst
+    // lehnt die Tabelle den Eintrag ab, er bleibt in der Warteschlange und blockiert alle folgenden.
+    DB.anhaengen(sh, zeilen, letzte, { ohneDatenpruefung: true });   // vergrößert das Raster bei Bedarf, zählt selbst
     return zeilen.length;
   }
 
