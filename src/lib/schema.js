@@ -580,7 +580,7 @@ var Schema = (function () {
     "ergebnis": ["ohne einschlägigen Eintrag"],
     "austrittsgrund": ["Umzug","Unzufriedenheit","verstorben","Beitrag","Vereinswechsel","ohne Angabe"],
     "sepa_sequenz": ["FRST","RCUR","OOFF","FNAL"],
-    "protokoll_aktion": ["angelegt","geändert","gelöscht","beendet","exportiert","gesperrt","anonymisiert","eingesehen","abgewiesen"],
+    "protokoll_aktion": ["angelegt","geändert","gelöscht","beendet","exportiert","gesperrt","anonymisiert","eingesehen","abgewiesen","fehler"],
     "loesch_stufe": ["gesperrt","anonymisiert","gelöscht"],
     "anfrage_status": ["eingegangen","in Prüfung","teilweise umgesetzt","vollständig umgesetzt","abgelehnt"],
     "bezugspunkt": ["Austritt","Ende Geschäftsjahr","Ende der Funktion","letzter Einzug","Eintrag im Protokoll","Eingang des Antrags"],

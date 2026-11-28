@@ -177,7 +177,8 @@
       ? (f.art === 'netz' ? 'Keine Verbindung zum Server. Bitte erneut versuchen.' : f.message)
       : f && f.meldung;
     text = text || 'Es ist ein Fehler aufgetreten.';
-    if (f && f.nr) text += ' (Fehler-Nr. ' + f.nr + ')';
+    // Die Server-Meldung enthält die Nr. bei internen Fehlern schon (Api.js) – nicht doppelt anhängen.
+    if (f && f.nr && text.indexOf(f.nr) < 0) text += ' (Fehler-Nr. ' + f.nr + ')';
     App.meldung(text, 'fehler');
   };
 

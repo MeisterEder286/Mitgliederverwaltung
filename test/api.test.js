@@ -134,6 +134,22 @@ test('interne Fehler: generische Meldung mit Nr., keine Interna; Details nur im 
   assert.ok(log[0].includes(a.fehler.nr) && log[0].includes('Beitragskonto'));
 });
 
+test('interne Fehler landen mit Nr., Meldung und Code-Stelle im _Protokoll (aktion „fehler“)', () => {
+  const { g, protokoll } = umgebung();
+  const orig = console.error; console.error = () => {};
+  let a;
+  try {
+    a = g.Api.ausfuehren('apiNachweiseErfassen', 'start', function kaputt() { throw new TypeError('x ist undefined'); });
+  } finally { console.error = orig; }
+  const zeile = Object.fromEntries(PROTOKOLL_KOPF.map((k, i) => [k, protokoll.daten.at(-1)[i]]));
+  assert.equal(zeile.aktion, 'fehler');
+  assert.equal(zeile.tabelle, 'apiNachweiseErfassen');
+  assert.equal(zeile.datensatz_id, a.fehler.nr);
+  assert.equal(zeile.benutzer_email, 'al@tsv.de');
+  assert.match(zeile.kommentar, /^x ist undefined \| kaputt /);
+  assert.ok(g.Schema.LISTEN.protokoll_aktion.includes('fehler'));
+});
+
 test('Messung wird auch bei Fehlern beendet und gepuffert', () => {
   const u = umgebung();
   const orig = console.error; console.error = () => {};
