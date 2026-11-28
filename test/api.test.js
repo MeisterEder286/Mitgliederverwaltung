@@ -150,6 +150,18 @@ test('interne Fehler landen mit Nr., Meldung und Code-Stelle im _Protokoll (akti
   assert.ok(g.Schema.LISTEN.protokoll_aktion.includes('fehler'));
 });
 
+test('interne Fehler: Details nur für Rollen mit messung_lesen (Verwaltung), sonst nicht', () => {
+  const orig = console.error; console.error = () => {};
+  try {
+    const mv = umgebung({ email: 'mv@tsv.de', benutzer: [{ email: 'mv@tsv.de', rolle: 'Mitgliederverwalter', aktiv: true }] });
+    const a = mv.g.Api.ausfuehren('apiX', 'start', function kaputt() { throw new TypeError('Qualifikation fehlt'); });
+    assert.match(a.fehler.detail, /^Qualifikation fehlt \| kaputt /);
+    const al = umgebung();
+    const b = al.g.Api.ausfuehren('apiX', 'start', () => { throw new TypeError('Qualifikation fehlt'); });
+    assert.strictEqual(b.fehler.detail, undefined);
+  } finally { console.error = orig; }
+});
+
 test('Messung wird auch bei Fehlern beendet und gepuffert', () => {
   const u = umgebung();
   const orig = console.error; console.error = () => {};

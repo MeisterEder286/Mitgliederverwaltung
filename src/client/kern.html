@@ -191,6 +191,7 @@
     text = text || 'Es ist ein Fehler aufgetreten.';
     // Die Server-Meldung enthält die Nr. bei internen Fehlern schon (Api.js) – nicht doppelt anhängen.
     if (f && f.nr && text.indexOf(f.nr) < 0) text += ' (Fehler-Nr. ' + f.nr + ')';
+    if (f && f.detail) text += ' – Details (nur für die Verwaltung sichtbar): ' + f.detail;
     App.meldung(text, 'fehler');
   };
 
@@ -242,7 +243,7 @@
             else App.fehler(f);
           }
           var err = new Error(f.meldung || 'Fehler');
-          err.art = f.art; err.nr = f.nr; err.felder = f.felder;
+          err.art = f.art; err.nr = f.nr; err.felder = f.felder; err.detail = f.detail;
           reject(err);
         })
         .withFailureHandler(function (fehler) {

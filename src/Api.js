@@ -7,7 +7,8 @@
  * Datenquelle: keine eigene; nutzt Zugriff (Tab Benutzer), Messung, DB-Zähler.
  * Wer darf was: entscheidet Zugriff.pruefe(aktion) anhand der Rechtematrix (lib/rechte.js).
  * Besonderheiten:
- *   - Antwortformat: { ok: true, daten, messung } oder { ok: false, fehler: { art, meldung, nr, felder? }, messung }.
+ *   - Antwortformat: { ok: true, daten, messung } oder { ok: false, fehler: { art, meldung, nr, felder?, detail? }, messung }.
+ *     detail (Meldung + Code-Stellen) nur bei internen Fehlern und nur für Rollen mit messung_lesen.
  *   - Interne Fehler bekommen eine kurze Fehler-Nr.; Details (Stacktrace) stehen nur im Server-Log
  *     (console.error → Ausführungsprotokoll), nie in der Antwort.
  *   - Messwerk: Prüfkette, Handler und Ansicht (JSON) sind Abschnitte der Messung. Hat der Aufruf den Bericht angefordert
@@ -32,15 +33,27 @@ var Api = (function () {
    * Grund: Das Apps-Script-Ausführungsprotokoll zeigt bei Web-App-Aufrufen oft keine Details – so lässt sich eine
    * gemeldete Fehler-Nr. in der Tabelle nachschlagen. Darf selbst nie scheitern.
    */
+  /** Meldung und die ersten Code-Stellen eines internen Fehlers als eine Zeile. */
+  function fehlerText(e) {
+    var stellen = String((e && e.stack) || '').split('\n')
+      .filter(function (z) { return /^\s*at /.test(z); }).slice(0, 4)
+      .map(function (z) { return z.trim().replace(/^at /, ''); }).join(' < ');
+    return String((e && e.message) || e) + (stellen ? ' | ' + stellen : '');
+  }
+
   function fehlerProtokollieren(ktx, name, nr, e) {
     try {
       if (typeof Protokoll === 'undefined' || !Protokoll.schreibe) return;
-      var stellen = String((e && e.stack) || '').split('\n')
-        .filter(function (z) { return /^\s*at /.test(z); }).slice(0, 4)
-        .map(function (z) { return z.trim().replace(/^at /, ''); }).join(' < ');
-      Protokoll.schreibe(ktx || { email: '' }, [{ aktion: 'fehler', tabelle: name, datensatz_id: nr,
-        kommentar: String((e && e.message) || e) + (stellen ? ' | ' + stellen : '') }]);
+      Protokoll.schreibe(ktx || { email: '' }, [{ aktion: 'fehler', tabelle: name, datensatz_id: nr, kommentar: fehlerText(e) }]);
     } catch (e2) { /* Protokollieren darf die Fehlerantwort nicht verhindern */ }
+  }
+
+  /**
+   * Technische Details nur für Rollen mit messung_lesen (Administration, wie der Messbericht _mess) – alle anderen
+   * bekommen nur die generische Meldung (A9).
+   */
+  function darfDetails(ktx) {
+    try { return !!(ktx && typeof Rechte !== 'undefined' && Rechte.darf(ktx, 'messung_lesen')); } catch (e) { return false; }
   }
 
   function ausfuehren(name, aktion, fn) {
@@ -66,6 +79,7 @@ var Api = (function () {
         var nr = fehlerNr();
         console.error('Fehler-Nr. ' + nr + ' in ' + name + ': ' + (e && e.message) + '\n' + (e && e.stack));
         antwort = { ok: false, fehler: { art: 'intern', meldung: INTERN + nr + ').', nr: nr } };
+        if (darfDetails(ktx)) antwort.fehler.detail = fehlerText(e).slice(0, 1000);
         fehlerProtokollieren(ktx, name, nr, e);
       }
     } finally {
