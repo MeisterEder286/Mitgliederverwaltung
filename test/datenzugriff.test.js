@@ -387,3 +387,15 @@ test('anhaengen ohneDatenpruefung: veraltete Auswahlliste blockiert den Eintrag 
   g.DB.anhaengen(neu, [[23, 'fehler']], undefined, { ohneDatenpruefung: true });
   assert.deepStrictEqual(neu.st.geschrieben, [[23, 'fehler']]);
 });
+
+test('Protokoll schreibt über den echten Blatt-Wrapper ohne Datenprüfung (clearDataValidations kommt an)', () => {
+  const { f, g } = aufbau({ tabs: beispielTabs(['Mitglied', '_Konfig', '_Protokoll']) });
+  g.DB.mitSperre(() => g.Protokoll.schreibe(KTX, [{ aktion: 'fehler', tabelle: 'apiX', datensatz_id: 'ABC123', kommentar: 'Ursache' }]));
+  g.Protokoll.nachtragen();
+  assert.ok(f.zaehler.clearDataValidations >= 1, 'clearDataValidations wurde nicht aufgerufen');
+  const d = f.daten('_Protokoll');
+  const z = Object.fromEntries(d[0].map((k, i) => [k, d.at(-1)[i]]));
+  assert.strictEqual(z.aktion, 'fehler');
+  assert.strictEqual(z.kommentar, 'Ursache');
+  assert.ok(z.protokoll_id >= 1);
+});

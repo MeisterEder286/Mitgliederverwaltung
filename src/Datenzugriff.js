@@ -67,6 +67,7 @@ var DB = (function () {
       setValues: function (w) { mess('schreiben', { methode: 'setValues', tab: tab, zellen: zellenVon(w) }, function () { return r.setValues(w); }); return h; },
       setValue: function (v) { mess('schreiben', { methode: 'setValue', tab: tab, zellen: 1 }, function () { return r.setValue(v); }); return h; },
       clearContent: function () { mess('schreiben', { methode: 'clearContent', tab: tab, zellen: r.getNumRows() * r.getNumColumns() }, function () { return r.clearContent(); }); return h; },
+      clearDataValidations: function () { mess('schreiben', { methode: 'clearDataValidations', tab: tab }, function () { return r.clearDataValidations(); }); return h; },
       getRow: function () { return r.getRow(); },
       getColumn: function () { return r.getColumn(); },
       getNumRows: function () { return r.getNumRows(); },
@@ -581,7 +582,7 @@ var DB = (function () {
     var bis = letzte + zeilen.length;
     if (bis > max) { b.insertRowsAfter(max, Math.max(bis - max, 100)); sheetsAufrufe++; }
     var bereich = b.getRange(letzte + 1, 1, zeilen.length, zeilen[0].length);
-    if (optionen && optionen.ohneDatenpruefung && bereich.clearDataValidations) { bereich.clearDataValidations(); sheetsAufrufe++; }
+    if (optionen && optionen.ohneDatenpruefung) { bereich.clearDataValidations(); sheetsAufrufe++; }
     bereich.setValues(zeilen);
     sheetsAufrufe++;
   }
