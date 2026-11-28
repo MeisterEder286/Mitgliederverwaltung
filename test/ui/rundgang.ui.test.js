@@ -30,23 +30,23 @@ for (const rolle of ['Vorstand', 'Mitgliederverwalter', 'Kassier', 'Abteilungsle
       const nav = await p.evaluate(() => App.sichtbareAnsichten());
       for (const k of nav) {
         await ui.oeffne(k);
-        await p.waitForTimeout(350);
+        await ui.ruhig();
         await pruefe(p, k, maengel);
         const anzahl = await p.locator('#inhalt .reiter button').count();
         for (let i = 1; i < anzahl; i++) {
           await p.locator('#inhalt .reiter button').nth(i).click();
-          await p.waitForTimeout(350);
+          await ui.ruhig();
           await pruefe(p, k + '/Reiter ' + i, maengel);
         }
       }
       const mid = await p.evaluate(() => (App.daten.liste('mitglieder')[0] || {}).mitglied_id);
       await p.evaluate(id => App.zeige('mitglied', { id }), mid);
-      await p.waitForTimeout(350);
+      await ui.ruhig();
       await pruefe(p, 'mitglied', maengel);
       if (nav.includes('finanzen')) {
         const kid = await p.evaluate(() => App.daten.lade('finanzen').then(() => (App.daten.liste('konten')[0] || {}).beitragskonto_id));
         await p.evaluate(id => App.zeige('konto', { id }), kid);
-        await p.waitForTimeout(350);
+        await ui.ruhig();
         await pruefe(p, 'konto', maengel);
       }
       assert.deepStrictEqual(maengel, []);

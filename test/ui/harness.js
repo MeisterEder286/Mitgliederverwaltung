@@ -10,6 +10,7 @@
  *   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
  *   await ui.page.getByRole('button', { name: 'Mitglieder' }).click();   // Gruppe der Hauptnavigation
  *   await ui.oeffne('nachweise')    // Ansicht direkt öffnen (auch wenn sie mobil unter „Mehr“/Unterreiter liegt)
+ *   await ui.ruhig()             // warten, bis keine Serveraufrufe mehr offen sind (statt fester Pausen)
  *   await ui.navAnsichten()         // Titel aller für die Rolle erreichbaren Ansichten
  *   ui.daten('Mitglied')          // rohe Zeilen der Fake-Tabelle
  *   ui.fehler                     // JavaScript-Fehler der Seite (sollte leer bleiben)
@@ -28,6 +29,7 @@ const { erzeugeVerein } = require('../daten/generator');
 const { baueSeite } = require('../../tools/seite');
 
 const STUB = `<script>
+window.__offen = 0; window.__zuletzt = 0;
 window.google = { script: { run: (function () {
   function laeufer(ok, fehl) {
     return new Proxy({}, { get: function (_, name) {
@@ -35,9 +37,11 @@ window.google = { script: { run: (function () {
       if (name === 'withFailureHandler') return function (h) { return laeufer(ok, h); };
       return function () {
         var args = Array.prototype.slice.call(arguments);
+        window.__offen++; window.__zuletzt = performance.now();
         window.__gas(String(name), JSON.stringify(args)).then(function (text) {
           var a = JSON.parse(text);
-          if (a && a.__ausnahme) { if (fehl) fehl(new Error(a.__ausnahme)); } else if (ok) ok(a);
+          try { if (a && a.__ausnahme) { if (fehl) fehl(new Error(a.__ausnahme)); } else if (ok) ok(a); }
+          finally { window.__offen--; window.__zuletzt = performance.now(); }
         });
       };
     } });
@@ -98,6 +102,12 @@ async function starteOberflaeche(opt) {
     oeffne: async (schluessel, param) => {
       await page.evaluate(([k, p]) => App.zeige(k, p), [schluessel, param || null]);
       await page.waitForFunction(k => App.aktuell().schluessel === k, schluessel);
+    },
+    /** Wartet, bis kein google.script.run-Aufruf mehr offen ist und seit `ms` keiner begonnen/geendet hat
+     *  (Ersatz für feste waitForTimeout-Pausen nach Navigation/Klick). */
+    ruhig: async (ms) => {
+      await page.waitForFunction(m => window.__offen === 0 && performance.now() - window.__zuletzt >= m, ms || 60, { polling: 20 });
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     },
     /** Titel aller Ansichten, die die Rolle über Navigation und Unterreiter erreicht. */
     navAnsichten: () => page.evaluate(() => App.sichtbareAnsichten().map(App.titelVon)),
