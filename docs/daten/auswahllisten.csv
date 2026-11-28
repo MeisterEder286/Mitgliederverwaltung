@@ -67,6 +67,7 @@ protokoll_aktion,gesperrt
 protokoll_aktion,anonymisiert
 protokoll_aktion,eingesehen
 protokoll_aktion,abgewiesen
+protokoll_aktion,fehler
 loesch_stufe,gesperrt
 loesch_stufe,anonymisiert
 loesch_stufe,gelöscht

@@ -27,6 +27,22 @@ var Api = (function () {
     return x === undefined ? null : JSON.parse(JSON.stringify(x));
   }
 
+  /**
+   * Interner Fehler zusätzlich ins _Protokoll (aktion „fehler“): Fehler-Nr., Meldung und die ersten Code-Stellen.
+   * Grund: Das Apps-Script-Ausführungsprotokoll zeigt bei Web-App-Aufrufen oft keine Details – so lässt sich eine
+   * gemeldete Fehler-Nr. in der Tabelle nachschlagen. Darf selbst nie scheitern.
+   */
+  function fehlerProtokollieren(ktx, name, nr, e) {
+    try {
+      if (typeof Protokoll === 'undefined' || !Protokoll.schreibe) return;
+      var stellen = String((e && e.stack) || '').split('\n')
+        .filter(function (z) { return /^\s*at /.test(z); }).slice(0, 4)
+        .map(function (z) { return z.trim().replace(/^at /, ''); }).join(' < ');
+      Protokoll.schreibe(ktx || { email: '' }, [{ aktion: 'fehler', tabelle: name, datensatz_id: nr,
+        kommentar: String((e && e.message) || e) + (stellen ? ' | ' + stellen : '') }]);
+    } catch (e2) { /* Protokollieren darf die Fehlerantwort nicht verhindern */ }
+  }
+
   function ausfuehren(name, aktion, fn) {
     var h = null, ktx = null, antwort, ok = false, diagnose = false;
     try { diagnose = Messung.diagnoseUebernehmen ? Messung.diagnoseUebernehmen() : false; } catch (e) { diagnose = false; }
@@ -50,6 +66,7 @@ var Api = (function () {
         var nr = fehlerNr();
         console.error('Fehler-Nr. ' + nr + ' in ' + name + ': ' + (e && e.message) + '\n' + (e && e.stack));
         antwort = { ok: false, fehler: { art: 'intern', meldung: INTERN + nr + ').', nr: nr } };
+        fehlerProtokollieren(ktx, name, nr, e);
       }
     } finally {
       var messung = null;
