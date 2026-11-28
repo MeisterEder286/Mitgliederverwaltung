@@ -343,6 +343,8 @@
     snapshot: null,
     index: {},
     bereiche: [],
+    /** Änderungszähler: steigt bei jedem setze/uebernehme (z. B. für Zwischenspeicher der Startseite). */
+    stand: 0,
     /** Snapshot übernehmen: { bereiche, listen } (Spaltenform) oder bereits ausgepackte Listen. */
     setze: function (snapshot, ergaenzen) {
       var neu = snapshot && snapshot.listen ? entpacke(snapshot.listen) : (snapshot || {});
@@ -350,6 +352,7 @@
       else App.daten.snapshot = neu;
       var b = snapshot && snapshot.bereiche ? snapshot.bereiche : ['kern'];
       App.daten.bereiche = ergaenzen ? App.daten.bereiche.concat(b.filter(function (x) { return App.daten.bereiche.indexOf(x) < 0; })) : b;
+      if (!ergaenzen) App.daten.stand++;   // Nachladen eines Bereichs ändert nichts am Bestand
       App.daten.indexiere();
       beobachter.forEach(function (f) { try { f(); } catch (e) { console.error(e); } });
     },
@@ -397,6 +400,7 @@
     uebernehme: function (antwort) {
       if (!antwort) return;
       if (antwort.snapshot) { App.daten.setze(antwort.snapshot); return; }
+      App.daten.stand++;
       var s = App.daten.snapshot = App.daten.snapshot || {};
       var akt = antwort.aktualisiert || {};
       Object.keys(akt).forEach(function (name) {

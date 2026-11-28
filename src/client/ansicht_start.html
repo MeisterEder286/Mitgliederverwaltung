@@ -6,8 +6,9 @@
               offene Ehrungen, offene Beiträge) und – für die Verwaltung – Datenqualität, überfällige DSGVO-Anfragen
               und Hinweise auf noch nicht angepasste Beispielwerte. Jede Kachel führt zur passenden Ansicht.
   Datenquelle: App.daten (Snapshot, Bereich Kern; Bereich „finanzen“ wird nur mit Finanzsicht nachgeladen),
-              dazu apiVerwaltungPruefregelnZusammenfassung, apiDatenschutzUebersicht und apiVerwaltungHinweise
-              (nur mit den passenden Rechten, sonst wird gar nicht gefragt).
+              dazu EIN Aufruf apiStartZusatz (Postausgang, Online-Anträge, Prüfregeln, DSGVO-Fristen, Hinweise; der Server
+              liefert nur die Teile, für die die Rolle das Recht hat; ohne eines dieser Rechte wird gar nicht gefragt).
+              Das Ergebnis gilt 3 min bzw. bis zur nächsten Änderung am lokalen Bestand.
   Wer darf:   alle Benutzer. Was eine Kachel zeigt, hängt an den Sichtklassen/Rechten – der Server liefert ohnehin
               nur, was die Rolle sehen darf.
   Besonderheiten:
@@ -184,6 +185,23 @@
     return ul;
   }
 
+  // Zusatzzahlen vom Server (apiStartZusatz) – kurz zwischengespeichert, damit „zurück zur Startseite“ nicht jedes
+  // Mal ~2 s auf den Server wartet. Verworfen nach ZUSATZ_MS oder sobald sich der lokale Bestand ändert (Speichern).
+  var ZUSATZ_RECHTE = ['anschreiben_erstellen', 'mitglied_anlegen', 'stammdaten_bearbeiten', 'datenschutz_bearbeiten', 'konfig_aendern'];
+  var ZUSATZ_MS = 3 * 60 * 1000;
+  var zusatz = null;   // { stand, zeit, versprechen }
+  function zusatzHolen() {
+    var jetzt = Date.now();
+    if (zusatz && zusatz.stand === A.daten.stand && jetzt - zusatz.zeit < ZUSATZ_MS) return zusatz.versprechen;
+    var eintrag = { stand: A.daten.stand, zeit: jetzt, versprechen: null };
+    eintrag.versprechen = A.rufe('apiStartZusatz', A.still).then(function (d) { return d || {}; }, function (e) {
+      if (zusatz === eintrag) zusatz = null;   // Fehler nicht merken – beim nächsten Besuch erneut fragen
+      throw e;
+    });
+    zusatz = eintrag;
+    return eintrag.versprechen;
+  }
+
   A.registriere('start', {
     titel: 'Start', aktion: null, reihenfolge: 1,
     zeichne: function (ziel) {
@@ -241,37 +259,27 @@
         }).catch(function () { /* Meldung zeigt App.rufe */ });
       }
 
-      // Verwaltung: Datenqualität, DSGVO-Fristen, Hinweise (asynchron, Seite ist schon bedienbar)
-      // Postausgang: fehlende Bestätigungen/Rückfragen (berechnet, nichts wird automatisch gesendet)
-      if (A.darf('anschreiben_erstellen')) {
-        A.rufe('apiMailVorschlaegeAnzahl', A.still).then(function (p) {
-          aufgabe(platzPost, (p && p.anzahl) || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
-        }).catch(function () {});
-      }
-      // Online-Aufnahmeanträge von der Homepage (nur wenn die Eingangstabelle eingerichtet ist)
-      if (A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten')) {
-        A.rufe('apiBeitrittEingangAnzahl', A.still).then(function (e) {
-          if (e && e.anzahl) verw.appendChild(A.kachel(A.zahl(e.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
-        }).catch(function () {});
-      }
-      if (A.darf('stammdaten_bearbeiten')) {
-        A.rufe('apiVerwaltungPruefregelnZusammenfassung', A.still).then(function (q) {
-          aufgabe(platzQualitaet, q.fehler, 'Datenfehler (Prüfregeln)', 'fehler', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); });
-          if (q.warnung) platzQualitaet.appendChild(A.kachel(A.zahl(q.warnung), 'Warnungen Datenqualität', 'warnung', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); }));
-        }).catch(function () {});
-      }
-      if (A.darf('datenschutz_bearbeiten')) {
-        A.rufe('apiDatenschutzUebersicht', A.still).then(function (d) {
-          var n = (d.anfragen_offen || 0) + (d.anfragen_ueberfaellig || 0);
-          aufgabe(platzDsgvo, n, 'offene DSGVO-Anfragen' + (d.anfragen_ueberfaellig ? ' (' + d.anfragen_ueberfaellig + ' überfällig)' : ''),
-            d.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
-        }).catch(function () {});
-      }
-      if (A.darf('konfig_aendern')) {
-        A.rufe('apiVerwaltungHinweise', A.still).then(function (liste) {
-          if (!liste || !liste.length) return;
-          hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
-          hinweise.appendChild(hinweisListe(liste));
+      // Verwaltung: Postausgang, Online-Anträge, Datenqualität, DSGVO-Fristen, Hinweise – EIN Serveraufruf
+      // (asynchron, Seite ist schon bedienbar). Ohne eines der Rechte wird gar nicht gefragt.
+      if (ZUSATZ_RECHTE.some(function (r) { return A.darf(r); })) {
+        zusatzHolen().then(function (d) {
+          if (d.post) aufgabe(platzPost, d.post.anzahl || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
+          if (d.eingang && d.eingang.anzahl) verw.appendChild(A.kachel(A.zahl(d.eingang.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
+          var q = d.qualitaet;
+          if (q) {
+            aufgabe(platzQualitaet, q.fehler, 'Datenfehler (Prüfregeln)', 'fehler', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); });
+            if (q.warnung) platzQualitaet.appendChild(A.kachel(A.zahl(q.warnung), 'Warnungen Datenqualität', 'warnung', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); }));
+          }
+          var ds = d.dsgvo;
+          if (ds) {
+            var n = (ds.anfragen_offen || 0) + (ds.anfragen_ueberfaellig || 0);
+            aufgabe(platzDsgvo, n, 'offene DSGVO-Anfragen' + (ds.anfragen_ueberfaellig ? ' (' + ds.anfragen_ueberfaellig + ' überfällig)' : ''),
+              ds.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
+          }
+          if (d.hinweise && d.hinweise.length) {
+            hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
+            hinweise.appendChild(hinweisListe(d.hinweise));
+          }
         }).catch(function () {});
       }
 

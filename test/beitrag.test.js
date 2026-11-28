@@ -144,3 +144,17 @@ test('Waisen bei Austritt des Kontoinhabers (Guard statt Cascade)', () => {
   assert.ok(!w.optionen.some(o => o.code === 'uebernahme' && o.mitglied_id === 3));
   assert.strictEqual(g.Beitrag.waisenBeiAustritt(4, d, '2026-12-31').betroffen, 0, 'Felix ist kein Kontoinhaber');
 });
+
+test('Klärliste baut den Index nur einmal (sonst je Mitglied/Konto neu – quadratischer Aufwand)', () => {
+  const { g, d } = beitragsdaten();
+  const erwartet = JSON.stringify(rein(g.Beitrag.klaerliste(d, 2026, '2026-10-25')));
+  // baueIndex liest d.Sollstellung genau einmal je Aufbau; klaerliste selbst liest es nicht.
+  let lesungen = 0; const soll = d.Sollstellung;
+  Object.defineProperty(d, 'Sollstellung', { get() { lesungen++; return soll; }, configurable: true });
+  assert.strictEqual(JSON.stringify(rein(g.Beitrag.klaerliste(d, 2026, '2026-10-25'))), erwartet);
+  assert.strictEqual(lesungen, 1, 'Index ' + lesungen + '-mal gebaut');
+  lesungen = 0;
+  g.Beitrag.pruefeKonto(1, d, 2026, '2026-10-25');
+  g.Beitrag.tarifwechsel(d, 2026);
+  assert.ok(lesungen <= 2, 'pruefeKonto/tarifwechsel: Index ' + lesungen + '-mal gebaut');
+});

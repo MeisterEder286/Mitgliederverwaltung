@@ -536,7 +536,11 @@ var Beitrag = (function () {
     return { konten: konten, optionen: opt, betroffen: betroffen };
   }
 
-  /** Öffentliche Fassung: jede Funktion baut ihren Index höchstens einmal. */
+  /**
+   * Öffentliche Fassung: jede Funktion baut ihren Index höchstens einmal. Wichtig für alle Funktionen, die je
+   * Mitglied/Konto pflicht(), letzteMandatsnutzung() oder zahleradresse() aufrufen: ohne gemeinsamen Index baut
+   * jeder dieser Aufrufe den kompletten Index neu (quadratischer Aufwand – Klärliste live ~2,4 s, 11/2026).
+   */
   function gebunden(fn, datenPos) {
     return function () {
       var args = arguments, self = this;
@@ -548,9 +552,10 @@ var Beitrag = (function () {
     mitIndex: mitIndex,
     konfig: konfig, tagImJahr: tagImJahr, faelligkeit: faelligkeit, index: index, pflicht: pflicht,
     artFuerJahr: artFuerJahr, betragAm: betragAm, festbetragAm: festbetragAm, artVerfuegbar: artVerfuegbar,
-    beitragsaenderung: beitragsaenderung, anteil: anteil, altersbereichPasst: altersbereichPasst, sollJeKonto: sollJeKonto, zusammensetzung: zusammensetzung,
+    beitragsaenderung: beitragsaenderung, anteil: anteil, altersbereichPasst: altersbereichPasst, sollJeKonto: gebunden(sollJeKonto, 1), zusammensetzung: zusammensetzung,
     letzteMandatsnutzung: letzteMandatsnutzung, mandatStatus: mandatStatus, zahleradresse: zahleradresse,
-    tarifwechsel: tarifwechsel, klaerliste: klaerliste, pruefeKonto: pruefeKonto, waisenBeiAustritt: waisenBeiAustritt,
+    tarifwechsel: gebunden(tarifwechsel, 0), klaerliste: gebunden(klaerliste, 0), pruefeKonto: gebunden(pruefeKonto, 1),
+    waisenBeiAustritt: gebunden(waisenBeiAustritt, 1),
     name: name, runde: runde, euro: euro
   };
 })();

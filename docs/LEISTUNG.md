@@ -11,7 +11,7 @@ Arbeitsweise: **erst messen, dann bauen.** Jede Zahl in diesem Dokument hat eine
 | **erwartet** | Schätzung, nicht gemessen |
 | **[?]** | Annahme über Apps-Script-Verhalten, offen bis zur Sonde |
 
-Stand 11/2026: Messwerk, Sonden und lokale Zählung sind gebaut und getestet. **Live gemessen ist noch nichts.**
+Stand 11/2026: Messwerk, Sonden und lokale Zählung sind gebaut und getestet. Erste Live-Kurzmessung siehe 5.1.
 Abschnitt 5 sagt, was zu messen ist; Abschnitt 6 enthält die Vermutungen, die die Messung bestätigen oder
 widerlegen soll.
 
@@ -198,6 +198,24 @@ eintragen. Cache-Zustand vermerken: warm = vorher schon benutzt, kalt = nach „
 | apiFinanzenKontoSpeichern | | | | | | | | | | | | | | |
 
 Erst mit diesen Zahlen wird entschieden, wo der Hebel ist (Abschnitt 6).
+
+### 5.1 Erste Live-Werte (11/2026, Kurzmessung, je Funktion meist nur 1–4 Läufe, ohne Abschnitte)
+
+Aus Verwaltung → Messwerte (Tabelle „Dieser Browser“ und „Server (alle Benutzer)“), Cache warm:
+
+- **Ausführungshülle dominiert:** Client − Server ≈ **1,4–1,8 s bei jedem Aufruf**, unabhängig von der Serverzeit
+  (apiBeitrittEingangAnzahl: Server 88 ms, Client 1.831 ms). Leseaufrufe ohne Blattzugriff liegen auf dem Server bei
+  300–900 ms. Größter Hebel bei Lesungen: **weniger Aufrufe**, nicht schnellere Server-Funktionen.
+- **Startseite:** fünf Einzelaufrufe je Besuch (Postausgang, Online-Anträge, Prüfregeln, DSGVO, Hinweise), jeder mit
+  eigener Hülle und eigenem Snapshot-Laden. → umgestellt auf **einen** Aufruf `apiStartZusatz`; der Browser merkt das
+  Ergebnis 3 min bzw. bis zur nächsten Änderung am lokalen Bestand (`App.daten.stand`).
+- **apiFinanzenKlaerliste 2,4 s ohne Blattzugriff:** `Beitrag.klaerliste` lief ohne gemeinsamen Index; `pflicht()`,
+  `letzteMandatsnutzung()` und `zahleradresse()` bauten je Mitglied/Konto den kompletten Index neu (quadratisch).
+  → öffentliche Einstiege (`klaerliste`, `pruefeKonto`, `tarifwechsel`, `waisenBeiAustritt`, `sollJeKonto`) laufen über
+  `gebunden` (ein Index je Aufruf). Lokal (1.200 Mitglieder) 1.043 → 6 ms, Ergebnis identisch. Live nachmessen.
+- **Schreibaufrufe** (apiMitgliedAdresseUngueltig 2,3 s / 9 Blattzugriffe, apiVerwaltungStammdatenSpeichern 1,6–2,0 s /
+  12) passen zu 6.1 – Entscheidung erst nach `sondeSchreiben`.
+- Noch offen: `apiPing` (reine Hülle), Abschnitte im Messmodus (≥ 6 Läufe), Sonden.
 
 ## 6. Vermutungen und Plan (erwartet, nicht gemessen)
 

@@ -20,10 +20,12 @@ test('Mitgliederverwalter: Kennzahlen, Datenqualität, Hinweise, Schnellsuche', 
     const m = await p.evaluate(() => App.daten.liste('mitglieder').find(x => x.status_abgeleitet === 'aktiv'));
     await p.getByRole('combobox', { name: 'Mitglied suchen' }).fill(m.nachname);
     await p.locator('.start-vorschlaege li').first().waitFor();
+    // Startseite: ein gebündelter Aufruf statt fünf Einzelaufrufe
+    assert.strictEqual(ui.aufrufe.filter(a => a === 'apiStartZusatz').length, 1);
+    assert.ok(!ui.aufrufe.some(a => /^apiVerwaltung|^apiDatenschutz|^apiMailVorschlaegeAnzahl|^apiBeitrittEingangAnzahl/.test(a)), String(ui.aufrufe));
     // Hinweis-Link führt in die Verwaltung (Einstellungen)
     await p.getByText(/Gläubiger-ID ist noch der Platzhalter/).click();
     assert.strictEqual(await p.evaluate(() => App.aktuell().schluessel), 'verwaltung');
-    assert.ok(ui.aufrufe.includes('apiVerwaltungPruefregelnZusammenfassung'));
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
@@ -34,7 +36,7 @@ test('Abteilungsleiter: „meine Abteilung“, keine Verwaltungs-Aufrufe, keine 
     const p = ui.page;
     await p.getByText('aktiv in meiner Abteilung').waitFor();
     await warte(300);
-    assert.ok(!ui.aufrufe.some(a => /^apiVerwaltung|^apiDatenschutz/.test(a)), 'keine Verwaltungsaufrufe: ' + ui.aufrufe);
+    assert.ok(!ui.aufrufe.some(a => /^apiVerwaltung|^apiDatenschutz|^apiStartZusatz/.test(a)), 'keine Verwaltungsaufrufe: ' + ui.aufrufe);
     assert.strictEqual(await p.getByText('Summe offen').count(), 0);
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
@@ -45,7 +47,7 @@ test('Kassier: offene Beiträge werden nach Laden der Finanzen gezeigt', async (
   try {
     await ui.page.getByText(/Summe offen/).waitFor();
     assert.ok(ui.aufrufe.includes('apiSnapshot'));
-    assert.ok(!ui.aufrufe.includes('apiVerwaltungHinweise'));
+    assert.strictEqual(await ui.page.getByText('Hinweise zur Einrichtung').count(), 0);
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
@@ -97,6 +99,28 @@ test('Schnellsuche: neue Eingabe verwirft alte Auswahl; Trefferliste zeigt alle 
     await p.goBack();
     await p.waitForFunction(() => App.aktuell().schluessel === 'mitglieder');
     assert.strictEqual(await p.getByRole('searchbox').inputValue(), 'Aigner');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
+test('Startseite: Zusatzzahlen werden beim Zurückkehren wiederverwendet, nach einer Änderung neu geholt', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
+  try {
+    const p = ui.page;
+    await p.getByText('Datenfehler (Prüfregeln)').waitFor();
+    const zahl = () => ui.aufrufe.filter(a => a === 'apiStartZusatz').length;
+    assert.strictEqual(zahl(), 1);
+    await p.evaluate(() => App.zeige('mitglieder'));
+    await p.evaluate(() => App.zeige('start'));
+    await p.getByText('Datenfehler (Prüfregeln)').waitFor();
+    await warte(200);
+    assert.strictEqual(zahl(), 1, 'Zwischenspeicher nicht genutzt');
+    await p.evaluate(() => App.daten.uebernehme({ aktualisiert: {} }));   // wie nach einer Speicherung
+    await p.evaluate(() => App.zeige('mitglieder'));
+    await p.evaluate(() => App.zeige('start'));
+    await p.getByText('Datenfehler (Prüfregeln)').waitFor();
+    await warte(200);
+    assert.strictEqual(zahl(), 2, 'nach Änderung nicht neu geholt');
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
