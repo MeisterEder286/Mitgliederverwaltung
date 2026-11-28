@@ -11,7 +11,7 @@ Funktion wofür zuständig ist**. Fachliche Regeln stehen im Datenmodell (`docs/
 | `npm run schema` | erzeugt `src/lib/schema.js` und `src/lib/startbelegung.js` aus `docs/daten/*.csv` |
 | `npm run check` | Syntax, gemeinsamer globaler Namensraum, HTML-Skripte, Kopfkommentare, Scopes (`tools/check.js`) |
 | `npm test` | alle Tests `test/*.test.js` (Node, keine Abhängigkeiten; Aufruf über `tools/tests.js`) |
-| `npm run test:ui` | Oberflächentests `test/ui/*.ui.test.js` in Chromium (Playwright), nacheinander |
+| `npm run test:ui` | Oberflächentests `test/ui/*.ui.test.js` in Chromium (Playwright), je zwei Dateien parallel |
 | `npm run push` | check + test + test:ui + `clasp push` |
 | `npm run vorschau` | `vorschau.html` – Oberfläche lokal im Browser, mit synthetischen Daten und Stub für `google.script.run` (Mobil-Sichtprüfung) |
 
