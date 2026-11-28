@@ -9,8 +9,8 @@
  *             die WebApp nicht änderbar; Groß-/Kleinschreibung und Leerzeichen egal), Datenbank-Datei mit „TEST“ im Namen, Rolle Mitgliederverwalter, Recht
  *             konfig_aendern (Api.ausfuehren). In der Produktion fehlt der Schalter – dort lehnt jede Funktion ab.
  * Besonderheiten:
- *   - Ablauf: start (alles prüfen, dann Tabs leeren) → block (je bis zu Testdaten.MAX_BLOCK Zeilen, lückenlos in
- *     Reihenfolge) → ende (Zeilenzahlen prüfen, _Konfig, Snapshot). Bricht der Browser ab, bleibt die Test-Tabelle
+ *   - Ablauf: start (alles prüfen, dann Tabs leeren, Snapshot verwerfen) → block (je bis zu Testdaten.MAX_BLOCK
+ *     Zeilen, lückenlos in Reihenfolge) → ende (Zeilenzahlen prüfen, Snapshot neu, dann Zähler in _Konfig). Bricht der Browser ab, bleibt die Test-Tabelle
  *     teilweise gefüllt; einfach neu starten.
  *   - Spalten werden nach Namen zugeordnet (ältere Tabellen haben von setup hinten angehängte Spalten).
  *   - Geschrieben wird wie überall mit setValues im Zellformat des Datenmodells (DB.anhaengen); Formate und
@@ -97,6 +97,8 @@ var TestdatenEinspielen = (function () {
         anzahl[tab] = info.tabs[tab].anzahl;
         DB.zaehle(4);
       });
+      // Snapshot des alten Bestands verwerfen: Bricht das Einspielen ab, baut der nächste Aufruf ihn aus der Tabelle neu.
+      Snapshot.verwerfen();
       props().setProperty(MARKE, JSON.stringify({ email: ktx.email, seit: Date.now(), tabs: anzahl, konfig: konfig }));
       return { tabs: p.tabs, uebersprungen: p.uebersprungen, block: Testdaten.MAX_BLOCK };
     }); });
@@ -118,27 +120,34 @@ var TestdatenEinspielen = (function () {
     }); });
   }
 
-  /** Prüft die Zeilenzahlen, setzt die Zähler in _Konfig und baut den Snapshot neu. */
+  /**
+   * Prüft die Zeilenzahlen, baut ZUERST den Snapshot neu (damit die eingespielten Daten in der WebApp sichtbar sind,
+   * auch wenn danach etwas scheitert) und setzt dann die Zähler in _Konfig. Die Zähler sind nur Ordnung: DB.neueId
+   * vergibt ohnehin nie eine ID unter „höchste vorhandene + 1“, der Nummernkreis ebenso.
+   */
   function ende(ktx) {
     pruefeZugang(ktx);
     var m = leseMarke(ktx);
-    technisch('beim Abschluss (_Konfig)', function () { DB.mitSperre(function () {
+    technisch('beim Prüfen der Zeilenzahlen', function () { DB.mitSperre(function () {
       var fehlt = [];
       Object.keys(m.tabs).forEach(function (tab) {
         var n = DB.blatt(tab).getLastRow() - 1;
         if (n !== m.tabs[tab]) fehlt.push(tab + ' (' + n + ' von ' + m.tabs[tab] + ')');
       });
       if (fehlt.length) throw Fehler.fachlich('Unvollständig: ' + fehlt.join(', ') + ' – bitte von vorn beginnen.');
+    }); });
+    var s = technisch('beim Neuaufbau des Snapshots', function () { return Verwaltung.snapshotNeu(ktx); });
+    technisch('beim Setzen der Zähler in _Konfig (Daten sind trotzdem vollständig eingespielt)', function () { DB.mitSperre(function () {
       DB.konfigVergessen();
       m.konfig.forEach(function (kv) {
         DB.zaehlerSetzen(kv[0], kv[1], kv[0].indexOf('next_id_') === 0 ? 'ID-Zähler – nur vom Skript erhöhen' : '');
       });
       DB.konfigVergessen();
     }); });
+    Konfig.vergessen();
     props().deleteProperty(MARKE);
     Protokoll.schreibe(ktx, [{ aktion: 'geändert', tabelle: '_Konfig', datensatz_id: '-',
       kommentar: 'Testdaten eingespielt: ' + Object.keys(m.tabs).map(function (t) { return t + ' ' + m.tabs[t]; }).join(', ') }]);
-    var s = technisch('beim Neuaufbau des Snapshots', function () { return Verwaltung.snapshotNeu(ktx); });
     return { tabs: m.tabs, snapshot_gebaut_am: s.snapshot_gebaut_am };
   }
 

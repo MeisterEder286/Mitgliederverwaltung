@@ -201,3 +201,18 @@ test('technischer Fehler beim Schreiben → lesbare Meldung mit Tab und Zeilen s
       /^Technischer Fehler bei Mitglied, Zeilen 2–6: Die Daten in Zelle F2 verstoßen gegen die Datenvalidierungsregeln\.$/);
   } finally { g.DB.anhaengen = original; }
 });
+
+test('Abschluss: Snapshot wird vor den Zählern neu gebaut – Daten sichtbar, auch wenn die Zähler scheitern', () => {
+  const { g } = aufbau();
+  const s = ok(g.apiTestdatenStart(info(DATEI)));
+  s.tabs.forEach(t => {
+    const z = DATEI.tabs[t].zeilen;
+    for (let v = 0; v < z.length; v += s.block) ok(g.apiTestdatenBlock(t, v, z.slice(v, v + s.block)));
+  });
+  const original = g.DB.zaehlerSetzen;
+  g.DB.zaehlerSetzen = function () { throw new Error('Zelle geschützt'); };
+  try {
+    fachlich(g.apiTestdatenEnde(), /Zähler in _Konfig \(Daten sind trotzdem vollständig eingespielt\): Zelle geschützt/);
+  } finally { g.DB.zaehlerSetzen = original; }
+  assert.strictEqual(ok(g.apiVerwaltungSystem()).zeilen.Mitglied, DATEI.tabs.Mitglied.zeilen.length);
+});
