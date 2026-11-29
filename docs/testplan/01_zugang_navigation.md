@@ -8,8 +8,8 @@
 | T01-01 | Mit **XX** (kein Benutzereintrag) die WebApp öffnen | Seite „Kein Zugang“, keine Daten, kein Menü; Eintrag „abgewiesen“ im Protokoll | | |
 | T01-02 | Benutzer auf `aktiv = nein` setzen, Cache leeren, neu öffnen | Kein Zugang | | |
 | T01-03 | Mit **MV** öffnen | Startseite, Gruppen Start · Mitglieder · Finanzen · Schreiben · Berichte · Verwaltung | | |
-| T01-04 | Mit **KA** öffnen | Keine Gruppe Verwaltung; unter Mitglieder keine Nachweise/Ehrungen-Bearbeitung; Finanzen da | | |
-| T01-05 | Mit **AL** öffnen | Nur Start, Mitglieder (Meine Abteilung), Funktionen, Nachweise, Notizen, Berichte (ohne BLSV/Jahresvergleich); kein Finanzen/Dashboard/Verwaltung | | |
+| T01-04 | Mit **KA** öffnen | Start · Mitglieder (mit Familien, Funktionen; ohne Nachweise/Ehrungen) · Finanzen · Schreiben (mit Notizen) · Berichte (mit Auswertungen, Dashboard) · Datenschutz (nur Änderungsprotokoll); keine Verwaltung | ✓ lokal | Rundgang 29.11. |
+| T01-05 | Mit **AL** öffnen | Start · Meine Abteilung (mit Funktionen, Nachweise) · Berichte (mit Auswertungen; ohne BLSV/Jahresvergleich) · Notizen; kein Finanzen/Dashboard/Verwaltung | ✓ lokal | Rundgang 29.11. |
 | T01-06 | Mit **JL** öffnen | Nur Jugendmitglieder + Funktionsträger mit Nachweispflicht sichtbar | | |
 | T01-07 | Mit **MR** (zwei Rollen) öffnen | Vereinigung der Rechte beider Rollen | | |
 | T01-08 | Name oben rechts überfahren | Tooltip mit angemeldeter E-Mail | | |
