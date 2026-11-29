@@ -379,23 +379,25 @@ var Familie = (function () {
 
   /**
    * Zahlungshistorie für Sollstellungen (alle Jahre): Summen je Jahr { jahr, soll, ist, gebuehr, offen, anzahl }.
-   * offen = Soll + Gebühr − Ist (nie negativ) für nicht stornierte, nicht bezahlte Posten.
+   * offen = Soll + Gebühr − Ist (nie negativ) für nicht stornierte, nicht bezahlte Posten; guthaben = Überzahlungen.
    */
   function jahressummen(sollstellungen) {
     var je = {};
     (sollstellungen || []).forEach(function (s) {
-      var j = je[s.jahr] = je[s.jahr] || { jahr: s.jahr, anzahl: 0, soll: 0, ist: 0, gebuehr: 0, offen: 0, ruecklastschriften: 0, storniert: 0 };
+      var j = je[s.jahr] = je[s.jahr] || { jahr: s.jahr, anzahl: 0, soll: 0, ist: 0, gebuehr: 0, offen: 0, guthaben: 0, ruecklastschriften: 0, storniert: 0 };
       j.anzahl++;
       if (s.status === 'storniert') { j.storniert++; return; }
       j.soll += Number(s.soll_betrag || 0);
       j.ist += Number(s.ist_betrag || 0);
       j.gebuehr += Number(s.gebuehr || 0);
       if (s.status === 'ruecklastschrift' || s.ruecklastschrift_grund) j.ruecklastschriften++;
-      if (s.status !== 'bezahlt') j.offen += Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0));
+      var rest = Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0);
+      if (s.status !== 'bezahlt') j.offen += Math.max(0, rest);
+      j.guthaben += Math.max(0, -rest);
     });
     return Object.keys(je).map(function (k) {
       var j = je[k];
-      ['soll', 'ist', 'gebuehr', 'offen'].forEach(function (f) { j[f] = Beitrag.runde(j[f]); });
+      ['soll', 'ist', 'gebuehr', 'offen', 'guthaben'].forEach(function (f) { j[f] = Beitrag.runde(j[f]); });
       return j;
     }).sort(function (a, b) { return b.jahr - a.jahr; });
   }

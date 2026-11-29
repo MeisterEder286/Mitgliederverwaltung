@@ -34,7 +34,7 @@ var Vorlagen = (function () {
     ['beitragsart', 'Beitragsart (bzw. Gemeinschaft)', 'Beitrag'], ['beitrag', 'Jahresbeitrag der Person bzw. Festbetrag der Gemeinschaft', 'Beitrag'],
     ['jahr', 'Beitragsjahr', 'Beitrag'], ['betrag', 'Soll-Betrag der Sollstellung', 'Beitrag'],
     ['offen', 'Offener Betrag (Soll + Gebühr − eingegangen)', 'Beitrag'], ['gebuehr', 'Rücklastschrift-/Mahngebühr', 'Beitrag'],
-    ['mahnstufe', 'Mahnstufe (Zahl)', 'Beitrag'], ['faellig_am', 'Zahlungsziel (Standard: Briefdatum + 14 Tage)', 'Beitrag'],
+    ['mahnstufe', 'Mahnstufe dieses Schreibens (Zahl; erste Mahnung = 1)', 'Beitrag'], ['faellig_am', 'Zahlungsziel (Standard: Briefdatum + 14 Tage)', 'Beitrag'],
     ['einzugsdatum', 'Einzugsdatum der Lastschrift', 'Beitrag'],
     ['neuer_beitrag', 'Einzelbeitrag der Person (eigene Beitragsart, ohne Gemeinschaft)', 'Beitrag'],
     ['beitrag_bisher', 'Jahresbeitrag des Kontos im Vorjahr (Schreiben „Beitragsänderung“)', 'Beitrag'],
@@ -186,7 +186,9 @@ var Vorlagen = (function () {
       jahr: s ? String(s.jahr) : String(d.jahr || ''),
       betrag: s ? betrag(s.soll_betrag) : '', offen: s ? betrag(offen) : '',
       gebuehr: s && Number(s.gebuehr) ? betrag(s.gebuehr) : '',
-      mahnstufe: s && Number(s.mahnstufe) ? String(s.mahnstufe) : (zusatz.mahnstufe ? String(zusatz.mahnstufe) : ''),
+      // Stufe DIESES Schreibens: schon als „gemahnt“ gebucht → deren Stufe, sonst die nächste (erste Mahnung = 1)
+      mahnstufe: zusatz.mahnstufe ? String(zusatz.mahnstufe)
+        : s ? String(s.status === 'gemahnt' && Number(s.mahnstufe) ? Number(s.mahnstufe) : (Number(s.mahnstufe) || 0) + 1) : '',
       faellig_am: datum(faellig), einzugsdatum: datum(s && s.einzugsdatum),
       mandatsreferenz: k.mandatsreferenz, iban_maskiert: k.iban_maskiert, kontoinhaber: k.kontoinhaber_name,
       glaeubiger_id: c.verein_glaeubiger_id && !/^DE00ZZZ0+$/.test(c.verein_glaeubiger_id) ? c.verein_glaeubiger_id : '',

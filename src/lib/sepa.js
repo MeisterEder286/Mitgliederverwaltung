@@ -149,7 +149,7 @@ var Sepa = (function () {
       if (!k) return aus('Beitragskonto fehlt');
       if (k.aktiv === false) return aus('Konto stillgelegt');
       if (k.zahlweg !== 'Lastschrift') return aus('Zahlweg ' + (k.zahlweg || 'unbekannt') + ' – kein Einzug', 'info');
-      var b = Number(s.soll_betrag || 0);
+      var b = Beitrag.runde(Number(s.soll_betrag || 0) - Number(s.ist_betrag || 0));   // nach Teilzahlung nur der Rest
       if (!(b > 0)) return aus('Betrag 0', 'info');
       var pr = Iban.pruefe(k.iban);
       if (!pr.ok) return aus(Iban.fehlertext(pr.fehler));

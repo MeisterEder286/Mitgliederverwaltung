@@ -215,11 +215,12 @@ var Finanzen = (function () {
     if (w.kontoinhaber_mitglied_id !== undefined && w.kontoinhaber_mitglied_id !== null) w.kontoinhaber_mitglied_id = Number(w.kontoinhaber_mitglied_id);
     if (w.iban) w.iban = Iban.normalisiere(w.iban);
     if (w.bic) w.bic = String(w.bic).replace(/\s+/g, '').toUpperCase();
-    ['abw_land'].forEach(function (f) { if (w[f]) w[f] = String(w[f]).toUpperCase(); });
+    ['abw_land'].forEach(function (f) { if (w[f]) w[f] = String(w[f]).trim().toUpperCase(); });
     var ziel = {};
     Object.keys(bestehend || {}).forEach(function (f) { ziel[f] = bestehend[f]; });
     Object.keys(w).forEach(function (f) { ziel[f] = w[f]; });
     var fehler = [];
+    if (w.abw_land && !/^[A-Z]{2}$/.test(w.abw_land)) fehler.push({ feld: 'abw_land', meldung: 'Bitte den zweistelligen ISO-Ländercode angeben (z. B. DE, AT, CH).' });
     if (!ziel.kontoinhaber_name) fehler.push({ feld: 'kontoinhaber_name', meldung: 'Kontoinhaber: Angabe fehlt.' });
     if (!ziel.zahlweg) fehler.push({ feld: 'zahlweg', meldung: 'Zahlweg: Angabe fehlt.' });
     if (ziel.iban) {
@@ -246,6 +247,18 @@ var Finanzen = (function () {
         return k.mandatsreferenz === ziel.mandatsreferenz && (!bestehend || k.beitragskonto_id !== bestehend.beitragskonto_id);
       });
       if (doppelt) fehler.push({ feld: 'mandatsreferenz', meldung: 'Diese Mandatsreferenz ist bereits vergeben – sie darf nie wiederverwendet werden.' });
+    }
+    // Neuer Kontoinhaber bei Lastschrift: Das alte Mandat gilt nicht für den neuen Inhaber – neue Referenz und neues Datum Pflicht
+    if (bestehend && ziel.zahlweg === 'Lastschrift') {
+      var norm = function (v) { return v === undefined || v === null || v === '' ? null : String(v).trim(); };
+      var neuerInhaber = norm(ziel.kontoinhaber_name) !== norm(bestehend.kontoinhaber_name) ||
+        (norm(ziel.kontoinhaber_mitglied_id) !== null && norm(bestehend.kontoinhaber_mitglied_id) !== null &&
+          norm(ziel.kontoinhaber_mitglied_id) !== norm(bestehend.kontoinhaber_mitglied_id));
+      if (neuerInhaber) {
+        var text = 'Neuer Kontoinhaber: Das bisherige Mandat gilt nicht weiter – bitte die Daten des neuen, unterschriebenen Mandats eintragen.';
+        if (norm(ziel.mandatsreferenz) === norm(bestehend.mandatsreferenz) && !fehler.some(function (f) { return f.feld === 'mandatsreferenz'; })) fehler.push({ feld: 'mandatsreferenz', meldung: text });
+        if (norm(ziel.mandatsdatum) === norm(bestehend.mandatsdatum) && !fehler.some(function (f) { return f.feld === 'mandatsdatum'; })) fehler.push({ feld: 'mandatsdatum', meldung: text });
+      }
     }
     var typ = Werte.pruefe('Beitragskonto', w, { teilweise: true });
     typ.forEach(function (f) { if (!fehler.some(function (x) { return x.feld === f.feld; })) fehler.push(f); });
@@ -574,7 +587,39 @@ var Finanzen = (function () {
     prot.forEach(function (p) {
       if (p.tabelle === 'SEPA-Freigabe' && String(p.datensatz_id) === String(jahr)) letzte = p;
     });
-    return letzte ? { freigegeben: true, von: letzte.benutzer_email, am: letzte.zeitpunkt } : { freigegeben: false };
+    // aktion „beendet“ = Freigabe durch eine erzeugte Datei verbraucht
+    if (!letzte || letzte.aktion === 'beendet') return { freigegeben: false };
+    var m = /· (\d+ Posten · .*#[0-9a-f]+)$/.exec(String(letzte.kommentar || ''));
+    return { freigegeben: true, von: letzte.benutzer_email, am: letzte.zeitpunkt, kennung: m ? m[1] : null };
+  }
+
+  /**
+   * Kennung eines Laufs für die Vier-Augen-Freigabe: Anzahl, Summe und Prüfsumme über alle Posten (Sollstellung,
+   * Betrag, IBAN, Mandat, Sequenz, Einzug). Ändert sich nach der Freigabe etwas am Lauf, passt sie nicht mehr.
+   */
+  function laufKennung(l) {
+    var text = l.posten.map(function (p) {
+      return [p.sollstellung_id, p.betrag, p.iban, p.mandatsreferenz, p.sequenz, p.einzugsdatum].join(':');
+    }).sort().join('|');
+    var h = 5381;
+    for (var i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    return l.posten.length + ' Posten · ' + euro(l.summe) + ' · #' + h.toString(16);
+  }
+
+  /** Freigabe mit Vergleich zum aktuellen Lauf (passt = Kennung unverändert). */
+  function freigabeFuer(jahr, l) {
+    var f = freigabe(jahr);
+    if (f.freigegeben) f.passt = f.kennung === laufKennung(l);
+    delete f.kennung;
+    return f;
+  }
+
+  /** Lauf mit Klartext-IBAN (für Datei und Freigabe-Kennung). */
+  function laufMitIban(x, jahr, einzugsdatum, modus) {
+    var frisch = DB.lese(['Beitragskonto', 'Sollstellung']);
+    x.daten.Beitragskonto = frisch.Beitragskonto;
+    x.daten.Sollstellung = frisch.Sollstellung;
+    return sepaUmfang(Sepa.lauf(x.daten, jahr, sepaOptionen(x.konfig, einzugsdatum)), x.daten.Sollstellung, modus);
   }
 
   function sepaOptionen(k, einzugsdatum) {
@@ -636,17 +681,21 @@ var Finanzen = (function () {
       jahr: jahr, anzahl: l.anzahl, summe: l.summe, je_sequenz: jeSeq,
       posten: Sepa.kontrollliste(l), ausgeschlossen: l.ausgeschlossen,
       warnungen: warnungen, glaeubiger_fehler: pruef,
-      vier_augen: vierAugen, freigabe: vierAugen ? freigabe(jahr) : null,
+      vier_augen: vierAugen, freigabe: vierAugen ? freigabeFuer(jahr, l) : null,
       modus: modus === 'erneut' ? 'erneut' : 'neu', nachzuegler_ohne_sollstellung: ohneSoll
     };
   }
 
-  function sepaFreigeben(ktx, jahr) {
-    var k = Konfig.alle();
-    jahr = jahrPruefen(jahr, k);
+  function sepaFreigeben(ktx, jahr, einzugsdatum, modus) {
+    einzugsdatum = datumPruefen(einzugsdatum, 'einzugsdatum', 'Einzugsdatum');
     return DB.mitSperre(function () {
-      Protokoll.schreibe(ktx, [{ aktion: 'geändert', tabelle: 'SEPA-Freigabe', datensatz_id: jahr, kommentar: 'Probelauf ' + jahr + ' geprüft und freigegeben' }]);
-      return { freigegeben: true, von: ktx.email };
+      var x = daten();
+      jahr = jahrPruefen(jahr, x.konfig);
+      var l = laufMitIban(x, jahr, einzugsdatum, modus);
+      if (!l.posten.length) throw Fehler.fachlich('Der Probelauf enthält keine Posten – es gibt nichts freizugeben.');
+      var kennung = laufKennung(l);
+      Protokoll.schreibe(ktx, [{ aktion: 'geändert', tabelle: 'SEPA-Freigabe', datensatz_id: jahr, kommentar: 'Probelauf ' + jahr + ' geprüft und freigegeben · ' + kennung }]);
+      return { freigegeben: true, von: ktx.email, kennung: kennung };
     });
   }
 
@@ -660,23 +709,25 @@ var Finanzen = (function () {
     return DB.mitSperre(function () {
       var x = daten();
       jahr = jahrPruefen(jahr, x.konfig);
-      if (konfigWert(x.konfig, 'sepa_vier_augen') === 'ja') {
+      var vierAugen = konfigWert(x.konfig, 'sepa_vier_augen') === 'ja';
+      var l = laufMitIban(x, jahr, einzugsdatum, modus);
+      if (vierAugen) {
         var f = freigabe(jahr);
         if (!f.freigegeben) throw Fehler.fachlich('Vier-Augen-Prinzip: Der Probelauf ' + jahr + ' muss zuerst von einer zweiten Person freigegeben werden.');
         if (String(f.von).toLowerCase() === String(ktx.email).toLowerCase()) throw Fehler.fachlich('Vier-Augen-Prinzip: Die Freigabe muss von einer ANDEREN Person stammen als der, die die Datei erzeugt.');
+        if (f.kennung !== laufKennung(l)) throw Fehler.fachlich('Vier-Augen-Prinzip: Der Lauf hat sich seit der Freigabe geändert (freigegeben: ' + (f.kennung || 'ohne Kennung') + ', jetzt: ' + laufKennung(l) + '). Bitte den Probelauf erneut prüfen und freigeben lassen.');
       }
-      var frisch = DB.lese(['Beitragskonto', 'Sollstellung']);
-      x.daten.Beitragskonto = frisch.Beitragskonto;
-      x.daten.Sollstellung = frisch.Sollstellung;
-      var l = sepaUmfang(Sepa.lauf(x.daten, jahr, sepaOptionen(x.konfig, einzugsdatum)), x.daten.Sollstellung, modus);
       if (!l.posten.length) throw Fehler.fachlich('Der Lauf enthält keine Posten – es gibt keine offenen, einziehbaren Sollstellungen für ' + jahr + '.');
       var datei = Sepa.xml(l, glaeubiger(x.konfig), { erstelltAm: DB.jetzt(), heute: heute() });
       if (!datei.ok) throw Fehler.fachlich('Die SEPA-Datei kann noch nicht erzeugt werden: ' + datei.fehler.join(' '));
       var aend = {};
       l.posten.forEach(function (p) { aend[p.sollstellung_id] = { sepa_sequenz: p.sequenz, einzugsdatum: p.einzugsdatum }; });
       var erg = massenAktualisieren('Sollstellung', aend, ktx);
-      Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Sollstellung', datensatz_id: 'Jahr ' + jahr,
-        kommentar: 'SEPA-Datei ' + datei.dateiname + ' (' + datei.msgId + '): ' + datei.anzahl + ' Lastschriften, ' + euro(datei.summe) }]);
+      var prot = [{ aktion: 'exportiert', tabelle: 'Sollstellung', datensatz_id: 'Jahr ' + jahr,
+        kommentar: 'SEPA-Datei ' + datei.dateiname + ' (' + datei.msgId + '): ' + datei.anzahl + ' Lastschriften, ' + euro(datei.summe) }];
+      // Freigabe gilt für genau eine Datei
+      if (vierAugen) prot.push({ aktion: 'beendet', tabelle: 'SEPA-Freigabe', datensatz_id: jahr, kommentar: 'Freigabe verbraucht durch ' + datei.dateiname });
+      Protokoll.schreibe(ktx, prot);
       var a = Snapshot.schreibe(ktx, erg.map(function (e) { return { tab: 'Sollstellung', neu: e.neu }; }));
       a.dateiname = datei.dateiname; a.xml = datei.xml; a.anzahl = datei.anzahl; a.summe = datei.summe; a.msgId = datei.msgId;
       return a;

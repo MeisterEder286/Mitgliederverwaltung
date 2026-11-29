@@ -278,11 +278,11 @@
   .details dt { color: var(--text-leise); font-size: 0.9rem; }
   .details dd { margin: 0; overflow-wrap: anywhere; }
   .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0 0 12px; }
-  .kachel { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--rand); border-radius: var(--radius-karte); background: var(--grund); text-align: left; font: inherit; color: inherit; box-shadow: var(--schatten); }
+  .kachel { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--rand); border-radius: var(--radius-karte); background: var(--grund); text-align: left; font: inherit; color: inherit; box-shadow: var(--schatten); }
   button.kachel { cursor: pointer; transition: border-color 0.2s ease, transform 0.2s ease; }
   button.kachel:hover { border-color: var(--akzent); }
   .kachel-zahl { font-size: clamp(1.1rem, 5.2vw, 1.5rem); white-space: nowrap; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .kachel-text { font-size: 0.85rem; color: var(--text-leise); }
+  .kachel-text { font-size: 0.85rem; color: var(--text-leise); overflow-wrap: anywhere; hyphens: auto; }
   .kachel.warnung { border-color: #d39b00; background: #fffaeb; }
   .kachel.fehler { border-color: var(--fehler-text); background: var(--fehler-grund); }
   .ampel { white-space: nowrap; font-weight: 600; }

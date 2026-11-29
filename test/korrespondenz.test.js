@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { ladeProjekt, rein, entpacke } = require('./hilfe/projekt');
-const { erzeugeFakes } = require('./hilfe/gas-fakes');
+const { erzeugeFakes, isoZuSerial } = require('./hilfe/gas-fakes');
 const { erzeugeVerein } = require('./daten/generator');
 
 /** Synthetischer Verein + Standardvorlagen aus der Startbelegung (der Generator legt keine Vorlagen an). */
@@ -131,6 +131,25 @@ test('Serienbrief-Export (Word) und Fristbereinigung alter Schreiben', () => {
   assert.ok(!a.inhalt && a.betreff, 'Inhalt geleert, Betreff bleibt');
 });
 
+test('Vorabinformation Beitragsänderung (F-0713): Eintritt im 2. Halbjahr → „bisher“ ist der volle Jahresbeitrag', () => {
+  const jahr = new Date().getFullYear() + 1;
+  const tabs = JSON.parse(JSON.stringify(V.tabs));
+  const M = tabs.Mitglied, mk = M[0], Z = tabs.Mitgliedschaftszeitraum, zk = Z[0];
+  const spalte = (k, n) => k.indexOf(n);
+  const jeKonto = {};
+  M.slice(1).forEach(r => { const k = r[spalte(mk, 'beitragskonto_id')]; if (k) jeKonto[k] = (jeKonto[k] || 0) + 1; });
+  const m = M.slice(1).find(r => r[spalte(mk, 'status')] === 'aktiv' && r[spalte(mk, 'beitragsart_id')] === 1 && !r[spalte(mk, 'beitragsgemeinschaft_id')] && jeKonto[r[spalte(mk, 'beitragskonto_id')]] === 1);
+  const id = m[spalte(mk, 'mitglied_id')], konto = m[spalte(mk, 'beitragskonto_id')];
+  Z.slice(1).filter(r => r[spalte(zk, 'mitglied_id')] === id).forEach(r => { r[spalte(zk, 'eintrittsdatum')] = isoZuSerial((jahr - 1) + '-09-01'); r[spalte(zk, 'austrittsdatum')] = ''; });
+  const kv = tabs._Konfig, iS = kv[0].indexOf('schluessel'), iW = kv[0].indexOf('wert');
+  const za = kv.find(r => r[iS] === 'beitrag_anteilig');
+  if (za) za[iW] = 'halbjahr'; else kv.push(kv[0].map((h, j) => j === iS ? 'beitrag_anteilig' : j === iW ? 'halbjahr' : ''));
+  const u = als('Mitgliederverwalter', tabs);
+  ok(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr, { arten: [{ beitragsart_id: 1, betrag: 110 }], festbetraege: [] }));
+  const b = ok(u.g.apiKorrespondenzVorschau(vorlageId(u, 'Beitragsänderung'), { beitragskonto_ids: [konto] }, { jahr })).briefe[0];
+  assert.ok(b.text.includes('110,00') && b.text.includes('bisher 100,00'), b.text);
+});
+
 test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht, Vorabinformation mit altem/neuem Kontobeitrag', () => {
   const jahr = new Date().getFullYear() + 1;
   const eingabe = { arten: [{ beitragsart_id: 1, betrag: 110 }], festbetraege: [{ alt: 180, neu: 200 }] };
@@ -157,4 +176,7 @@ test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht,
   const brief = ok(u.g.apiKorrespondenzVorschau(vorlageId(u, 'Beitragsänderung'), { beitragskonto_ids: [kontoId] }, { jahr })).briefe[0];
   const euro = n => n.toFixed(2).replace('.', ',');
   assert.ok(brief.text.includes(euro(a.konten[0].neu)) && brief.text.includes('bisher ' + euro(a.konten[0].alt)), brief.text);
+  // F-0707: die Regel „Familienbeitrag“ zieht mit der Pauschale 180 → 200 mit
+  const regel = u.g.DB.lese(['Beitragsart']).Beitragsart.find(x => x.als_gemeinschaft === 'Familie');
+  assert.deepStrictEqual([regel.betrag, regel.betrag_vorher], [200, 180]);
 });
