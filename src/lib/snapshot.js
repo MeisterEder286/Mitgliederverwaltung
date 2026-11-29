@@ -185,10 +185,12 @@ var SnapshotKern = (function () {
   }
 
   /** Ampel Führungszeugnis einer Person (null = keine laufende FZ-pflichtige Funktion). */
-  function fzAmpel(mitgliedId, ix, heute) {
+  // sichtbar (optional): nur diese Funktionen zählen – die Abteilungsleitung bekommt keine Ampel für Ämter in
+  // fremden Abteilungen (gleiche Grundlage wie „Nachweise“, F-0205).
+  function fzAmpel(mitgliedId, ix, heute, sichtbar) {
     var pflicht = (ix.funktionenJe[mitgliedId] || []).some(function (f) {
       var art = ix.funktionsart[f.funktionsart_id];
-      return art && art.fz_pflichtig === true && Mitgliedschaft.aktuell(f.von, f.bis, heute);
+      return art && art.fz_pflichtig === true && Mitgliedschaft.aktuell(f.von, f.bis, heute) && (!sichtbar || sichtbar(f));
     });
     if (!pflicht) return null;
     var beste = null;
@@ -392,7 +394,7 @@ var SnapshotKern = (function () {
     o.funktionen_laufend = (ix.funktionenJe[id] || []).filter(function (f) {
       return Mitgliedschaft.aktuell(f.von, f.bis, heute) && zeileSichtbar('Funktion', f, kreis, ktx);
     }).map(function (f) { return f.funktionsart_id; });
-    if (hat(sicht, 'hochsensibel')) o.fz_ampel = fzAmpel(id, ix, heute);
+    if (hat(sicht, 'hochsensibel')) o.fz_ampel = fzAmpel(id, ix, heute, function (f) { return zeileSichtbar('Funktion', f, kreis, ktx); });
     return o;
   }
 

@@ -73,3 +73,18 @@ test('Nachweise: Kassier ohne Menüpunkt', async () => {
     assert.ok(!nav.includes('Nachweise'));
   } finally { await ui.schliessen(); }
 });
+
+test('Einsichtnahme erfassen: kein Freitextfeld „Bemerkung“ (§ 72a, F-0212); Lizenz behält es', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('nachweise');
+    await p.getByRole('button', { name: 'Einsichtnahme erfassen' }).click();
+    await p.waitForSelector('dialog');
+    assert.strictEqual(await p.locator('dialog .feld', { hasText: 'Bemerkung' }).count(), 0);
+    await p.locator('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+    await p.getByRole('button', { name: 'Lizenz / Kurs erfassen' }).click();
+    await p.waitForSelector('dialog .feld:has-text("Bemerkung")');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

@@ -107,7 +107,7 @@ var NachweiseModul = (function () {
         eingesehen_durch: istFz ? (ktx.name || ktx.email) : null,
         ergebnis: istFz ? (eingabe.ergebnis || null) : null,
         gueltig_bis: istFz ? null : (eingabe.gueltig_bis || null),
-        bemerkung: eingabe.bemerkung || null
+        bemerkung: istFz ? null : (eingabe.bemerkung || null)   // FZ: kein Freitext (§ 72a SGB VIII, F-0212)
       };
       var fehler = Fristen.pruefeEinsicht(werte, art, heute());
       if (!istFz && art && art.kategorie === 'Lizenz' && !werte.ausgestellt_am && !werte.gueltig_bis) {

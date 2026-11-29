@@ -100,3 +100,53 @@ test('Schnellsuche: neue Eingabe verwirft alte Auswahl; Trefferliste zeigt alle 
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('Startkacheln: „Neuaufnahmen“ filtert die Liste (Zahl = Kachel); Ort-Vorschläge in der Schnellsuche (F-0201, F-0202)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    const kachel = p.locator('.kachel', { hasText: /Neuaufnahmen/ });
+    await kachel.waitFor();
+    const zahl = (await kachel.locator('.kachel-zahl').innerText()).trim();
+    await kachel.click();
+    await p.waitForFunction(() => App.aktuell().schluessel === 'mitglieder');
+    await p.locator('.kachel', { hasText: /angezeigt \(Eintritt \d{4}\)/ }).waitFor();
+    assert.strictEqual((await p.locator('.kachel').first().locator('.kachel-zahl').innerText()).trim(), zahl);
+    // „Filter zurücksetzen“ hebt den Eintrittsfilter auf
+    await p.getByRole('button', { name: 'Filter zurücksetzen' }).click();
+    await p.locator('.kachel', { hasText: /^\s*[\d.]+\s*angezeigt\s*$/ }).waitFor();
+    // Schnellsuche nach Ort
+    await ui.oeffne('start');
+    const ort = await p.evaluate(() => App.daten.liste('mitglieder').find(m => m.ort && m.ort !== 'Ergoldsbach').ort);
+    await p.getByRole('combobox', { name: 'Mitglied suchen' }).fill(ort);
+    await p.locator('#start-vorschlaege li').first().waitFor();
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
+test('Startkacheln je Rolle: Ehrungen nur mit Recht; FZ-Kachel der Abteilungsleitung = Nachweise (F-0203, F-0205)', async () => {
+  for (const rolle of ['Kassier', 'Abteilungsleiter']) {
+    const ui = await starteOberflaeche({ rolle, breite: 1280 });
+    try {
+      await ui.page.getByRole('heading', { name: 'Zu erledigen', exact: true }).waitFor();
+      await ui.ruhig(200);
+      assert.strictEqual(await ui.page.locator('.kachel', { hasText: 'offene Ehrungen' }).count(), 0, rolle + ' sieht Ehrungen-Kachel');
+      if (rolle === 'Abteilungsleiter') {
+        const start = await ui.page.locator('.kachel', { hasText: 'Führungszeugnis fehlt/abgelaufen' }).locator('.kachel-zahl').innerText();
+        await ui.oeffne('nachweise');
+        const nw = ui.page.locator('.kachel', { hasText: 'fehlt / abgelaufen' }).locator('.kachel-zahl');
+        await nw.waitFor();
+        assert.strictEqual((await nw.innerText()).trim(), start.trim());
+      }
+      assert.deepStrictEqual(ui.fehler, []);
+    } finally { await ui.schliessen(); }
+  }
+});
+
+test('Abteilungsleitung + Jugendleitung: Kachel heißt nicht „in meiner Abteilung“ (F-0204)', async () => {
+  const ui = await starteOberflaeche({ email: 'turnen@tsv-ergoldsbach.de', breite: 1280 });
+  try {
+    await ui.page.getByText('aktive Mitglieder', { exact: true }).waitFor();
+    assert.strictEqual(await ui.page.getByText('aktiv in meiner Abteilung').count(), 0);
+  } finally { await ui.schliessen(); }
+});

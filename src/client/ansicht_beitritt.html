@@ -213,7 +213,11 @@
           box.appendChild(A.el('p', 'Bereits vorhanden als Nr. ' + d.mitgliedsnummer + (d.status === 'aktiv' ? ' (aktiv)' : d.ausgetreten_am ? ' (ausgetreten ' + A.datum(d.ausgetreten_am) + ')' : ' (' + (d.status || '–') + ')'), { className: 'bt-warnung' }));
           var wahl = A.el('select');
           wahl.setAttribute('aria-label', 'Entscheidung für ' + p.name);
-          [['', 'Bitte wählen …'], ['neu', 'Trotzdem als neue Person anlegen'], ['wiedereintritt', 'Wiedereintritt bei Nr. ' + d.mitgliedsnummer]].forEach(function (o) {
+          var optionen = [['', 'Bitte wählen …'], ['neu', 'Trotzdem als neue Person anlegen']];
+          // Wiedereintritt nur für Ausgetretene – nicht für aktive oder verstorbene Personen (F-0207, prüft auch der Server)
+          if (d.status !== 'aktiv' && d.status !== 'verstorben') optionen.push(['wiedereintritt', 'Wiedereintritt bei Nr. ' + d.mitgliedsnummer]);
+          else if (d.status === 'aktiv') box.appendChild(A.el('p', 'Ist schon aktives Mitglied: meist doppelt eingereicht – dann den Antrag oben abwählen.', { className: 'leise' }));
+          optionen.forEach(function (o) {
             wahl.appendChild(A.el('option', o[1], { value: o[0] }));
           });
           wahl.addEventListener('change', function () { e.personen[p.index] = wahl.value; });

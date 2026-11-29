@@ -13,7 +13,7 @@
   Besonderheiten:
     - Die Startseite fragt den Server nur nach Zusatzinfos, die nicht im Snapshot stehen; alles andere ist lokal.
     - Geburtstage nur mit Sichtklasse „kontakt“ (Geburtsdatum).
-    - Schnellsuche: genau ein Treffer → Mitglied öffnen, sonst Mitgliederliste mit Suchbegriff. Vorschläge als
+    - Schnellsuche (Name, Nummer, Ort): genau ein Treffer → Mitglied öffnen, sonst Mitgliederliste mit Suchbegriff. Vorschläge als
       Combobox (Pfeiltasten wählen, Enter öffnet, Escape schließt).
     - Kacheln in Gruppen „Mitglieder“, „Zu erledigen“, „Finanzen“. In „Zu erledigen“ bleiben Kacheln mit 0 gedämpft
       sichtbar (Bestätigung „nichts zu tun“); später eintreffende Zahlen landen über Platzhalter an fester Stelle.
@@ -45,7 +45,8 @@
   function heute() { return (A.startdaten && A.startdaten.heute) || A.heute(); }
   function nurAbteilung() {
     var b = (A.startdaten && A.startdaten.benutzer) || {};
-    return !A.sieht('verwaltung') && !A.sieht('finanz') && (b.abteilungen || []).length > 0;
+    // Jugendleitung sieht zusätzlich Jugend anderer Abteilungen – dann nicht „in meiner Abteilung“ (F-0204)
+    return !A.sieht('verwaltung') && !A.sieht('finanz') && (b.abteilungen || []).length > 0 && (b.rollen || []).indexOf('Jugendleiter') < 0;
   }
 
   /** Tage bis zum nächsten Geburtstag (0 = heute) für 'JJJJ-MM-TT'. */
@@ -89,7 +90,7 @@
   }
 
   function schnellsuche(ziel) {
-    var feld = A.el('input', null, { type: 'search', placeholder: 'Name oder Nummer …', autocomplete: 'off' });
+    var feld = A.el('input', null, { type: 'search', placeholder: 'Name, Nummer oder Ort …', autocomplete: 'off' });
     feld.setAttribute('aria-label', 'Mitglied suchen');
     // Combobox mit Vorschlagsliste: Fokus bleibt im Feld, der gewählte Vorschlag wird per aria-activedescendant angesagt
     feld.setAttribute('role', 'combobox');
@@ -106,7 +107,8 @@
       if (!t) return [];
       return A.daten.liste('mitglieder').filter(function (m) {
         return String(m.mitgliedsnummer || '') === text.trim() ||
-          A.falte([m.nachname, m.vorname].join(' ')).indexOf(t) >= 0 || A.falte([m.vorname, m.nachname].join(' ')).indexOf(t) >= 0;
+          A.falte([m.nachname, m.vorname].join(' ')).indexOf(t) >= 0 || A.falte([m.vorname, m.nachname].join(' ')).indexOf(t) >= 0 ||
+          (m.ort && A.falte(m.ort).indexOf(t) >= 0);   // Ort wie in der Mitgliederliste (F-0202)
       });
     }
     function offen(ja) {
@@ -219,7 +221,8 @@
         aufgabe(verw, z.fzRot, 'Führungszeugnis fehlt/abgelaufen', 'fehler', function () { A.zeige('nachweise'); });
         aufgabe(verw, z.fzGelb, 'Führungszeugnis bald fällig', 'warnung', function () { A.zeige('nachweise'); });
       }
-      aufgabe(verw, z.ehrungen, 'offene Ehrungen bis ' + jahr(), 'warnung', function () { A.zeige('ehrungen'); });
+      // nur wer Ehrungen bearbeiten darf, kommt in die Ansicht (F-0203)
+      if (A.darf('ehrung_bearbeiten')) aufgabe(verw, z.ehrungen, 'offene Ehrungen bis ' + jahr(), 'warnung', function () { A.zeige('ehrungen'); });
       var platzPost = platz(verw), platzQualitaet = platz(verw), platzDsgvo = platz(verw), platzWv = platz(verw);
       var hinweise = A.el('div');
       ziel.appendChild(hinweise);
