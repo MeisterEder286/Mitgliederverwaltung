@@ -104,6 +104,17 @@ var BerichteModul = (function () {
     });
   }
 
+  /**
+   * Wie viele der gezählten Ein-/Austritte liegen noch in der Zukunft? Dashboard und Entwicklung zählen sie noch
+   * nicht (sie zählen Eintritte bis heute und Austritte vor heute).
+   */
+  function kuenftige(eintritte, austritte, heute, bis) {
+    return {
+      eintritte_kuenftig: eintritte.filter(function (d) { return d && d > heute && d <= bis; }).length,
+      austritte_kuenftig: austritte.filter(function (d) { return d && d >= heute && d <= bis; }).length
+    };
+  }
+
   /** Jahresvergleich (Verein): eingefrorene Jahre + aktueller, nicht eingefrorener Stand. */
   function jahresvergleich(ktx) {
     nurAlle(ktx);
@@ -115,8 +126,19 @@ var BerichteModul = (function () {
     var bd = Bereichsdaten.fuer(ktx);
     var b = Blsv.bestand(bd.daten, bd.heute);
     var k = Blsv.kennzahlen(bd.daten, bd.heute);
-    jahre.push({ jahr: Number(bd.heute.slice(0, 4)), stichtag: bd.heute, mitglieder: b.verein.gesamt, passiv: b.verein.davon_passiv,
-      eintritte: k.eintritte, austritte: k.austritte, beitragssoll: null, beitragsist: null, eingefroren: false });
+    var jahr = Number(bd.heute.slice(0, 4));
+    // Am 01.01. gehören die Kennzahlen zum Vorjahr – dann keine Beiträge und kein Zukunftshinweis
+    var imJahr = k.berichtsjahr === jahr;
+    var finanz = imJahr && (ktx.sicht || []).indexOf('finanz') >= 0;
+    var aktuell = { jahr: jahr, stichtag: bd.heute, mitglieder: b.verein.gesamt, passiv: b.verein.davon_passiv,
+      eintritte: k.eintritte, austritte: k.austritte, beitragssoll: finanz ? k.beitragssoll : null,
+      beitragsist: finanz ? k.beitragsist : null, eingefroren: false };
+    if (imJahr) {
+      var zr = bd.daten.Mitgliedschaftszeitraum || [];
+      Object.assign(aktuell, kuenftige(zr.map(function (z) { return z.eintrittsdatum; }),
+        zr.map(function (z) { return z.austrittsdatum || z.austritt_wirksam; }), bd.heute, jahr + '-12-31'));
+    }
+    jahre.push(aktuell);
     return { jahre: jahre };
   }
 
@@ -210,9 +232,10 @@ var BerichteModul = (function () {
       }
     });
     aus.sort(function (a, b) { return a.datum.localeCompare(b.datum); });
-    return { von: von, bis: bis, eintraege: aus,
-      eintritte: aus.filter(function (x) { return x.art === 'Eintritt'; }).length,
-      austritte: aus.filter(function (x) { return x.art === 'Austritt'; }).length };
+    function daten(art) { return aus.filter(function (x) { return x.art === art; }).map(function (x) { return x.datum; }); }
+    var ein = daten('Eintritt'), weg = daten('Austritt');
+    return Object.assign({ von: von, bis: bis, eintraege: aus, eintritte: ein.length, austritte: weg.length },
+      kuenftige(ein, weg, bd.heute, bis));
   }
 
   return { blsv: blsv, blsvExport: blsvExport, einfrieren: einfrieren, jahresvergleich: jahresvergleich,

@@ -362,6 +362,19 @@
    */
   var beobachter = [];
   var bereichLaedt = {};
+  // ID-Feld je Liste (Schema.TABELLEN[tab].idSpalte). Nie aus der Feldreihenfolge raten: google.script.run erhält sie
+  // nicht, dann galt z. B. beitragsart_id als ID und eine Antwort überschrieb eine fremde Person (Befund F-G03).
+  var ID_FELD = {
+    mitglieder: 'mitglied_id', zeitraeume: 'zeitraum_id', abteilungen: 'abteilung_id', zugehoerigkeiten: 'zugehoerigkeit_id',
+    funktionsarten: 'funktionsart_id', funktionen: 'funktion_id', beitragsarten: 'beitragsart_id',
+    gemeinschaften: 'beitragsgemeinschaft_id', konten: 'beitragskonto_id', sollstellungen: 'sollstellung_id',
+    qualifikationsarten: 'qualifikationsart_id', qualifikationen: 'qualifikation_id', ehrungsregeln: 'ehrungsregel_id',
+    ehrungen: 'ehrung_id', einwilligungen: 'einwilligung_id', vorlagen: 'vorlage_id', dokumente: 'dokument_id',
+    anschreiben: 'anschreiben_id', notizen: 'notiz_id'
+  };
+  function idFeldVon(liste, zeile) {
+    return ID_FELD[liste] || (zeile && zeile.id !== undefined ? 'id' : Object.keys(zeile || {}).filter(function (f) { return /_id$/.test(f); })[0]);
+  }
   var LISTE_BEREICH = { gemeinschaften: 'finanzen', konten: 'finanzen', sollstellungen: 'finanzen', zeitraeume: 'historie', einwilligungen: 'historie', dokumente: 'korrespondenz', anschreiben: 'korrespondenz' };
 
   /** Spaltenform { liste: { k: [..], z: [[..]] } } → { liste: [objekte] } (Gegenstück zu SnapshotKern.packe). */
@@ -419,8 +432,7 @@
       var ix = App.daten.index = {};
       Object.keys(s).forEach(function (k) {
         if (!Array.isArray(s[k])) return;
-        var id = s[k].length && Object.keys(s[k][0]).filter(function (f) { return /_id$/.test(f); })[0];
-        if (s[k].length && s[k][0].id !== undefined) id = 'id';
+        var id = s[k].length && idFeldVon(k, s[k][0]);
         if (!id) return;
         var m = ix[k] = {};
         s[k].forEach(function (z) { m[z[id]] = z; });
@@ -447,7 +459,7 @@
         if (!s[name] && LISTE_BEREICH[name] && !App.daten.geladen(LISTE_BEREICH[name])) return;  // Bereich noch nicht geladen
         var liste = s[name] = s[name] || [];
         akt[name].forEach(function (neu) {
-          var idFeld = neu.id !== undefined ? 'id' : Object.keys(neu).filter(function (f) { return /_id$/.test(f); })[0];
+          var idFeld = idFeldVon(name, neu);
           var i = -1;
           for (var j = 0; j < liste.length; j++) if (liste[j][idFeld] === neu[idFeld]) { i = j; break; }
           if (i >= 0) liste[i] = neu; else liste.push(neu);
@@ -457,8 +469,7 @@
       Object.keys(weg).forEach(function (name) {
         var ids = weg[name];
         s[name] = (s[name] || []).filter(function (z) {
-          var idFeld = z.id !== undefined ? 'id' : Object.keys(z).filter(function (f) { return /_id$/.test(f); })[0];
-          return ids.indexOf(z[idFeld]) < 0;
+          return ids.indexOf(z[idFeldVon(name, z)]) < 0;
         });
       });
       App.daten.indexiere();
@@ -845,18 +856,22 @@
     function wertVon(s, z) { return s.wert ? s.wert(z) : z[s.feld]; }
     function sortWert(s, z) { var v = s.sort ? s.sort(z) : z[s.feld]; return typeof v === 'string' ? App.falte(v) : v; }
 
+    /** Kopie der Zeilen in der gerade eingestellten Sortierung. */
+    function sortiert(quelle) {
+      var liste = quelle.slice();
+      var s = spalten.filter(function (x) { return sort.feld && x.feld === sort.feld; })[0];
+      if (s) liste.sort(function (a, b) {
+        var x = sortWert(s, a), y = sortWert(s, b);
+        if (x === y) return 0;
+        if (x === null || x === undefined || x === '') return 1;
+        if (y === null || y === undefined || y === '') return -1;
+        return (x < y ? -1 : 1) * (sort.ab ? -1 : 1);
+      });
+      return liste;
+    }
+
     function zeichne() {
-      var liste = zeilen.slice();
-      if (sort.feld) {
-        var s = spalten.filter(function (x) { return x.feld === sort.feld; })[0];
-        if (s) liste.sort(function (a, b) {
-          var x = sortWert(s, a), y = sortWert(s, b);
-          if (x === y) return 0;
-          if (x === null || x === undefined || x === '') return 1;
-          if (y === null || y === undefined || y === '') return -1;
-          return (x < y ? -1 : 1) * (sort.ab ? -1 : 1);
-        });
-      }
+      var liste = sortiert(zeilen);
       App.leere(rahmen);
       if (sortWahl) {
         sortWahl.value = sort.feld ? sort.feld + '|' + (sort.ab ? 'ab' : 'auf') : '';
@@ -902,6 +917,7 @@
       mehr.hidden = liste.length <= anzahl;
     }
     huelle.aktualisiere = function (neueZeilen) { zeilen = neueZeilen; anzahl = block; zeichne(); };
+    huelle.sortiere = sortiert;   // für Exporte: gleiche Reihenfolge wie am Bildschirm
     zeichne();
     return huelle;
   };

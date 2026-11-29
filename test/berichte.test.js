@@ -43,7 +43,9 @@ test('Jahresstatistik einfrieren: nur konfig_aendern, einmal je Jahr, Jahresverg
   assert.strictEqual(rein(g.apiBerichteStatistikEinfrieren(2026)).fehler.art, 'fachlich');
   const v = rein(g.apiBerichteJahresvergleich()).daten.jahre;
   assert.ok(v.some(j => j.jahr === 2026 && j.eingefroren));
-  assert.ok(v.some(j => !j.eingefroren));
+  const aktuell = v.find(j => !j.eingefroren);
+  assert.strictEqual(typeof aktuell.austritte_kuenftig, 'number');
+  assert.ok(aktuell.beitragssoll > 0, 'Beitragssoll des laufenden Jahres (F-G12)');
   assert.strictEqual(rein(als('Kassier').g.apiBerichteStatistikEinfrieren(2025)).fehler.art, 'zugriff');
 });
 
@@ -68,6 +70,9 @@ test('Abteilungsübersicht und Bewegungen', () => {
   assert.ok(fb.mitglieder > 0 && fb.mitglieder === fb.aktiv + fb.passiv);
   const bw = rein(g.apiBerichteBewegungen('2020-01-01', '2026-12-31')).daten;
   assert.ok(bw.eintritte > 0 && bw.austritte > 0);
+  const heute = rein(g.apiBerichteBlsvNachmeldung('2026-01-01')).daten.bis;
+  assert.strictEqual(bw.austritte_kuenftig, bw.eintraege.filter(x => x.art === 'Austritt' && x.datum >= heute).length);
+  assert.strictEqual(bw.eintritte_kuenftig, bw.eintraege.filter(x => x.art === 'Eintritt' && x.datum > heute).length);
   const al = rein(als('Abteilungsleiter', 1).g.apiBerichteAbteilungen()).daten;
   assert.ok(al.find(a => a.abteilung_id === 1).mitglieder > 0);
   assert.strictEqual((al.find(a => a.abteilung_id === 2) || { mitglieder: 0 }).mitglieder, 0, 'AL sieht keine fremde Abteilung');

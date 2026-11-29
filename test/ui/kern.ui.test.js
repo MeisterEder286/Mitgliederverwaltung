@@ -233,3 +233,25 @@ test('Formular: Hinweis „* Pflichtfeld“ einmal, Datumseingaben werden verein
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('Schreibantworten: ID-Feld hängt nicht von der Feldreihenfolge ab (F-G03)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
+  try {
+    await ui.page.waitForSelector('#navigation button');
+    await ui.page.evaluate(() => App.daten.lade('finanzen', 'historie', 'korrespondenz'));
+    // Server (Schema) und Browser nennen für jede Liste dasselbe ID-Feld; google.script.run darf Felder umordnen
+    const soll = Object.entries(ui.g.SnapshotKern.LISTEN).map(([tab, liste]) => [liste, ui.g.Schema.TABELLEN[tab].idSpalte]);
+    const fehler = await ui.page.evaluate(soll => soll.filter(([liste, id]) => {
+      const alle = App.daten.liste(liste);
+      if (alle.length < 2) return false;
+      const ziel = alle[alle.length - 1], n = alle.length, erste = alle[0][id];
+      const umgedreht = {};
+      Object.keys(ziel).reverse().forEach(k => { umgedreht[k] = ziel[k]; });
+      App.daten.uebernehme({ aktualisiert: { [liste]: [umgedreht] } });
+      const nachher = App.daten.liste(liste);
+      return !(nachher.length === n && nachher[0][id] === erste && App.daten.hole(liste, ziel[id]) === umgedreht);
+    }).map(x => x[0]), soll);
+    assert.deepStrictEqual(fehler, []);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

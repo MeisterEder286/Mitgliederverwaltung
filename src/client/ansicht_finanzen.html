@@ -175,7 +175,7 @@
         A.kachel(A.zahl(e.anzahl), 'Sollstellungen ' + d.jahr),
         A.kachel(A.betrag(e.soll_gesamt), 'Soll gesamt'),
         A.kachel(A.betrag(e.ist_gesamt), 'eingegangen'),
-        A.kachel(A.zahl(e.offen), 'offen (' + A.betrag(e.offen_betrag) + ')', e.offen ? 'warnung' : ''),
+        A.kachel(A.zahl(e.offen), 'offen ohne strittige (' + A.betrag(e.offen_betrag) + ')', e.offen ? 'warnung' : ''),
         A.kachel(A.zahl(e.ruecklastschriften), 'Rücklastschriften', e.ruecklastschriften ? 'fehler' : ''),
         A.kachel(A.zahl(e.gemahnt), 'gemahnt', e.gemahnt ? 'warnung' : ''),
         A.kachel(A.zahl(e.ohne_mandat), 'ohne gültiges Mandat', e.ohne_mandat ? 'fehler' : '', function () { zustand.reiter = 'konten'; zustand.kontenFilter = { mandat: 'problem' }; A.neuZeichnen(); }),
@@ -428,6 +428,7 @@
         } else w.kontoinhaber_mitglied_id = null;
         if (k && !w.iban) delete w.iban;
         if (w.iban && !ibanGueltig(w.iban)) { form.setzeFehler([{ feld: 'iban', meldung: 'Die IBAN ist ungültig (Prüfziffer oder Länge).' }]); return; }
+        form.setzeFehler([]);
         return A.rufe('apiFinanzenKontoSpeichern', k ? k.beitragskonto_id : null, k ? k.version : null, w).then(function (d) {
           A.daten.uebernehme(d); infoVerwerfen(); schliessen();
           A.zeige('konto', { id: d.konto_id }, !!k);
@@ -653,6 +654,7 @@
       { text: 'Abbrechen' },
       { text: 'Speichern', art: '', aktion: function (s) {
         var w = form.werte();
+        form.setzeFehler([]);
         return A.rufe('apiFinanzenGemeinschaftSpeichern', g ? g.beitragsgemeinschaft_id : null, g ? g.version : null, w).then(function (r) {
           A.daten.uebernehme(r); infoVerwerfen(); s(); fertig('Gespeichert.');
         }, function (err) { if (err.felder) form.setzeFehler(err.felder); });
@@ -923,7 +925,7 @@
         { feld: 'ist', titel: 'Ist', zahl: true, wert: function (j) { return A.betrag(j.ist); } },
         { feld: 'gebuehr', titel: 'Gebühren', zahl: true, wert: function (j) { return A.betrag(j.gebuehr); } },
         { feld: 'ruecklastschriften', titel: 'Rücklast.', zahl: true },
-        { feld: 'offen', titel: 'offen', zahl: true, wert: function (j) { return A.betrag(j.offen); } },
+        { feld: 'offen', titel: 'offen/strittig', zahl: true, wert: function (j) { return A.betrag(j.offen); } },
         { feld: 'guthaben', titel: 'Guthaben', zahl: true, wert: function (j) { return A.betrag(j.guthaben || 0); } },
         { feld: 'storniert', titel: 'storniert', zahl: true }
       ];

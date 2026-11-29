@@ -86,8 +86,9 @@
     aktion: 'messung_lesen',
     zeichne: function (ziel) {
       ziel.appendChild(A.el('h1', 'Messwerte'));
-      ziel.appendChild(A.el('p', 'Start bis bedienbar (diese Sitzung): ' +
+      ziel.appendChild(A.el('p', 'Start des App-Codes bis bedienbar (diese Sitzung): ' +
         (A.startBisBedienbar === null ? '–' : A.startBisBedienbar + ' ms'), { className: 'karte' }));
+      ziel.appendChild(A.el('p', 'Nicht enthalten: die Zeit, bis Google die Seite ausliefert (doGet), und später nachgeladene Daten. Bis die Startseite sichtbar ist, dauert es deshalb länger.', { className: 'leise' }));
 
       ziel.appendChild(A.el('h2', 'Dieser Browser'));
       ziel.appendChild(tabelle([

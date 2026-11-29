@@ -130,7 +130,7 @@
         else { w.mitglied_id = vorgabe.mitglied_id || null; w.beitragskonto_id = vorgabe.beitragskonto_id || null; }
         f.setzeFehler([]);
         return A.rufe('apiNotizSpeichern', w, A.still).then(function (d) { schliessen(); nachSpeichern(d); }, function (err) {
-          if (err.felder) f.setzeFehler(err.felder); else A.fehler({ meldung: err.message, nr: err.nr });
+          if (err.felder) f.setzeFehler(err.felder); else A.fehler(err);
           if (err.art === 'konflikt') { schliessen(); A.ladeNeu(); }
         });
       } }

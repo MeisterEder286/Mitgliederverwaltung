@@ -535,6 +535,7 @@
       { text: 'Speichern', art: '', aktion: function (s) {
         var w = f.werte();
         if (!neu) { w.vorlage_id = v.vorlage_id; w.version = v.version; }
+        f.setzeFehler([]);
         return A.rufe('apiKorrespondenzVorlageSpeichern', w).then(function (r) {
           A.daten.uebernehme(r); s(); A.meldung('Vorlage gespeichert.', 'ok');
           return ladeVorlagen(true).then(function () { A.neuZeichnen(); });
@@ -637,6 +638,7 @@
         var w = f.werte();
         w.mitglied_id = vorgabe.mitglied_id || null;
         w.beitragskonto_id = vorgabe.beitragskonto_id || null;
+        f.setzeFehler([]);
         return A.rufe('apiKorrespondenzDokumentSpeichern', w).then(function (d) {
           A.daten.uebernehme(d); s(); neuZeichnen(); A.meldung('Gespeichert.', 'ok');
         }, function (err) { if (err.felder) f.setzeFehler(err.felder); });

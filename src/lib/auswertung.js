@@ -131,19 +131,23 @@ var Auswertung = (function () {
   // ------------------------------------------------------------------ Entwicklung
 
   /**
-   * Eintritte/Austritte je Kalenderjahr und Bestand zum Jahreswechsel (inkl. Wiedereintritte als Eintritt).
+   * Eintritte/Austritte je Kalenderjahr und Bestand zum Jahresende (inkl. Wiedereintritte als Eintritt).
    * Austritt = Ende eines Zeitraums (austrittsdatum bzw. austritt_wirksam) – auch Sterbefälle.
    * Ergebnis: [{ jahr, eintritte, davon_wiedereintritte, austritte, saldo, bestand, bestand_am }]
    * bisTag (optional): Bestand des letzten Jahres zu diesem Tag statt 31.12. (laufendes Jahr: „bis heute“).
+   * Stichtagslogik wie Dashboard.verlauf: Am Jahresende zählt nicht mehr, wer am 31.12. ausscheidet, und noch
+   * nicht, wer am 1.1. eintritt. Im laufenden Jahr zählt noch, wer am Stichtag ausscheidet. So gilt immer
+   * Bestand = Bestand Vorjahr + Eintritte − Austritte.
    */
   function entwicklung(daten, vonJahr, bisJahr, bisTag) {
     var ix = index(daten);
-    var jahre = {};
+    var jahre = {}, istLaufend = {};
+    /** Ist ein Ende an diesem Tag zum Bestandstag des Jahres `k` schon vollzogen? */
+    function vorbei(ende, k) { return istLaufend[k] ? ende < jahre[k].bestand_am : ende <= jahre[k].bestand_am; }
     for (var j = vonJahr; j <= bisJahr; j++) {
-      // Bestand zum Jahreswechsel (1.1. des Folgejahres – Austritte zum 31.12. sind dann draußen);
-      // laufendes Jahr: zum übergebenen Tag.
-      var tag = j === bisJahr && bisTag && bisTag < j + '-12-31' ? bisTag : (j + 1) + '-01-01';
-      jahre[j] = { jahr: j, eintritte: 0, davon_wiedereintritte: 0, austritte: 0, saldo: 0, bestand: 0, bestand_am: tag };
+      istLaufend[j] = j === bisJahr && !!bisTag && bisTag < j + '-12-31';
+      jahre[j] = { jahr: j, eintritte: 0, davon_wiedereintritte: 0, austritte: 0, saldo: 0, bestand: 0,
+        bestand_am: istLaufend[j] ? bisTag : j + '-12-31' };
     }
     var mitglieder = liste(daten, 'Mitglied').filter(zaehlbar);
     mitglieder.forEach(function (m) {
@@ -153,11 +157,14 @@ var Auswertung = (function () {
         if (jahre[je] && (z.eintrittsdatum <= jahre[je].bestand_am)) { jahre[je].eintritte++; if (i > 0) jahre[je].davon_wiedereintritte++; }
         var ende = Mitgliedschaft.endeVon(z);
         var ja = jahrVon(ende);
-        if (ja && jahre[ja] && ende < jahre[ja].bestand_am) jahre[ja].austritte++;
+        if (ja && jahre[ja] && vorbei(ende, ja)) jahre[ja].austritte++;
       });
       if (!zs.length) return;
       Object.keys(jahre).forEach(function (k) {
-        if (Mitgliedschaft.status(m, zs, jahre[k].bestand_am) === 'aktiv') jahre[k].bestand++;
+        var tag = jahre[k].bestand_am;
+        if (Mitgliedschaft.status(m, zs, tag) !== 'aktiv') return;
+        var ende = Mitgliedschaft.endeVon(Mitgliedschaft.laufenderZeitraum(zs, tag));
+        if (!ende || !vorbei(ende, k)) jahre[k].bestand++;
       });
     });
     return Object.keys(jahre).map(function (k) { var x = jahre[k]; x.saldo = x.eintritte - x.austritte; return x; })
