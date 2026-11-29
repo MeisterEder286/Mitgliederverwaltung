@@ -53,6 +53,6 @@
 
 | Datum | Tester | Rolle(n) | Gerät/Browser | ✓ | ✗ | ~ | – | Fehler-IDs |
 |---|---|---|---|---|---|---|---|---|
-| 29.11.2026 | Claude (lokal, Harness) | MV, KA, AL, JL | Chromium 1280 px | 30 | 1 | 1 | 1 | F-001 |
+| 29.11.2026 | Claude (lokal, Harness) | MV, KA, AL, JL | Chromium 1280 px | 29 | 1 | 1 | 1 | F-001 |
 
 Bei ✗ den Befund in `FEHLERLISTE.md` eintragen. Allgemeine Prüfpunkte: siehe `00_UEBERSICHT.md`.
