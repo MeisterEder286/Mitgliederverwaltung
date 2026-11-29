@@ -168,9 +168,11 @@ var Verwaltung = (function () {
   // ------------------------------------------------------------------ Einstellungen (_Konfig)
 
   var ZAHLEN = ['beitragsjahr', 'mandat_verfall_monate', 'fz_wiedervorlage_monate', 'antrag_erinnerung_tage', 'loeschantwort_frist_tage',
-    'jugend_bis_alter', 'messung_puffer_max', 'sperre_wartezeit_ms', 'snapshot_sollstellung_jahre'];
+    'jugend_bis_alter', 'messung_puffer_max', 'sperre_wartezeit_ms', 'snapshot_sollstellung_jahre',
+    'familie_kinder_bis_alter', 'familie_ausbildung_bis_alter', 'ausbildungsnachweis_vorlauf_monate', 'rueckfrage_wiedervorlage_tage',
+    'mail_max_je_lauf'];
   var JANEIN = ['beitrag_anteilig', 'antrag_doppelte_bestaetigung', 'mitgliedsnummer_wiederverwendung', 'tarifwechsel_automatisch',
-    'snapshot_einbetten', 'cache_warmhalten', 'protokoll_nachgelagert'];
+    'snapshot_einbetten', 'cache_warmhalten', 'protokoll_nachgelagert', 'sepa_vier_augen', 'mail_aktiv', 'mail_pdf_anhang'];
   var AUSWAHL = {
     ehrung_zaehlweise: ['letzter_eintritt', 'gesamt'],
     ehrung_stichtag: ['kalenderjahr', 'exakter_tag'],
@@ -178,8 +180,12 @@ var Verwaltung = (function () {
     chronik_bei_anonymisierung: ['namen_entfernen', 'vereinsaemter_behalten', 'entfernen'],
     sepa_format: ['pain.008.001.08', 'pain.008.001.02']
   };
-  var TAGMONAT = ['sepa_faelligkeit', 'tarifwechsel_stichtag', 'statistik_einfrieren_am'];
+  var TAGMONAT = ['sepa_faelligkeit', 'tarifwechsel_stichtag', 'statistik_einfrieren_am', 'familie_umstellung_stichtag'];
   var URLS = ['impressum_url', 'datenschutz_url'];
+  // Leer erlaubt (Bedeutung „nicht gesetzt“), sonst geprüft – Befund F-1302: z. B. ein Tippfehler in mail_test_an schaltete
+  // den Testmodus still ab.
+  var URLS_OPTIONAL = ['mail_logo_url'];
+  var EMAILS = ['mail_test_an', 'mail_antwort_an', 'mail_antwort_an_finanzen'];
 
   function bearbeitbar(schluessel) {
     return !/^next_id_/.test(schluessel) && schluessel !== 'mitgliedsnummer_naechste';
@@ -191,6 +197,9 @@ var Verwaltung = (function () {
     if (AUSWAHL[s]) return 'auswahl';
     if (hat(TAGMONAT, s)) return 'tagmonat';
     if (hat(URLS, s)) return 'url';
+    if (hat(URLS_OPTIONAL, s)) return 'url_optional';
+    if (hat(EMAILS, s)) return 'email';
+    if (s === 'verein_iban') return 'iban';
     if (s === 'verein_glaeubiger_id') return 'glaeubiger';
     if (s === 'ruecklastschrift_gebuehr') return 'betrag';
     return 'text';
@@ -213,6 +222,7 @@ var Verwaltung = (function () {
         if (!/^\d+$/.test(w)) nein('Bitte eine ganze Zahl angeben.');
         if (s === 'beitragsjahr' && !/^20\d\d$/.test(w)) nein('Bitte ein Jahr wie 2027 angeben.');
         if (s === 'jugend_bis_alter' && (Number(w) < 10 || Number(w) > 27)) nein('Bitte ein Alter zwischen 10 und 27 angeben.');
+        if (s === 'mail_max_je_lauf' && Number(w) < 1) nein('Bitte mindestens 1 angeben.');
         return w;
       case 'janein':
         if (w !== 'ja' && w !== 'nein') nein('Bitte „ja“ oder „nein“.');
@@ -222,10 +232,22 @@ var Verwaltung = (function () {
         return w;
       case 'tagmonat':
         if (!/^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])\.$/.test(w)) nein('Bitte im Format TT.MM. angeben, z. B. 15.02.');
+        if (Number(w.slice(0, 2)) > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Number(w.slice(3, 5)) - 1]) nein('Diesen Tag gibt es in dem Monat nicht.');
         return w;
       case 'url':
         if (!/^https:\/\/[^\s]+$/i.test(w)) nein('Bitte eine Adresse mit https:// angeben.');
         return w;
+      case 'url_optional':
+        if (w && !/^https:\/\/[^\s"'<>]+$/i.test(w)) nein('Bitte eine Adresse mit https:// angeben (oder leer lassen).');
+        return w;
+      case 'email':
+        if (w && !MailBau.adresseOk(w)) nein('Bitte eine gültige E-Mail-Adresse angeben (oder leer lassen).');
+        return w;
+      case 'iban':
+        if (!w) return w;
+        var ib = Iban.pruefe(w);
+        if (!ib.ok) nein('Die IBAN ist ungültig (Format oder Prüfziffer).');
+        return ib.iban;
       case 'betrag':
         if (!/^\d+(,\d{1,2})?$/.test(w)) nein('Bitte einen Betrag wie 5,00 angeben.');
         return w;
@@ -284,12 +306,30 @@ var Verwaltung = (function () {
     return { tab: tab, idSpalte: Schema.TABELLEN[tab].idSpalte, zeilen: zeilen.map(function (z) { return Rechte.schneide(ktx, tab, z); }) };
   }
 
+  /** Plausibilität einer Beitragsart (Befund F-1303): keine negativen Beträge/Grenzen, Alter von ≤ Alter bis – mit dem Altstand gemischt. */
+  function pruefeBeitragsart(id, felder) {
+    var alt = id ? (DB.lese(['Beitragsart']).Beitragsart || []).filter(function (z) { return String(z.beitragsart_id) === String(id); })[0] || {} : {};
+    var k = {};
+    Object.keys(alt).forEach(function (n) { k[n] = alt[n]; });
+    Object.keys(felder).forEach(function (n) { k[n] = felder[n]; });
+    var zahl = function (v) { return v === null || v === undefined || v === '' ? null : Number(v); };
+    var f = [];
+    ['betrag', 'betrag_vorher', 'alter_von', 'alter_bis', 'max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'].forEach(function (n) {
+      if (zahl(k[n]) !== null && zahl(k[n]) < 0) f.push({ feld: n, meldung: 'Darf nicht negativ sein.' });
+    });
+    if (zahl(k.alter_von) !== null && zahl(k.alter_bis) !== null && zahl(k.alter_von) > zahl(k.alter_bis)) {
+      f.push({ feld: 'alter_bis', meldung: '„Alter bis“ liegt unter „Alter von“.' });
+    }
+    if (f.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', f);
+  }
+
   function stammdatenSpeichern(ktx, tab, id, version, werte) {
     pruefeStammTab(tab);
     return DB.mitSperre(function () {
       var felder = zahlenNormalisieren(tab, Rechte.erlaubteSchreibfelder(ktx, tab, werte || {}));
       if (!id && felder.aktiv === undefined && Schema.TABELLEN[tab].spalten.some(function (s) { return s.name === 'aktiv'; })) felder.aktiv = true;
       if (tab === 'Funktionsart' && felder.ebene === 'Verein' && felder.fz_pflichtig === undefined) { /* nichts erzwingen */ }
+      if (tab === 'Beitragsart') pruefeBeitragsart(id, felder);
       var gespeichert, idSpalte = Schema.TABELLEN[tab].idSpalte;
       if (id) {
         var r = DB.aktualisieren(tab, id, felder, version, ktx);

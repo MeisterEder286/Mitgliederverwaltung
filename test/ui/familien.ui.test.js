@@ -152,3 +152,17 @@ test('Finanzen: Rechnungen und Jahresübersicht (Kasse); Abteilungsleiter sieht 
     assert.strictEqual(a.fehler.art, 'zugriff');
   } finally { await al.schliessen(); }
 });
+
+test('F-1309: CSV „Familienübersicht“ wird mit ASCII-Dateinamen und Endung gespeichert', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  try {
+    const p = ui.page;
+    await ui.oeffne('familien');
+    await ui.ruhig();
+    await p.locator('#inhalt button', { hasText: /^CSV$/ }).first().click();
+    await ui.ruhig();
+    await ui.downloadsFertig();
+    assert.ok(ui.downloads.some(d => /^Familienuebersicht_\d{4}\.csv$/.test(d.name)), JSON.stringify(ui.downloads.map(d => d.name)));
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

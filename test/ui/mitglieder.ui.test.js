@@ -501,3 +501,19 @@ test('Abteilung heute beenden: Person sofort ohne diese Abteilung (Detail, Liste
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-1308: sehr langer Name ohne Leerzeichen bricht in der Detail-Überschrift um (360 px)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
+  try {
+    const p = ui.page;
+    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv');
+    const r = await p.evaluate(([id, v]) => new Promise(res => google.script.run.withSuccessHandler(res).apiMitgliedSpeichern(id, v, { nachname: 'B'.repeat(150) })), [m.mitglied_id, m.version]);
+    assert.ok(r.ok, JSON.stringify(r.fehler));
+    await p.evaluate(x => App.daten.uebernehme(x.daten), r);
+    await ui.oeffne('mitglied', { id: m.mitglied_id });
+    await p.locator('#inhalt h1', { hasText: 'BBBB' }).waitFor();
+    const breite = await p.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(breite <= 360, 'waagrechtes Scrollen: ' + breite);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

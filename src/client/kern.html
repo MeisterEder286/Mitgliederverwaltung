@@ -612,7 +612,13 @@
       inhalt.appendChild(unterreiter(gruppe, hauptschluessel));
       inhalt = inhalt.appendChild(App.el('div', null, { className: 'ansicht' }));
     }
-    try { a.zeichne(inhalt, param || null); } catch (e) {
+    if (a.aktion && !App.darf(a.aktion)) {
+      // Direkter Link/Lesezeichen auf eine Ansicht ohne Recht: Hinweis statt leerem Rahmen oder Formular
+      // (Befunde F-1304, F-0211). Daten liefert der Server ohnehin nicht.
+      inhalt.appendChild(App.el('h1', App.titelVon(schluessel)));
+      inhalt.appendChild(App.el('p', 'Kein Zugriff: Für diese Ansicht fehlt Ihnen die Berechtigung. Falls Sie sie brauchen, wenden Sie sich an die Mitgliederverwaltung.', { className: 'karte' }));
+      inhalt.appendChild(App.el('div', null, { className: 'knopfleiste' }, [App.knopf('Zur Startseite', function () { App.zeige('start'); })]));
+    } else try { a.zeichne(inhalt, param || null); } catch (e) {
       console.error(e);
       inhalt.appendChild(App.el('p', 'Diese Ansicht konnte nicht angezeigt werden.', { className: 'leise' }));
     }
@@ -1113,6 +1119,11 @@
     App.herunterladen(dateiname, '﻿' + text, 'text/csv;charset=utf-8');
   };
   App.herunterladen = function (dateiname, inhalt, mime) {
+    // Dateiname nur aus ASCII: Chromium verwirft einen download-Namen mit Umlaut und speichert „download“ ohne Endung
+    // (Befund F-1309, auch im sichtbaren Chromium nachgestellt). Umlaute umschreiben, Sonstiges → _.
+    dateiname = String(dateiname || 'download').replace(/[ÄÖÜäöüß]/g, function (c) {
+      return { 'Ä': 'Ae', 'Ö': 'Oe', 'Ü': 'Ue', 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss' }[c];
+    }).replace(/[^A-Za-z0-9._-]+/g, '_');
     var blob = new Blob([inhalt], { type: mime || 'application/octet-stream' });
     var a = App.el('a', null, { href: URL.createObjectURL(blob), download: dateiname });
     document.body.appendChild(a); a.click();

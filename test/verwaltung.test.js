@@ -126,3 +126,42 @@ test('Datenqualität, Hinweise, System, Snapshot neu', () => {
   assert.ok(n.snapshot_gebaut_am);
   fehler(rein(aufbau(KASSIER).g.apiVerwaltungPruefregeln()), 'zugriff');
 });
+
+test('F-1302: Einstellungen – ja/nein, Zahlen, Tag/Monat, E-Mail, URL, IBAN werden geprüft; Vier-Augen tolerant gelesen', () => {
+  const { f, g } = aufbau();
+  const konfig = s => objekte(f, '_Konfig').find(k => k.schluessel === s);
+  const speichere = (s, w) => rein(g.apiVerwaltungKonfigSpeichern(s, w, String(konfig(s).wert === null ? '' : konfig(s).wert)));
+  for (const [s, w] of [['sepa_vier_augen', 'vielleicht'], ['mail_aktiv', 'jein'], ['mail_pdf_anhang', 'x'], ['mail_test_an', 'test@'],
+    ['mail_antwort_an', 'kassier at verein'], ['mail_logo_url', 'javascript:alert(1)'], ['familie_kinder_bis_alter', 'abc'],
+    ['mail_max_je_lauf', '0'], ['rueckfrage_wiedervorlage_tage', '-5'], ['familie_umstellung_stichtag', '31.02.'],
+    ['verein_iban', 'DE00 1234']]) {
+    const a = speichere(s, w);
+    assert.strictEqual(a.ok, false, s + ' = ' + w + ' hätte abgewiesen werden müssen');
+    assert.strictEqual(a.fehler.felder[0].feld, 'wert');
+  }
+  for (const [s, w, erwartet] of [['mail_test_an', '', ''], ['mail_test_an', 'test@tsv-ergoldsbach.de', 'test@tsv-ergoldsbach.de'],
+    ['mail_logo_url', 'https://tsv-ergoldsbach.de/logo.png', 'https://tsv-ergoldsbach.de/logo.png'],
+    ['verein_iban', 'de89 3704 0044 0532 0130 00', 'DE89370400440532013000'], ['familie_umstellung_stichtag', '29.02.', '29.02.'],
+    ['sepa_vier_augen', 'ja', 'ja']]) {
+    assert.strictEqual(ok(speichere(s, w)).wert, erwartet, s);
+  }
+  assert.strictEqual(ok(g.apiVerwaltungKonfig()).find(k => k.schluessel === 'sepa_vier_augen').typ, 'janein');
+  // Altwert „Ja“ direkt im Sheet: Vier-Augen-Prinzip bleibt an
+  const k = f.daten('_Konfig'); const z = k.find(r => r[k[0].indexOf('schluessel')] === 'sepa_vier_augen'); z[k[0].indexOf('wert')] = ' Ja ';
+  ok(g.apiVerwaltungSnapshotNeu());
+  assert.strictEqual(ok(g.apiFinanzenSepaProbelauf(2026, null, 'neu')).vier_augen, true);
+});
+
+test('F-1303: Beitragsart – Alter von > bis und negative Beträge werden abgewiesen', () => {
+  const { f, g } = aufbau();
+  const ba = objekte(f, 'Beitragsart').find(b => !b.als_gemeinschaft);
+  let fe = fehler(rein(g.apiVerwaltungStammdatenSpeichern('Beitragsart', ba.beitragsart_id, ba.version, { alter_von: 30, alter_bis: 20 })), 'fachlich');
+  assert.ok(fe.felder.some(x => x.feld === 'alter_bis'));
+  fe = fehler(rein(g.apiVerwaltungStammdatenSpeichern('Beitragsart', null, null, { bezeichnung: 'Minus', betrag: -5, intervall: 'jährlich', aktiv: true })), 'fachlich');
+  assert.ok(fe.felder.some(x => x.feld === 'betrag'));
+  // nur „bis“ geändert, „von“ aus dem Altstand: weiterhin geprüft
+  ok(g.apiVerwaltungStammdatenSpeichern('Beitragsart', ba.beitragsart_id, ba.version, { alter_von: 10, alter_bis: 17 }));
+  const neu = objekte(f, 'Beitragsart').find(b => b.beitragsart_id === ba.beitragsart_id);
+  fehler(rein(g.apiVerwaltungStammdatenSpeichern('Beitragsart', ba.beitragsart_id, neu.version, { alter_bis: 5 })), 'fachlich');
+  ok(g.apiVerwaltungStammdatenSpeichern('Beitragsart', ba.beitragsart_id, neu.version, { betrag: 12.5, alter_bis: 18 }));
+});
