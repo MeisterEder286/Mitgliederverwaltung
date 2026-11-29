@@ -16,7 +16,7 @@
 | T04-07 | Erwachsener | kein Abschnitt gesetzliche Vertretung | ✓ lokal |  |
 | T04-08 | „+ Weitere Person (Familie)“ ×3 (2 Erw., 2 Kinder) | Nachname/Anschrift/Kontakt übernommen; Familienbeitrag vorgeschlagen | ✓ lokal | Familienbeitrag vorgeschlagen, „Familie …“ |
 | T04-09 | Zwei Erwachsene ohne Kinder | Ehegattenbeitrag vorgeschlagen | ✓ lokal | Ehegattenbeitrag vorgeschlagen, „Ehepaar …“, „Passt zur Regel“ |
-| T04-10 | 3 Erwachsene mit Familienbeitrag | Hinweis „3 Erwachsene – erlaubt 2“; Speichern geht, Abweichung gemeldet | ~ lokal | Hinweis + Speichern ok; Meldung nach dem Speichern nennt die 3. Erwachsene „Altersgrenze erreicht (36 > 17)“ statt „3 Erwachsene“ – F-002 |
+| T04-10 | 3 Erwachsene mit Familienbeitrag | Hinweis „3 Erwachsene – erlaubt 2“; Speichern geht, Abweichung gemeldet | ✓ lokal (nach Fix) | F-002 behoben. Vorher: Meldung nach dem Speichern nennt die 3. Erwachsene „Altersgrenze erreicht (36 > 17)“ statt „3 Erwachsene“ – F-002 |
 | T04-11 | Person > 17: „Ausbildung / Schule“ + „voraussichtlich abgeschlossen am“ | Felder da, zählt bis Altersgrenze als Kind | ✓ lokal | Felder ab 18; Pauschale: Beitragsart der Personen leer |
 | T04-12 | Eine Person zahlt über Konto der Mutter | „Familienbeitrag zusammen mit …“ angeboten; bisherige Zahler kommen mit | ✓ lokal | vorhandener UI-Test |
 | T04-13 | Konto gehört schon zu Familie | „In die bestehende Gemeinschaft aufnehmen“ vorgeschlagen | ✓ lokal | vorhandener UI-Test |

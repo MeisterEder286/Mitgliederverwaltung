@@ -86,3 +86,20 @@ test('synthetischer Verein (1.200 Mitglieder): sauber ohne Fehler, alle eingebau
     assert.ok(passt, 'nicht gefunden: ' + f.art + ' ' + f.tab + ' ' + f.id);
   });
 });
+
+test('Vertretung: Person selbst oder minderjährige Vertretung wird gemeldet (F-001)', () => {
+  const { g, daten, konfig } = ladeFachdaten();
+  const minderj = daten.Mitglied.filter(m => m.geburtsdatum && g.Mitgliedschaft.alter(m.geburtsdatum, HEUTE) < 18 && m.status === 'aktiv');
+  assert.ok(minderj.length >= 1, 'Beispieldaten brauchen ein minderjähriges Mitglied');
+  const kind = minderj[0];
+  kind.vertreter_mitglied_id = kind.mitglied_id;
+  let b = kopie(g.Pruefregeln.pruefe(daten, HEUTE, konfig)).filter(x => x.regel === 'vertretung_ungueltig');
+  assert.deepStrictEqual(b.map(x => x.mitglied_id), [kind.mitglied_id]);
+  assert.match(b[0].meldung, /selbst eingetragen/);
+  // Vertretung ist ein anderes Kind
+  const anderes = Object.assign({}, kind, { mitglied_id: 77, mitgliedsnummer: '7777', vorname: 'Geschwister' });
+  daten.Mitglied.push(anderes);
+  kind.vertreter_mitglied_id = 77;
+  b = kopie(g.Pruefregeln.pruefe(daten, HEUTE, konfig)).filter(x => x.regel === 'vertretung_ungueltig');
+  assert.ok(b.some(x => x.mitglied_id === kind.mitglied_id && /selbst minderjährig/.test(x.meldung)));
+});

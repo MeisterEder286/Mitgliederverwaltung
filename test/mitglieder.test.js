@@ -229,3 +229,10 @@ test('Zugehörigkeit: passiv setzen, beenden; Export wird protokolliert', () => 
   const al = als(AL);
   ok(al.g.apiMitgliederExport('kontaktliste', 3));   // Abteilungsleiter dürfen Listen ihrer Abteilung exportieren
 });
+
+test('Bearbeiten: niemand kann sich selbst als gesetzliche Vertretung eintragen (F-001)', () => {
+  const u = als(MV);
+  const m = aktiveMitglieder(u)[0];
+  const f = fehler(u.g.apiMitgliedSpeichern(m.mitglied_id, m.version, { vertreter_mitglied_id: m.mitglied_id }), 'fachlich');
+  assert.ok(JSON.stringify(f).includes('vertreter_mitglied_id'), JSON.stringify(f));
+});

@@ -351,9 +351,12 @@ function erzeugeVerein(optionen) {
   // Vertretung Minderjähriger
   personen.forEach(p => {
     if (p._alter >= 18 || p.nur_funktionstraeger) return;
-    const eltern = p._haushalt.personen.filter(x => x._rolle === 'zahler' || x._rolle === 'partner');
+    const eltern = p._haushalt.personen.filter(x => x !== p && x._alter >= 18 && (x._rolle === 'zahler' || x._rolle === 'partner'));
     if (eltern.length) p.vertreter_mitglied_id = eltern[0].mitglied_id;
-    else { p.vertreter_name = p._haushalt.externerZahler; p.vertreter_kontakt = handy(); }
+    else if (p._haushalt.externerZahler) { p.vertreter_name = p._haushalt.externerZahler; p.vertreter_kontakt = handy(); }
+    // Minderjährige(r) ist selbst Zahler des Haushalts: Vertretung außerhalb des Vereins (ohne Zufallszug, damit der
+    // übrige synthetische Verein unverändert bleibt)
+    else p.vertreter_name = 'Erziehungsberechtigte(r) ' + p.nachname;
   });
 
   // ---- Beitragsgemeinschaften, Konten, Beitragsarten

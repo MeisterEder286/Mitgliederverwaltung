@@ -41,7 +41,7 @@
 | T03-32 | „Abteilung“ (Auswahl), „Aktuelle Auswahl“ (gefilterte Liste) | passende Adressen | ✓ lokal |  |
 | T03-33 | Trennzeichen Semikolon / Komma | richtig formatiert | ✓ lokal |  |
 | T03-34 | > 50 Adressen | Blöcke zu 50 | ✓ lokal | 10 Blöcke à 50 |
-| T03-35 | Minderjährige | Adresse der gesetzlichen Vertretung; doppelte nur einmal | ✗ lokal | F-001: Minderjährige, die als ihre eigene Vertretung eingetragen sind, stehen mit eigener Adresse drin |
+| T03-35 | Minderjährige | Adresse der gesetzlichen Vertretung; doppelte nur einmal | ✓ lokal (nach Fix) | F-001 behoben: Minderjährige, die als ihre eigene Vertretung eingetragen sind, stehen mit eigener Adresse drin |
 | T03-36 | „Ohne E-Mail-Adresse“ | Liste der Personen ohne Adresse | ✓ lokal |  |
 | T03-37 | Haken „nur mit Einwilligung Newsletter“ | nur Einwilligte | ✓ lokal | 137 Adressen |
 | T03-38 | „Kopieren“ / „Im Mailprogramm öffnen“ | Zwischenablage / mailto (BCC-Hinweis) | – Browser | Zwischenablage/mailto nur im echten Browser |

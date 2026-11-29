@@ -273,7 +273,9 @@ var Korrespondenz = (function () {
     if (!m) return { email: null, versandart: 'Post', hinweis: null };
     if (alter !== null && alter !== undefined && alter < 18) {
       if (MailBau.adresseOk(m.vertreter_kontakt)) return { email: String(m.vertreter_kontakt).trim(), versandart: m.versandart || 'Post', hinweis: 'An die gesetzliche Vertretung.' };
-      var v = sicht(m.vertreter_mitglied_id ? mitglieder[m.vertreter_mitglied_id] : null);
+      var vRoh = m.vertreter_mitglied_id && String(m.vertreter_mitglied_id) !== String(m.mitglied_id) ? mitglieder[m.vertreter_mitglied_id] : null;
+      var vAlter = vRoh ? Mitgliedschaft.alter(vRoh.geburtsdatum, heute()) : null;
+      var v = sicht(vRoh && !(vAlter !== null && vAlter < 18) ? vRoh : null);
       if (v && MailBau.adresseOk(v.email)) return { email: String(v.email).trim(), versandart: m.versandart || v.versandart || 'Post', hinweis: 'An die gesetzliche Vertretung.' };
       return { email: null, versandart: m.versandart || 'Post', hinweis: 'Minderjährig: keine E-Mail der Vertretung – Brief.' };
     }

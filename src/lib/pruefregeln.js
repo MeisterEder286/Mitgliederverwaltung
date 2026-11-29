@@ -40,6 +40,7 @@ var Pruefregeln = (function () {
     ausgetreten_laufend: { schwere: 'warnung', titel: 'Ausgetreten, aber noch laufende Abteilungszugehörigkeit oder Funktion' },
     status_veraltet: { schwere: 'hinweis', titel: 'Gespeicherter Status weicht vom abgeleiteten ab' },
     minderjaehrig_ohne_vertretung: { schwere: 'hinweis', titel: 'Minderjährig ohne gesetzliche Vertretung' },
+    vertretung_ungueltig: { schwere: 'warnung', titel: 'Gesetzliche Vertretung ist die Person selbst oder selbst minderjährig' },
     konto_ohne_mitglied: { schwere: 'hinweis', titel: 'Aktives Beitragskonto ohne aktives Mitglied' },
     waise: { schwere: 'warnung', titel: 'Kontoinhaber nicht mehr aktiv, Abhängige zahlen weiter über sein Mandat' },
     // Zeitachsen (Prüfung 10/2026): finden Altlasten aus Migration, Handänderungen und abgebrochenen Abläufen
@@ -113,6 +114,13 @@ var Pruefregeln = (function () {
         if (!m.geburtsdatum) befund('geburtsdatum_fehlt', 'Mitglied', id, id);
         var alter = M.alter(m.geburtsdatum, heute);
         if (alter !== null && alter < 18 && !m.vertreter_mitglied_id && !m.vertreter_name) befund('minderjaehrig_ohne_vertretung', 'Mitglied', id, id);
+        if (alter !== null && alter < 18 && m.vertreter_mitglied_id) {
+          // Mails und Verteiler gehen sonst an das Kind selbst statt an die Eltern
+          var vertretung = mNachId[m.vertreter_mitglied_id];
+          var vAlter = vertretung ? M.alter(vertretung.geburtsdatum, heute) : null;
+          if (String(m.vertreter_mitglied_id) === String(id)) befund('vertretung_ungueltig', 'Mitglied', id, id, 'Als gesetzliche Vertretung ist die Person selbst eingetragen.');
+          else if (vAlter !== null && vAlter < 18) befund('vertretung_ungueltig', 'Mitglied', id, id, 'Die eingetragene Vertretung (Mitglied ' + m.vertreter_mitglied_id + ') ist selbst minderjährig.');
+        }
       }
       if (m.beitragsart_id && !beitragsarten[m.beitragsart_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Beitragsart ' + m.beitragsart_id + ' existiert nicht.');
       if (m.beitragskonto_id && !konten[m.beitragskonto_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Beitragskonto ' + m.beitragskonto_id + ' existiert nicht.');

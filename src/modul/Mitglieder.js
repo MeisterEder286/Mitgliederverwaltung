@@ -86,6 +86,9 @@ var Mitglieder = (function () {
     if (!leer(werte.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(werte.email))) f.push({ feld: 'email', meldung: 'E-Mail: ungültiges Format.' });
     if (!leer(werte.geburtsdatum) && istDatum(werte.geburtsdatum) && werte.geburtsdatum > heute()) f.push({ feld: 'geburtsdatum', meldung: 'Geburtsdatum liegt in der Zukunft.' });
     if (!leer(werte.sterbedatum) && istDatum(werte.sterbedatum) && werte.sterbedatum > heute()) f.push({ feld: 'sterbedatum', meldung: 'Sterbedatum liegt in der Zukunft.' });
+    if (!leer(werte.vertreter_mitglied_id) && alt && !leer(alt.mitglied_id) && String(werte.vertreter_mitglied_id) === String(alt.mitglied_id)) {
+      f.push({ feld: 'vertreter_mitglied_id', meldung: 'Gesetzliche Vertretung: Die Person kann sich nicht selbst vertreten.' });
+    }
     if (!leer(werte.strasse) && /\d/.test(String(werte.strasse)) && leer(neu.hausnummer)) {
       w.push('Die Straße enthält eine Zahl – gehört die Hausnummer ins eigene Feld? (wichtig für strukturierte SEPA-Adressen)');
     }

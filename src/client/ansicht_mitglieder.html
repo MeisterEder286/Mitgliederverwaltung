@@ -521,8 +521,9 @@
   function rundmailAdresse(m) {
     if (m.alter !== undefined && m.alter !== null && m.alter < 18) {
       if (adresseOk(m.vertreter_kontakt)) return { email: String(m.vertreter_kontakt).trim() };
-      var v = m.vertreter_mitglied_id ? mitglied(m.vertreter_mitglied_id) : null;
-      if (v && adresseOk(v.email)) return { email: String(v.email).trim() };
+      // nur eine andere, volljährige Person als Vertretung (Altdaten: Kind als eigene Vertretung → nicht an das Kind)
+      var v = m.vertreter_mitglied_id && m.vertreter_mitglied_id !== m.mitglied_id ? mitglied(m.vertreter_mitglied_id) : null;
+      if (v && !(v.alter !== undefined && v.alter !== null && v.alter < 18) && adresseOk(v.email)) return { email: String(v.email).trim() };
       return { email: null, grund: 'minderjährig, keine E-Mail der Vertretung' };
     }
     if (adresseOk(m.email)) return { email: String(m.email).trim() };
@@ -1783,16 +1784,19 @@
       if (w === 'bestehend' && gem.bestehend) A.daten.liste('mitglieder').forEach(function (m) {
         if (m.beitragsgemeinschaft_id === gem.bestehend.beitragsgemeinschaft_id && statusVon(m) === 'aktiv') personenListe.push({ name: [m.vorname, m.nachname].filter(Boolean).join(' '), alter: m.alter === undefined ? null : m.alter, ausbildung_art: m.ausbildung_art, ausbildung_bis: m.ausbildung_bis });
       });
+      // Zählweise wie der Server (src/lib/familie.js, rollen/bewerte): Wer mindestens GENERATIONEN_ABSTAND Jahre jünger
+      // ist als die älteste Person, gehört zur Kinder-Generation; über der Altersgrenze ohne laufende Ausbildung fällt
+      // er aus dem Familienbeitrag heraus (statt als weiterer Erwachsener gezählt zu werden).
+      var GENERATIONEN_ABSTAND = 15;
+      var aeltester = personenListe.reduce(function (mx, y) { return y.alter !== null && (mx === null || y.alter > mx) ? y.alter : mx; }, null);
       var erw = 0, kinder = 0, meldungen = [];
       personenListe.forEach(function (x) {
-        if (x.alter === null) { erw++; return; }
+        if (x.alter === null || aeltester === null || x.alter >= aeltester - GENERATIONEN_ABSTAND) { erw++; return; }
         if (x.alter <= e.kinderBis) { kinder++; return; }
         var inAusbildung = e.ausbildungBis !== null && x.alter <= e.ausbildungBis && x.ausbildung_bis && x.ausbildung_bis >= heuteIso;
         if (inAusbildung) { kinder++; return; }
-        if (e.ausbildungBis !== null && x.alter <= e.ausbildungBis && x.alter < 30 && personenListe.some(function (y) { return y.alter !== null && y.alter - x.alter >= 15; })) {
-          meldungen.push(x.name + ' (' + x.alter + ') zählt als Erwachsener – falls in Schule/Studium/Ausbildung: „Ausbildung voraussichtlich abgeschlossen am“ eintragen.');
-        }
-        erw++;
+        meldungen.push(x.name + ': Altersgrenze erreicht (Alter ' + x.alter + ' > ' + e.kinderBis + ') – gehört nicht mehr in den ' + r.bezeichnung + '.' +
+          (e.ausbildungBis !== null && x.alter <= e.ausbildungBis ? ' Falls in Schule/Studium/Ausbildung: „Ausbildung voraussichtlich abgeschlossen am“ eintragen.' : ''));
       });
       if (e.maxErwachsene !== null && erw > e.maxErwachsene) meldungen.unshift(erw + ' Erwachsene – ' + r.bezeichnung + ' erlaubt ' + e.maxErwachsene + '.');
       if (e.maxKinder !== null && kinder > e.maxKinder) meldungen.unshift(kinder + (kinder === 1 ? ' Kind' : ' Kinder') + ' – ' + r.bezeichnung + ' erlaubt ' + (e.maxKinder === 0 ? 'keine' : e.maxKinder) + '.');
