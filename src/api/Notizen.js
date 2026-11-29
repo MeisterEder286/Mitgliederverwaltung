@@ -34,7 +34,7 @@ function apiNotizRueckfrageAntwort(id, version, antwort) {
   return Api.ausfuehren('apiNotizRueckfrageAntwort', 'notiz_schreiben', function (ktx) {
     var a = antwort || {};
     return Notizen.rueckfrageAntwort(ktx, Number(id), Number(version) || 0,
-      { entscheidung: String(a.entscheidung || ''), bemerkung: a.bemerkung === undefined ? null : String(a.bemerkung) });
+      { entscheidung: String(a.entscheidung || ''), bemerkung: a.bemerkung === undefined || a.bemerkung === null ? null : String(a.bemerkung) });
   });
 }
 

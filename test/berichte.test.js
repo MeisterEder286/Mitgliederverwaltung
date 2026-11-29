@@ -72,3 +72,12 @@ test('Abteilungsübersicht und Bewegungen', () => {
   assert.ok(al.find(a => a.abteilung_id === 1).mitglieder > 0);
   assert.strictEqual((al.find(a => a.abteilung_id === 2) || { mitglieder: 0 }).mitglieder, 0, 'AL sieht keine fremde Abteilung');
 });
+
+test('F-1004: Abteilungsleiter sieht unter „Abteilungen“ nur die eigene Abteilung, Vorstand alle', () => {
+  const al = rein(als('Abteilungsleiter', 1).g.apiBerichteAbteilungen());
+  assert.strictEqual(al.ok, true, JSON.stringify(al.fehler));
+  assert.deepStrictEqual(al.daten.map(a => a.abteilung_id), [1]);
+  assert.ok(al.daten[0].mitglieder > 0);
+  const vs = rein(als('Vorstand').g.apiBerichteAbteilungen());
+  assert.ok(vs.daten.length > 1);
+});

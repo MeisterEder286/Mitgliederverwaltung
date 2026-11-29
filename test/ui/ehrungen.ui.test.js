@@ -52,3 +52,16 @@ test('Ehrungen: Kassier und Abteilungsleiter sehen den Menüpunkt nicht', async 
     } finally { await ui.schliessen(); }
   }
 });
+
+test('F-1007: fällige Ehrung aus dem Vorjahr ist als „nachholen“ gekennzeichnet', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('ehrungen');
+    await p.waitForSelector('table');
+    const vorjahr = ui.objekte('Ehrung').find(e => e.status === 'fällig');
+    await p.selectOption('select.ehr-jahr', String(Number(vorjahr.faellig_jahr) + 1));
+    await p.getByText('fällig · nachholen (aus ' + vorjahr.faellig_jahr + ')').first().waitFor();
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

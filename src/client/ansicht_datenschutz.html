@@ -36,7 +36,17 @@
 
   // ================================================================== Hilfen
 
+  // Beschriftungen, die sich nicht aus dem Spaltennamen ableiten lassen (Umlaute, verständlichere Wörter)
+  var TITEL = {
+    geprueft_von: 'Geprüft von', rueckmeldung_am: 'Rückmeldung am', umgesetzte_stufe: 'Umgesetzte Stufe',
+    umgesetzt_am: 'Umgesetzt am', restdaten_bis: 'Restdaten aufbewahrt bis', eingang_am: 'Eingang am',
+    eingang_kanal: 'Eingangskanal', name_bei_eingang: 'Name bei Eingang', erteilt_am: 'Erteilt am',
+    erteilt_form: 'Form der Erteilung', erteilt_durch: 'Erteilt durch', nachweis_ort: 'Ablage des Nachweises',
+    widerrufen_am: 'Widerrufen am'
+  };
+
   function titelVon(name) {
+    if (TITEL[name]) return TITEL[name];
     var t = String(name).replace(/_id$/, '').replace(/_/g, ' ');
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
@@ -182,6 +192,7 @@
             { titel: 'Umfang', wert: function (x) { return x.e.umfang; } },
             { titel: 'erteilt am', wert: function (x) { return A.datum(x.e.erteilt_am); } }
           ], zeilen);
+          A.rufe('apiBerichteExportProtokollieren', 'Fotoeinwilligungen', zeilen.length, A.still).catch(function () {});
         }, 'zweit')
       ]));
       ziel.appendChild(A.tabelle([
@@ -485,6 +496,20 @@
     kopfZeichnen();
     lade();
   }
+
+  // ================================================================== Mitglied-Detail: gesperrte Person (Art. 18)
+
+  A.erweitere('mitglied.knoepfe', function (m) {
+    if (m.verarbeitung_eingeschraenkt !== true || m.anonymisiert === true || !A.darf('datenschutz_bearbeiten')) return null;
+    return A.knopf('Sperre aufheben', function () {
+      return A.bestaetige('Sperre aufheben', 'Die Einschränkung der Verarbeitung (Art. 18) für ' + A.name(m) + ' aufheben? Danach kann die Person wieder bearbeitet und angeschrieben werden.', 'Sperre aufheben').then(function (ja) {
+        if (!ja) return;
+        return A.rufe('apiDatenschutzSperren', m.mitglied_id, m.version, false).then(function (antwort) {
+          A.daten.uebernehme(antwort); A.meldung('Sperre aufgehoben.', 'ok'); A.neuZeichnen();
+        }).catch(function () {});
+      });
+    }, 'zweit');
+  });
 
   // ================================================================== Ansicht
 

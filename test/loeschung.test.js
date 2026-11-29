@@ -94,3 +94,36 @@ test('Interne Notizen: Teil der Auskunft, beim Anonymisieren entfernt (fremde No
   const p = kopie(g.Loeschung.anonymisierePlan(daten.Mitglied.find(m => m.mitglied_id === 5), daten, konfig, '2026-10-25'));
   assert.deepStrictEqual(p.entfernen.Notiz, [1]);
 });
+
+test('F-1009: Auskunft nach Art. 15 enthält Schreiben/E-Mails und Dokument-Links (auch zum eigenen Konto)', () => {
+  const { ladeFachdaten, kopie } = require('./hilfe/fachdaten');
+  const { g, daten } = ladeFachdaten();
+  const d = kopie(daten);
+  const m = d.Mitglied.find(x => x.mitglied_id === 1);
+  d.Anschreiben = [{ anschreiben_id: 1, mitglied_id: 1, anlass: 'Geburtstag', betreff: 'Glückwunsch', inhalt: 'Text', datum: '2026-05-01' },
+    { anschreiben_id: 2, mitglied_id: null, beitragskonto_id: m.beitragskonto_id, anlass: 'Rechnung', betreff: 'Rechnung 2026' },
+    { anschreiben_id: 3, mitglied_id: 2, anlass: 'Geburtstag', betreff: 'Fremd' }];
+  d.Dokument = [{ dokument_id: 1, mitglied_id: 1, art: 'Aufnahmeantrag', titel: 'Antrag', link: 'https://drive.google.com/x' }];
+  const a = kopie(g.Loeschung.auskunft(1, d));
+  const ab = t => (a.abschnitte.find(x => x.titel === t) || { eintraege: [] }).eintraege;
+  const schreiben = JSON.stringify(ab('Schreiben und E-Mails'));
+  assert.match(schreiben, /Glückwunsch/);
+  assert.match(schreiben, /Rechnung 2026/);
+  assert.doesNotMatch(schreiben, /Fremd/);
+  assert.match(JSON.stringify(ab('Dokumente (Ablage-Links)')), /Antrag/);
+});
+
+test('F-1011: anonymisierter Anker ohne Zeiträume – Löschfrist aus gespeichertem loeschbar_ab, kein Neustart', () => {
+  const { ladeFachdaten, kopie } = require('./hilfe/fachdaten');
+  const { g, daten } = ladeFachdaten();
+  const d = kopie(daten);
+  const m = d.Mitglied[0];
+  Object.assign(m, { anonymisiert: true, anonymisiert_am: '2026-11-29', loeschbar_ab: '2019-01-01', sterbedatum: null });
+  d.Mitgliedschaftszeitraum = d.Mitgliedschaftszeitraum.filter(z => z.mitglied_id !== m.mitglied_id);
+  const konten = d.Beitragskonto.filter(k => k.kontoinhaber_mitglied_id === m.mitglied_id || k.beitragskonto_id === m.beitragskonto_id).map(k => k.beitragskonto_id);
+  d.Sollstellung = d.Sollstellung.filter(s => konten.indexOf(s.beitragskonto_id) < 0);
+  const f = kopie(g.Loeschung.loeschbarAb(m.mitglied_id, d, d.Aufbewahrungsfrist, '2026-11-30'));
+  assert.strictEqual(f.loeschbar_ab, '2019-01-01');
+  const k = kopie(g.Loeschung.loeschliste(d, d.Aufbewahrungsfrist, '2026-11-30', {})).filter(x => x.mitglied_id === m.mitglied_id);
+  assert.deepStrictEqual(k.map(x => x.stufe), ['loeschen']);
+});

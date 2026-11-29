@@ -78,11 +78,21 @@ var Mitgliedschaft = (function () {
   /**
    * Status laut Datenmodell: 'verstorben' (Sterbedatum hat Vorrang), 'aktiv' (laufender Zeitraum),
    * 'ausgetreten' (Zeiträume, aber keiner läuft). Ohne Zeiträume: null (z. B. reiner Funktionsträger, V6).
+   * 'künftig': aufgenommen, aber alle Zeiträume beginnen erst nach dem Stichtag – zählt weder als aktiv noch als
+   * ausgetreten (Auswertungen zum Stichtag). Für gespeicherten Status und Anzeige siehe statusAktuell().
    */
   function status(mitglied, zeitraeume, stichtag) {
     if (mitglied.sterbedatum && mitglied.sterbedatum <= stichtag) return 'verstorben';
     if (!zeitraeume.length) return null;
-    return laufenderZeitraum(zeitraeume, stichtag) ? 'aktiv' : 'ausgetreten';
+    if (laufenderZeitraum(zeitraeume, stichtag)) return 'aktiv';
+    var begonnen = zeitraeume.some(function (z) { return z.eintrittsdatum && z.eintrittsdatum <= stichtag; });
+    return begonnen ? 'ausgetreten' : 'künftig';
+  }
+
+  /** Status für Mitglied.status und Anzeigen: wie status(), aber „künftig“ (Eintritt steht bevor) gilt als 'aktiv'. */
+  function statusAktuell(mitglied, zeitraeume, stichtag) {
+    var s = status(mitglied, zeitraeume, stichtag);
+    return s === 'künftig' ? 'aktiv' : s;
   }
 
   /** Eintrittsdatum des laufenden (sonst des letzten) Zeitraums – „Mitglied seit“. */
@@ -165,7 +175,7 @@ var Mitgliedschaft = (function () {
   return {
     volleMonate: volleMonate, volleJahre: volleJahre, alter: alter, alterImJahr: alterImJahr,
     laeuft: laeuft, endeVon: endeVon, zeitraeumeVon: zeitraeumeVon, laufenderZeitraum: laufenderZeitraum,
-    status: status, mitgliedSeit: mitgliedSeit, gekuendigt: gekuendigt, mitgliedsjahre: mitgliedsjahre,
+    status: status, statusAktuell: statusAktuell, mitgliedSeit: mitgliedSeit, gekuendigt: gekuendigt, mitgliedsjahre: mitgliedsjahre,
     funktionsjahre: funktionsjahre, istJugend: istJugend, laufendeFunktionen: laufendeFunktionen, aktuell: aktuell,
     plusMonate: plusMonate, plusTage: plusTage
   };

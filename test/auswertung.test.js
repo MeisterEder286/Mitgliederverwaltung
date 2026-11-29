@@ -196,3 +196,11 @@ test('apiAuswertungen: ungültige Eingaben → Feldfehler; Export-Vermerk berein
   assert.strictEqual(nm.ok, true, JSON.stringify(nm.fehler));
   assert.ok(Array.isArray(nm.daten.eintraege));
 });
+
+test('F-1005: Wer erst nach dem Stichtag eintritt, zählt in der Übersicht nicht als ausgetreten', () => {
+  const d = kleinerVerein();
+  const g1 = A.gesamt(d, '2024-01-01');
+  // Jung (Eintritt 2024-04-01) ist am 01.01.2024 noch nicht Mitglied; Wieder (Austritt 2010) ist ausgetreten
+  assert.strictEqual(g1.status.ausgetreten, 1);
+  assert.strictEqual(g1.status.aktiv, 2);
+});

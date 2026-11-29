@@ -65,3 +65,20 @@ test('Abteilungsleiter: nur Leserkreis Abteilung wählbar, Notiz wird angelegt',
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-1003: Abteilung im Notizdialog ist mit der Abteilung der Person vorbelegt', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  try {
+    const p = ui.page;
+    const r = await p.evaluate(() => {
+      const abt = App.daten.liste('abteilungen').filter(a => a.aktiv !== false);
+      const m = App.daten.liste('mitglieder').find(x => (x.abteilungen || []).length === 1 && x.abteilungen[0] !== abt[0].abteilung_id);
+      return { id: m.mitglied_id, text: abt.find(a => a.abteilung_id === m.abteilungen[0]).bezeichnung };
+    });
+    await p.evaluate(id => App.zeige('mitglied', { id, reiter: 'notizen' }), r.id);
+    await p.locator('button', { hasText: 'Notiz hinzufügen' }).click();
+    const gewaehlt = await p.getByLabel(/Abteilung \(nur bei/).evaluate(s => s.options[s.selectedIndex].text);
+    assert.strictEqual(gewaehlt, r.text);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

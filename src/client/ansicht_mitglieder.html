@@ -700,6 +700,7 @@
     if (m.alter !== undefined && m.alter !== null) kopf.appendChild(A.el('span', m.alter + ' Jahre', { className: 'marke' }));
     if (m.ehrenmitglied === true) kopf.appendChild(A.el('span', 'Ehrenmitglied', { className: 'marke' }));
     if (m.adresse_ungueltig === true) kopf.appendChild(A.el('span', 'Adresse ungültig', { className: 'marke' }));
+    if (m.verarbeitung_eingeschraenkt === true) kopf.appendChild(A.ampel('rot', 'gesperrt (Art. 18)' + (m.sperre_grund ? ': ' + m.sperre_grund : '')));
     if (m.fz_ampel) kopf.appendChild(ampelText(m.fz_ampel));
     // Kam der Benutzer über die Familienleiste eines anderen Mitglieds, nennt „Zurück“ diese Person
     var herkunft = param && param.von ? mitglied(param.von) : null;
@@ -710,7 +711,7 @@
 
     var knoepfe = A.el('div', null, { className: 'knopfleiste' });
     var s = statusVon(m);
-    if (A.darf('mitglied_bearbeiten')) knoepfe.appendChild(A.knopf('Bearbeiten', function () { bearbeiten(m); }));
+    if (A.darf('mitglied_bearbeiten') && m.verarbeitung_eingeschraenkt !== true) knoepfe.appendChild(A.knopf('Bearbeiten', function () { bearbeiten(m); }));
     if (A.darf('austritt_erfassen') && (s === 'aktiv')) knoepfe.appendChild(A.knopf('Austritt erfassen', function () { austrittDialog(m); }, 'zweit'));
     if (A.darf('mitglied_anlegen') && s === 'ausgetreten') knoepfe.appendChild(A.knopf('Wiedereintritt', function () { wiedereintrittDialog(m); }, 'zweit'));
     if (A.darf('austritt_erfassen') && s !== 'verstorben') knoepfe.appendChild(A.knopf('Sterbefall', function () { sterbefallDialog(m); }, 'zweit'));

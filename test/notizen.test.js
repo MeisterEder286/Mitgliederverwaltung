@@ -140,3 +140,13 @@ test('Fristbereinigung: erledigte Notizen ausgetretener Personen nach 36 Monaten
   assert.deepStrictEqual(mv.obj('Notiz').map(x => x.text), ['offen']);
   assert.ok(!JSON.stringify(mv.obj('_Protokoll')).includes('"alt"'));
 });
+
+test('F-1002: Antwort auf Rückfrage ohne Bemerkung (null aus dem Formular) – Ergebnis ohne „null“', () => {
+  const mv = als('Mitgliederverwalter');
+  const m = mv.obj('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id);
+  const mvKtx = mv.g.Rechte.kontext([{ email: 'verwaltung@tsv-ergoldsbach.de', rolle: 'Mitgliederverwalter', aktiv: true }], 'verwaltung@tsv-ergoldsbach.de');
+  const rf = rein(mv.g.DB.mitSperre(() => mv.g.Notizen.rueckfrageAnlegen(mvKtx, { mitglied_id: m.mitglied_id, beitragskonto_id: m.beitragskonto_id })));
+  ok(mv.g.apiNotizRueckfrageAntwort(rf.notiz_id, rf.version, { entscheidung: 'konto_bleibt', bemerkung: null }));
+  const n = mv.obj('Notiz').find(x => x.notiz_id === rf.notiz_id);
+  assert.strictEqual(n.ergebnis, 'Antwort: Abbuchung weiterhin über das bisherige Konto.');
+});
