@@ -281,6 +281,13 @@ var Beitritt = (function () {
       else warnungen.push(meldung);
     });
     if (iban && !ibanGueltig) warnungen.push('IBAN ' + maskiere(iban) + ' ist ungültig (Prüfziffer/Länge) – nicht übernommen, Zahlweg Überweisung. Bitte beim Mitglied erfragen.');
+    // IBAN schon im Bestand (z. B. Geschwister kommt später dazu): nur Hinweis, Konto wird trotzdem neu angelegt (F-0210)
+    if (iban && ibanGueltig) {
+      var norm = function (x) { return String(x || '').replace(/\s+/g, '').toUpperCase(); };
+      var gleich = ((kontext.bestand || {}).Beitragskonto || []).filter(function (k) { return k.iban && norm(k.iban) === iban && k.aktiv !== false; });
+      if (gleich.length) warnungen.push('IBAN ' + maskiere(iban) + ' gehört schon zu Konto ' + gleich.map(function (k) { return k.beitragskonto_id + (k.kontoinhaber_name ? ' (' + k.kontoinhaber_name + ')' : ''); }).join(', ') +
+        ' – es wird ein weiteres Konto angelegt. Soll die Person über das vorhandene Konto zahlen, danach im Mitglied „Wer zahlt den Beitrag?“ ändern.');
+    }
 
     // Konto: genau eines (Person 1); Konto-Bemerkung/Referenz neu
     var konto = tabs.Beitragskonto[0];
@@ -292,7 +299,8 @@ var Beitritt = (function () {
         konto.mandatsdatum = antrag.unterschrift_am;   // online unterschrieben (PDF im Eingang)
       } else if (konto.zahlweg === 'Lastschrift' && konto.iban) {
         konto.mandatsdatum = konto.mandatsdatum || heute;
-        warnungen.push('Mandatsdatum vorläufig = Eintritt (' + konto.mandatsdatum + ') – Datum der Unterschrift auf dem Formular prüfen.');
+        // Datum in der Meldung als TT.MM.JJJJ (F-0208)
+        warnungen.push('Mandatsdatum vorläufig = Eintritt (' + String(konto.mandatsdatum).split('-').reverse().join('.') + ') – Datum der Unterschrift auf dem Formular prüfen.');
       } else konto.mandatsdatum = null;
     }
     var tarif = null, kontoExtern = false;

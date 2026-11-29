@@ -246,7 +246,13 @@
       });
     });
     zeilen.sort(function (a, b) { return String(a.typ).localeCompare(String(b.typ)) || (a.schwelle - b.schwelle); });
-    var spalten = [{ titel: 'Ehrung', wert: function (z) { return z.bezeichnung || (z.typ + ' ' + z.schwelle); } }];
+    // Gleiche Bezeichnung für mehrere Stufen (z. B. „Geburtstagsgruß“ 70/75/80) → Stufe anhängen (F-0206)
+    var anzahlJeBezeichnung = {};
+    zeilen.forEach(function (z) { anzahlJeBezeichnung[z.bezeichnung] = (anzahlJeBezeichnung[z.bezeichnung] || 0) + 1; });
+    var spalten = [{ titel: 'Ehrung', wert: function (z) {
+      if (!z.bezeichnung) return z.typ + ' ' + z.schwelle;
+      return anzahlJeBezeichnung[z.bezeichnung] > 1 && z.typ ? z.bezeichnung + ' (' + z.typ + ' ' + z.schwelle + ')' : z.bezeichnung;
+    } }];
     jahre.forEach(function (j) { spalten.push({ titel: String(j.jahr), zahl: true, wert: function (z) { return z.je[j.jahr] ? A.zahl(z.je[j.jahr]) : '–'; } }); });
     var summe = { bezeichnung: 'Summe', je: {} };
     jahre.forEach(function (j) { summe.je[j.jahr] = j.anstehend; });

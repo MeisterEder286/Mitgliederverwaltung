@@ -65,6 +65,18 @@ test('Abteilungsleiter Fußball: nur Personen mit Fußball-Bezug, nur Fußball-Z
   assert.ok(!s.mitglieder.some(m => m.mitglied_id === 6), 'Huber (Turnen) sichtbar');
 });
 
+test('F-0205: Abteilungsleitung bekommt keine FZ-Ampel für ein Amt in einer fremden Abteilung', () => {
+  // Michael (1) ist im Fußball, wird Trainer in Abteilung 2 (nachweispflichtig, kein Führungszeugnis)
+  const roh2 = Object.assign({}, roh, { Funktion: roh.Funktion.concat([{ funktion_id: 99, mitglied_id: 1, funktionsart_id: 8,
+    abteilung_id: 2, zusatz: null, von: '2025-01-01', bis: null }]) });
+  const b2 = g.SnapshotKern.basisAusTabs(roh2, konfig);
+  const amp = (k) => rein(g.SnapshotKern.fuer(b2, k, HEUTE)).mitglieder.find(m => m.mitglied_id === 1).fz_ampel;
+  assert.strictEqual(amp(ktx('Mitgliederverwalter')), 'rot');
+  assert.strictEqual(amp(ktx('Abteilungsleiter', [1])), null, 'Amt in Abteilung 2 ist nicht Sache der Fußball-Leitung');
+  assert.strictEqual(amp(ktx('Abteilungsleiter', [2])), 'rot');
+  assert.strictEqual(amp(ktx('Jugendleiter')), 'rot', 'Jugendleitung sieht alle Nachweispflichtigen');
+});
+
 test('Abteilungsleiter ohne Abteilung sieht niemanden', () => {
   assert.strictEqual(sicht(ktx('Abteilungsleiter')).mitglieder.length, 0);
 });

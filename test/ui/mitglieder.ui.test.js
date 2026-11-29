@@ -501,3 +501,16 @@ test('Abteilung heute beenden: Person sofort ohne diese Abteilung (Detail, Liste
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('Zuordnen (Abteilungsleitung) nur mit Nachname: Feldhinweis statt Trefferliste (F-0209)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Abteilungsleiter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('mitglieder');
+    await p.getByLabel('Nachname *', { exact: true }).fill('Weiß');
+    await p.locator('button', { hasText: /^Suchen$/ }).last().click();
+    await p.locator('.feldfehler', { hasText: 'Mitgliedsnummer oder Geburtsdatum' }).waitFor();
+    assert.strictEqual(await p.locator('button', { hasText: 'Zuordnen' }).count(), 0);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

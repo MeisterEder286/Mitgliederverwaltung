@@ -47,3 +47,16 @@ test('Dashboard als Kassier: Einnahmen ja, Ehrungen nein; Abteilungsleiter ohne 
     assert.ok(!nav.includes('dashboard'));
   } finally { await al.schliessen(); }
 });
+
+test('Dashboard: Ehrungstabelle unterscheidet Stufen gleicher Bezeichnung (F-0206)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('dashboard');
+    await p.locator('summary', { hasText: 'Welche Ehrungen?' }).click();
+    const namen = await p.locator('details[open] tbody tr td:first-child').allInnerTexts();
+    assert.ok(namen.length > 2, 'Tabelle leer');
+    assert.strictEqual(new Set(namen).size, namen.length, 'doppelte Zeilen: ' + namen.join(' / '));
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

@@ -53,6 +53,8 @@ var BeitrittModul = (function () {
     var konfig = Konfig.alle();
     var nummern = Beitritt.nummernkreis(tabs, konfig.mitgliedsnummer_naechste);
     var kx = kontext(tabs, konfig, nummern);
+    // Die Basis führt IBANs nur maskiert – für den Hinweis „IBAN gehört schon zu Konto …“ die Konten frisch lesen (F-0210)
+    kx.bestand.Beitragskonto = DB.lese(['Beitragskonto']).Beitragskonto || [];
     return {
       antraege: liste.map(function (a) {
         var p = Beitritt.plane(a, kx);

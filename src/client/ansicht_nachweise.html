@@ -190,8 +190,8 @@
           hilfe: a.max_alter_zeugnis_monate ? 'Bei Einsicht nicht älter als ' + a.max_alter_zeugnis_monate + ' Monate.' : null },
         { name: 'eingesehen_am', titel: 'Eingesehen am', typ: 'datum', pflicht: true },
         { name: 'ergebnis', titel: 'Ergebnis', typ: 'auswahl', liste: [d.ergebnis_erlaubt], pflicht: true, breit: true,
-          hilfe: 'Nur dieser Vermerk ist zulässig. Wer Einsicht nimmt, wird automatisch mit Ihrem Namen vermerkt.' },
-        { name: 'bemerkung', titel: 'Bemerkung', typ: 'text', breit: true, hilfe: 'NIEMALS Inhalte des Führungszeugnisses eintragen (§ 72a SGB VIII).' }
+          hilfe: 'Nur dieser Vermerk ist zulässig. Wer Einsicht nimmt, wird automatisch mit Ihrem Namen vermerkt.' }
+        // bewusst kein Freitextfeld: nie Inhalte des Führungszeugnisses (§ 72a SGB VIII, F-0212)
       ] : [
         { name: 'ausgestellt_am', titel: 'ausgestellt am', typ: 'datum' },
         { name: 'gueltig_bis', titel: 'gültig bis', typ: 'datum' },

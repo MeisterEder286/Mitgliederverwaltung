@@ -18,7 +18,7 @@
       „Meine Abteilung“. Die Exaktsuche liefert höchstens einen Treffer und nie eine Trefferliste.
     - „Zuletzt angesehen“ liegt nur im sessionStorage dieses Browsers (keine Personendaten, nur IDs).
     - Liste: Suchfeld zuoberst, „Filter zurücksetzen“ nur bei Abweichung vom Grundzustand (Status „aktiv“);
-      Status als Marke mit Farbe + Symbol + Text (.marke.status-…). param.suche/status/jugend/gekuendigt belegen die
+      Status als Marke mit Farbe + Symbol + Text (.marke.status-…). param.suche/status/jugend/gekuendigt/neu belegen die
       Filter vor (Sprung von der Startseite).
     - Detail-Reiter: Teile (REITER + Erweiterungen 'mitglied.reiter', je mit sicht/aktion) werden über
       REITER_GRUPPEN zu sechs Reitern zusammengefasst; jeder sichtbare Teil steht als eigener Abschnitt
@@ -276,6 +276,7 @@
       if (z.merkmal === 'ehren' && m.ehrenmitglied !== true) return false;
       if (z.merkmal === 'jugend' && m.jugend !== true) return false;
       if (z.merkmal === 'fz' && (!m.fz_ampel || m.fz_ampel === 'gruen')) return false;
+      if (z.neu && String(m.mitglied_seit || '').slice(0, 4) !== String(z.neu)) return false;   // Startkachel „Neuaufnahmen“
       if (teile.length) {
         var text = A.falte([m.nachname, m.vorname, m.mitgliedsnummer, m.ort, m.email, m.strasse].join(' '));
         for (var i = 0; i < teile.length; i++) if (text.indexOf(teile[i]) < 0) return false;
@@ -344,7 +345,7 @@
       tabelle.aktualisiere(l);
       A.leere(kacheln);
       var anzahlAktiv = l.filter(function (m) { return statusVon(m) === 'aktiv' || statusVon(m) === 'gekündigt'; }).length;
-      kacheln.appendChild(A.kachel(A.zahl(l.length), 'angezeigt'));
+      kacheln.appendChild(A.kachel(A.zahl(l.length), 'angezeigt' + (z.neu ? ' (Eintritt ' + z.neu + ')' : '')));
       if (anzahlAktiv !== l.length) kacheln.appendChild(A.kachel(A.zahl(anzahlAktiv), 'davon aktiv'));
       if (sichtbar('Mitglied', 'geburtsdatum')) kacheln.appendChild(A.kachel(A.zahl(l.filter(function (m) { return m.alter !== undefined && m.alter < 18; }).length), 'unter 18'));
       if (A.sieht('hochsensibel')) kacheln.appendChild(A.kachel(A.zahl(l.filter(function (m) { return m.funktionen_laufend && m.funktionen_laufend.length; }).length), 'mit Funktion'));
@@ -352,12 +353,13 @@
     }
     // Abweichung vom Grundzustand (Status „aktiv“, sonst alles leer)?
     function filterAktiv(z) {
-      if (String(z.suche || '').trim()) return true;
+      if (String(z.suche || '').trim() || z.neu) return true;
       return filter.some(function (f) { return String(z[f.name] || '') !== (f.name === 'status' ? 'aktiv' : ''); });
     }
     var zuruecksetzen = A.knopf('Filter zurücksetzen', function () {
       suchfeld.value = '';
       leiste.zustand.suche = '';
+      delete leiste.zustand.neu;
       selects.forEach(function (sel, i) { var n = filter[i].name; sel.value = n === 'status' ? 'aktiv' : ''; leiste.zustand[n] = sel.value; });
       zaehleFilter();
       aktualisiere(leiste.zustand);
@@ -422,6 +424,7 @@
       var kriterien = { nachname: w.nachname, mitgliedsnummer: w.mitgliedsnummer, geburtsdatum: w.geburtsdatum };
       suchen.disabled = true;
       A.leere(ergebnis);
+      f.setzeFehler([]);
       A.rufe('apiMitgliedSucheExakt', kriterien).then(function (d) {
         if (!d.treffer) { ergebnis.appendChild(A.el('p', 'Kein eindeutiger Treffer. Bitte Angaben prüfen oder die Mitgliederverwaltung fragen.', { className: 'karte' })); return; }
         var t = d.treffer;
@@ -440,7 +443,7 @@
         });
         karte.appendChild(A.el('div', null, { className: 'knopfleiste' }, [auswahl, status, zuordnen]));
         ergebnis.appendChild(karte);
-      }).catch(function () {}).then(function () { suchen.disabled = false; });
+      }).catch(function (err) { if (err && err.felder) f.setzeFehler(err.felder); }).then(function () { suchen.disabled = false; });   // F-0209: Feldhinweis zeigen
     });
     ziel.appendChild(f.element);
     ziel.appendChild(A.el('div', null, { className: 'knopfleiste' }, [suchen]));
@@ -2056,10 +2059,11 @@
     zeichne: function (ziel, param) {
       // Sprung von der Startseite (Schnellsuche/Kacheln): Suchbegriff bzw. Filter vorbelegen. Danach den
       // Verlaufseintrag ohne Parameter ersetzen – sonst überschriebe „Zurück“ die eigenen Filter wieder.
-      if (param && (param.suche || param.status || param.jugend || param.gekuendigt)) {
+      if (param && (param.suche || param.status || param.jugend || param.gekuendigt || param.neu)) {
         // Schnellsuche findet alle Status → Liste ebenfalls ohne Statusfilter
         listenZustand = { suche: param.suche || '', status: param.gekuendigt ? 'gekündigt' : (param.status || (param.suche ? '' : 'aktiv')) };
         if (param.jugend) listenZustand.merkmal = 'jugend';
+        if (param.neu) listenZustand.neu = String(param.neu);
         A.zeige('mitglieder', null, true);
         return;
       }

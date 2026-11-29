@@ -105,3 +105,25 @@ test('Online-Antrag als JSON-Datei (Rückfall per Mail): Tarif aus den Stammdate
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('Dublette eines aktiven Mitglieds: kein „Wiedereintritt“, nur „neu“ oder abwählen; ausgetreten: Wiedereintritt (F-0207)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    const ms = await p.evaluate(() => App.daten.liste('mitglieder'));
+    const aktiv = ms.find(m => m.status_abgeleitet === 'aktiv' && m.geburtsdatum && !m.gekuendigt_zum);
+    const aus = ms.find(m => m.status_abgeleitet === 'ausgetreten' && m.geburtsdatum);
+    const ein = fs.readFileSync(path.join(DATEN, 'einzel.xml'), 'utf8');
+    const als = m => ein.replace('Musterfrau', m.nachname).replace('Erika', m.vorname).replace('1990-12-24', m.geburtsdatum);
+    await ui.oeffne('beitritt');
+    await p.getByLabel('Beitritts-XML-Dateien auswählen').setInputFiles([
+      { name: 'aktiv.xml', mimeType: 'text/xml', buffer: Buffer.from(als(aktiv)) },
+      { name: 'aus.xml', mimeType: 'text/xml', buffer: Buffer.from(als(aus)) }]);
+    await p.waitForSelector('.bt-antrag select');
+    const opts = n => p.locator('.bt-antrag', { hasText: n }).locator('select option').allInnerTexts();
+    assert.ok(!(await opts('aktiv.xml')).some(t => /Wiedereintritt/.test(t)));
+    assert.ok(await p.locator('.bt-antrag', { hasText: 'aktiv.xml' }).getByText('Ist schon aktives Mitglied').isVisible());
+    assert.ok((await opts('aus.xml')).some(t => /Wiedereintritt/.test(t)));
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

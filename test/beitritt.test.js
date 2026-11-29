@@ -137,6 +137,18 @@ test('Dublette: ohne Entscheidung nicht importiert; „neu“ legt neue Nummer a
   assert.strictEqual(n.ergebnisse[0].ok, true);
 });
 
+test('F-0208/F-0210: Mandats-Warnung mit TT.MM.JJJJ; vorhandene IBAN → Hinweis mit Konto (maskiert)', () => {
+  const u = umgebung();
+  const vorher = ok(u.g.apiBeitrittVorschau([antrag('familie.xml')])).antraege[0].warnungen;
+  assert.ok(vorher.some(w => /Mandatsdatum vorläufig = Eintritt \(01\.10\.2026\)/.test(w)), vorher.join(' | '));
+  assert.ok(!vorher.some(w => /gehört schon zu Konto/.test(w)), 'IBAN noch nicht im Bestand');
+  const imp = ok(u.g.apiBeitrittImportieren([antrag('familie.xml')], [])).ergebnisse[0];
+  const nachher = ok(u.g.apiBeitrittVorschau([antrag('familie.xml')])).antraege[0].warnungen;
+  const w = nachher.find(x => /gehört schon zu Konto/.test(x));
+  assert.ok(w, nachher.join(' | '));
+  assert.ok(w.includes('Konto ' + imp.konto_id) && w.includes('DE89 ') && !w.includes('0532013000'), w);
+});
+
 test('Ungültige IBAN → nicht übernommen, Zahlweg Überweisung, Warnung', () => {
   const u = umgebung();
   const d = ok(u.g.apiBeitrittImportieren([xmlAntrag('falsch.xml', [{ Anrede: 'Herr', Nachname: 'Falschmann', Vorname: 'Otto', GebDat: '1970-01-01',

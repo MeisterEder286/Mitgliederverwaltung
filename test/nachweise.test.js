@@ -50,10 +50,11 @@ test('FZ-Einsicht erfassen: Pflichtprüfungen, Ergebnis nur „ohne einschlägig
   assert.ok(a.fehler.felder.some(x => x.feld === 'ausgestellt_am'));
   // korrekt
   a = rein(g.apiNachweiseErfassen({ mitglied_id: person.mitglied_id, qualifikationsart_id: fz.id, ausgestellt_am: h, eingesehen_am: h,
-    ergebnis: u.ergebnis_erlaubt, eingesehen_durch: 'Fremder Name' }));
+    ergebnis: u.ergebnis_erlaubt, eingesehen_durch: 'Fremder Name', bemerkung: 'Eintrag wegen …' }));
   assert.strictEqual(a.ok, true, JSON.stringify(a.fehler));
   const q = objekte(f, 'Qualifikation').pop();
   assert.notStrictEqual(q.eingesehen_durch, 'Fremder Name');
+  assert.ok(!q.bemerkung, 'F-0212: beim FZ-Vermerk wird kein Freitext gespeichert');
   assert.ok(q.wiedervorlage_am, 'Wiedervorlage berechnet');
   assert.ok(a.daten.aktualisiert.qualifikationen.length === 1);
   const prot = objekte(f, '_Protokoll').pop();
