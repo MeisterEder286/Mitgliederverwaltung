@@ -418,3 +418,15 @@ test('F-1301: umbenannte Spalte → Fehler-Nr. und Protokoll „fehler“, nicht
   assert.strictEqual(s.fehler.art, 'intern');
   assert.ok(objekte(f2, '_Protokoll').some(p => p.aktion === 'fehler' && /fehlen Spalten: nachname/.test(p.kommentar)));
 });
+
+test('Protokoll schreibt über den echten Blatt-Wrapper ohne Datenprüfung (clearDataValidations kommt an)', () => {
+  const { f, g } = aufbau({ tabs: beispielTabs(['Mitglied', '_Konfig', '_Protokoll']) });
+  g.DB.mitSperre(() => g.Protokoll.schreibe(KTX, [{ aktion: 'fehler', tabelle: 'apiX', datensatz_id: 'ABC123', kommentar: 'Ursache' }]));
+  g.Protokoll.nachtragen();
+  assert.ok(f.zaehler.clearDataValidations >= 1, 'clearDataValidations wurde nicht aufgerufen');
+  const d = f.daten('_Protokoll');
+  const z = Object.fromEntries(d[0].map((k, i) => [k, d.at(-1)[i]]));
+  assert.strictEqual(z.aktion, 'fehler');
+  assert.strictEqual(z.kommentar, 'Ursache');
+  assert.ok(z.protokoll_id >= 1);
+});
