@@ -6,16 +6,16 @@
 | ID | Schritt | Erwartet | Erg. | Bemerkung |
 |---|---|---|---|---|
 | T05-01 | Mitglieder → „Beitritte aus XML importieren“ | Seite „Beitritte aus XML importieren“ | ✓ lokal | Überschrift heißt „Beitritte aus XML importieren“ (Testplan angepasst) |
-| T05-02 | `einzel.xml` wählen | Vorschau: Person mit vorläufiger Nummer, Konto (IBAN maskiert), Warnungen | ✓ lokal | Nr. 0698 (vorläufig), Konto „DE02 •••• •••• 2051“, Mandatsdatum, Warnungen; keine Klartext-IBAN im HTML. F-0208: Datum in der Warnung als 2026-11-01 |
+| T05-02 | `einzel.xml` wählen | Vorschau: Person mit vorläufiger Nummer, Konto (IBAN maskiert), Warnungen | ✓ lokal | Nr. 0698 (vorläufig), Konto „DE02 •••• •••• 2051“, Mandatsdatum, Warnungen; keine Klartext-IBAN im HTML. F-0208: Datum in der Warnung als 2026-11-01 → behoben in 7da6c66. |
 | T05-03 | Mehrere Dateien zugleich (`einzel`, `familie`, `homepage-3personen`) | je Antrag eine Vorschau | ✓ lokal | 6 Dateien zugleich → 6 Vorschau-Karten |
 | T05-04 | Familie: Person 1 zahlt, weitere über Person 1 | so in der Vorschau; Familienbeitrag | ✓ lokal | Person 1 „zahlt selbst“, weitere „Zahler: Person 1“, „Als Familie Beispielhuber (180,00 € gemeinsam)“ |
 | T05-05 | Antrag mit ungültiger IBAN | Konto „Überweisung“ mit Hinweis | ✓ lokal | Konto „Überweisung“ + Warnung „IBAN … ungültig“, im Bericht wiederholt |
-| T05-06 | Person existiert schon | Wahl je Person „Trotzdem neu“ / „Wiedereintritt“ (nur bei Ausgetretenen) | ✗ lokal | Ausgetretene: Auswahl + Wiedereintritt (alte Nr. 0106 bleibt) ✓. F-0207: „Wiedereintritt bei Nr. …“ wird auch bei **aktiven** Dubletten angeboten; Server lehnt dann den ganzen Antrag ab |
+| T05-06 | Person existiert schon | Wahl je Person „Trotzdem neu“ / „Wiedereintritt“ (nur bei Ausgetretenen) | ✗ lokal | Ausgetretene: Auswahl + Wiedereintritt (alte Nr. 0106 bleibt) ✓. F-0207: „Wiedereintritt bei Nr. …“ wird auch bei **aktiven** Dubletten angeboten; Server lehnt dann den ganzen Antrag ab → behoben in 7da6c66. |
 | T05-07 | Einzelnen Antrag abwählen | wird nicht importiert | ✓ lokal | abgewählter Antrag: „NICHT importiert: … – übersprungen“, keine Person angelegt |
 | T05-08 | „Importieren“ | Bericht je Datei mit vergebenen Nummern und Nicht-Importiertem; je Antrag ganz oder gar nicht | ✓ lokal | Bericht je Datei mit Nummern, Links, Konto öffnen; Antrag mit Fehler komplett nicht importiert (ganz oder gar nicht) |
 | T05-09 | Mandatsdatum = Eintrittsdatum | ja | ✓ lokal | Mandatsdatum im Konto = Eintritt (01.11.2026 bzw. 01.10.2026), Warnung weist darauf hin |
 | T05-10 | „Aufnahmebestätigungen erstellen“ | führt zu Schreiben mit diesen Empfängern | ✓ lokal | → Schreiben, Vorlage „Aufnahmebestätigung“ gewählt, 4 Empfänger vorausgewählt (mit Vorlagen aus Startbelegung; ohne Vorlagen nur Hinweis „keine Vorlagen“) |
-| T05-11 | Dieselbe Datei erneut importieren | Dublettenhinweise | ✓ lokal | „Bereits vorhanden als Nr. 0698 (aktiv)“ je Person; ohne Entscheidung: verständliche Ablehnung je Datei. Keine Prüfung auf vorhandene IBAN (F-0210, Vorschlag) |
+| T05-11 | Dieselbe Datei erneut importieren | Dublettenhinweise | ✓ lokal | „Bereits vorhanden als Nr. 0698 (aktiv)“ je Person; ohne Entscheidung: verständliche Ablehnung je Datei. Keine Prüfung auf vorhandene IBAN (F-0210, Vorschlag) → behoben in 7da6c66. |
 | T05-12 | Kaputte/fremde XML-Datei | verständliche Fehlermeldung | ✓ lokal | „NICHT lesbar: kaputt.xml – Keine gültige XML-Datei“, fremd: „Keine Datensätze (<Daten16>)“, leer ✓; fremde JSON nur als Meldung oben (bleibt bei neuer Dateiwahl stehen) |
 | T05-13 | „← Zurück“ | zurück ohne Import | ✓ lokal | zurück zur Mitgliederliste, nichts angelegt |
 | T05-20 | Online-Anträge: oben „Online-Anträge von der Homepage“ | Liste offener Anträge, PDF-Link öffnet | ✓ lokal | Liste offener Anträge mit Namen/Datum, „PDF mit Unterschrift“ (target _blank, Drive-Link). Öffnen des echten PDFs: – Google |

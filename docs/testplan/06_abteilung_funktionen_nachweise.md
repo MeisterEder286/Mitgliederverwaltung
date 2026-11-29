@@ -10,7 +10,7 @@
 | T06-02 | Filter aktiv/passiv, Alter, Funktion | korrekt | ✓ lokal | Abteilung passiv 19, aktiv 137, Alter bis 14: 23, Funktion Trainer: 8 – jeweils = Erwartung aus Daten |
 | T06-03 | Zuordnen: Nachname + Mitgliedsnummer (genau 1 Treffer) | „Zuordnen“ möglich, danach in Abteilung | ✓ lokal | genau 1 Treffer (Name, Nr., Jahrgang) → Zuordnen → Detail, in Abteilung |
 | T06-04 | Zuordnen: Nachname + Geburtsdatum | ebenso | ✓ lokal | Nachname + Geburtsdatum → 1 Treffer |
-| T06-05 | Nur Nachname / falsche Kombination | **keine Trefferliste**, nur „nicht gefunden“ | ✗ lokal | keine Trefferliste ✓, falsche Kombination/Namensteil → „Kein eindeutiger Treffer“ ✓. F-0209: nur Nachname → nur „Bitte Eingaben prüfen.“, Feldhinweis des Servers wird nicht angezeigt |
+| T06-05 | Nur Nachname / falsche Kombination | **keine Trefferliste**, nur „nicht gefunden“ | ✗ lokal | keine Trefferliste ✓, falsche Kombination/Namensteil → „Kein eindeutiger Treffer“ ✓. F-0209: nur Nachname → nur „Bitte Eingaben prüfen.“, Feldhinweis des Servers wird nicht angezeigt → behoben in 7da6c66. |
 | T06-06 | Gleiche Suche zweimal absenden / alte Seite erneut absenden | Einmal-Token: zweiter Versuch abgewiesen | ✓ lokal | zweites Zuordnen mit demselben Token abgewiesen (fachlich) |
 | T06-07 | Mitglied → Abteilungen → „beenden“ | aus Abteilung genommen, Vereinsmitgliedschaft bleibt | ✓ lokal | Dialog „Beendet nur die Zugehörigkeit …“, austrittsdatum gesetzt, Mitgliedschaftszeitraum unverändert |
 | T06-08 | AL hat **keinen** Austritt-Knopf | ja | ✓ lokal | kein Austritt-Knopf; Server weist Austritt ab (bestehender UI-Test) |
@@ -31,7 +31,7 @@
 | ID | Schritt | Erwartet | Erg. | Bemerkung |
 |---|---|---|---|---|
 | T06-30 | Reiter „Führungszeugnisse“ | Ampel je Trainer/Betreuer (fehlt/fällig/ok) | ✓ lokal | Ampel je Funktionsträger, Kacheln gültig/Wiedervorlage/fehlt/zu löschen/Lizenzen |
-| T06-31 | „Einsichtnahme erfassen“ | **nur** Datum + „ohne einschlägigen Eintrag“, kein Upload, kein Freitext zu Inhalten | ~ lokal | nur Datum, „ohne einschlägigen Eintrag“ (einzige Auswahl), kein Upload ✓; es gibt aber ein freies Feld „Bemerkung“ (nur mit Warnhinweis) – F-0212 |
+| T06-31 | „Einsichtnahme erfassen“ | **nur** Datum + „ohne einschlägigen Eintrag“, kein Upload, **kein Freitextfeld** (auch keine „Bemerkung“) | ~ lokal | nur Datum, „ohne einschlägigen Eintrag“ (einzige Auswahl), kein Upload ✓; es gab ein freies Feld „Bemerkung“ (nur mit Warnhinweis) – F-0212: Feld entfernt in 7da6c66, Server speichert beim FZ-Vermerk keinen Freitext; Testplan-Erwartung angepasst |
 | T06-32 | Wiedervorlage/Frist | korrekt berechnet, Ampel wird grün | ✓ lokal | Wiedervorlage = Einsicht + 60 Monate (29.11.2031), Ampel grün, eingesehen_durch automatisch |
 | T06-33 | „Fälligkeitsliste drucken“, CSV | korrekt | ✓ lokal | Druck vollständig (vertraulich, Stand), CSV mit BOM und „;“, beide protokolliert |
 | T06-34 | „Fristen aller Vermerke neu berechnen“ (MV) | läuft, Meldung | ✓ lokal | „1 Vermerk(e) aktualisiert.“ + Protokoll; Knopf nur für MV (AL nicht) |
