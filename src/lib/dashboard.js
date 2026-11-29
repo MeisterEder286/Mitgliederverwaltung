@@ -11,8 +11,7 @@
  * Besonderheiten:
  *   - Bestand zum Monatsende = Mitglieder am letzten Tag des Monats; wer an diesem Tag ausscheidet, zählt nicht
  *     mehr mit, wer am 1. des Folgemonats eintritt, noch nicht. So gilt immer Bestand = Vormonat + Eintritte −
- *     Austritte. (Auswertung.entwicklung rechnet den Jahresbestand zum 1.1.; Eintritte genau zum 1.1. zählt sie
- *     schon im alten Jahr mit – hier nicht, deshalb kann der Jahresendstand um diese Fälle abweichen.)
+ *     Austritte. Auswertung.entwicklung rechnet den Jahresbestand nach derselben Regel.
  *     Der laufende Monat endet am heutigen Tag, spätere Monate des laufenden Jahres bleiben leer (null).
  *   - Gezählt werden Personen wie in Auswertung (ohne reine Funktionsträger und Anonymisierte).
  *   - Einnahmen: je Monat die Summe der ist_betrag-Werte nach buchungsdatum; Zahlungen ohne Buchungsdatum stehen

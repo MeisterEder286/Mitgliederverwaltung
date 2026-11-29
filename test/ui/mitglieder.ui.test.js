@@ -557,3 +557,23 @@ test('F-G02: Bearbeiten direkt aufgerufen (Konten noch nicht geladen) – Speich
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('CSV „Aktuelle Auswahl“: sprechender Name, Status ohne Symbol, Reihenfolge wie am Bildschirm (F-G07, F-G09)', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1100 });
+  const p = ui.page;
+  try {
+    await p.getByRole('button', { name: 'Mitglieder', exact: true }).click();
+    await p.waitForSelector('tbody tr');
+    await p.locator('th button', { hasText: /^Name/ }).click();     // absteigend
+    const erster = (await p.locator('tbody tr').first().locator('td').nth(1).textContent()).trim();
+    await p.locator('.karte', { hasText: 'Aktuelle Auswahl' }).getByRole('button', { name: 'CSV' }).click();
+    await p.waitForTimeout(400);
+    const d = ui.downloads[ui.downloads.length - 1];
+    assert.match(d.name, /^Mitglieder_Auswahl_\d{4}-\d{2}-\d{2}\.csv$/);
+    await ui.downloadsFertig();
+    const text = require('fs').readFileSync(d.pfad, 'utf8');
+    assert.ok(!/[●◐○■▲]/.test(text), 'Symbol in der CSV');
+    assert.strictEqual(text.split('\r\n')[1].split(';')[1].replace(/^"|"$/g, ''), erster);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

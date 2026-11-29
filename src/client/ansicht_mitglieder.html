@@ -165,9 +165,8 @@
     if (alter === null || alter === undefined) return null;
     return alter <= 14 ? 'k14' : alter <= 18 ? 'k18' : alter <= 26 ? 'k26' : 'k27';
   }
-  function ampelText(stufe) {
-    return stufe === 'gruen' ? A.ampel('gruen', 'vollständig') : stufe === 'gelb' ? A.ampel('gelb', 'läuft bald ab') : stufe === 'rot' ? A.ampel('rot', 'fehlt etwas') : null;
-  }
+  var AMPEL_TEXT = { gruen: 'vollständig', gelb: 'läuft bald ab', rot: 'fehlt etwas' };
+  function ampelText(stufe) { return AMPEL_TEXT[stufe] ? A.ampel(stufe, AMPEL_TEXT[stufe]) : null; }
   function jahreSeit(iso) {
     if (!iso) return null;
     var a = String(iso).split('-').map(Number), h = String(heute()).split('-').map(Number);
@@ -297,8 +296,9 @@
       return (m.funktionen_laufend || []).map(function (id) { var a = funktionsart(id); return a ? a.bezeichnung : ''; }).join(', ');
     } });
     sp.push({ feld: 'mitglied_seit', titel: 'seit', wert: function (m) { return A.datum(m.mitglied_seit); } });
-    sp.push({ feld: 'status_abgeleitet', titel: 'Status', wert: statusMarke, sort: statusVon });
-    if (A.sieht('hochsensibel')) sp.push({ feld: 'fz_ampel', titel: 'Nachweise', wert: function (m) { return ampelText(m.fz_ampel); } });
+    sp.push({ feld: 'status_abgeleitet', titel: 'Status', wert: statusMarke, sort: statusVon, text: statusText });
+    if (A.sieht('hochsensibel')) sp.push({ feld: 'fz_ampel', titel: 'Nachweise', wert: function (m) { return ampelText(m.fz_ampel); },
+      text: function (m) { return AMPEL_TEXT[m.fz_ampel] || ''; } });
     return sp;
   }
 
@@ -404,7 +404,7 @@
     // Nur sinnvoll für Rollen mit eingeschränkter Sicht (Abteilungsleitung); wer alle sieht, findet jeden über die Liste.
     var siehtAlle = ((A.startdaten.benutzer || {}).rollen || []).some(function (r) { return ['Vorstand', 'Mitgliederverwalter', 'Kassier'].indexOf(r) >= 0; });
     if (A.darf('mitglied_suchen_exakt') && !siehtAlle) zeichneZuordnen(ziel);
-    if (A.darf('export')) zeichneListenExport(ziel, function () { return gefiltert(leiste.zustand); });
+    if (A.darf('export')) zeichneListenExport(ziel, function () { return tabelle.sortiere(gefiltert(leiste.zustand)); });
   }
 
   // ------------------------------------------------------------------ Exaktsuche (Abteilungsleiter)
@@ -455,18 +455,20 @@
   function exportiere(art, titelText, spalten, zeilen, untertitel, druck) {
     return A.rufe('apiMitgliederExport', art, zeilen.length).then(function () {
       if (druck) A.drucke(titelText, spalten, zeilen, untertitel);
-      else A.csv(art + '_' + heute() + '.csv', spalten, zeilen);
+      else A.csv((art === 'liste' ? 'Mitglieder_Auswahl' : art) + '_' + heute() + '.csv', spalten, zeilen);
     }).catch(function () {});
   }
 
   function zeichneListenExport(ziel, aktuelleAuswahl) {
     ziel.appendChild(A.abschnitt('Listen & Export'));
     ziel.appendChild(A.el('p', 'Jeder Export wird protokolliert (wer, wann, welche Liste). Kontaktlisten bitte nicht in Messenger-Gruppen weitergeben.', { className: 'leise' }));
-    var aktive = function () { return A.daten.liste('mitglieder').filter(function (m) { var s = statusVon(m); return s === 'aktiv' || s === 'gekündigt'; }); };
+    var nachName = function (a, b) { return A.falte(A.name(a)).localeCompare(A.falte(A.name(b))); };
+    var aktive = function () { return A.daten.liste('mitglieder').filter(function (m) { var s = statusVon(m); return s === 'aktiv' || s === 'gekündigt'; }).sort(nachName); };
     var nameSp = { titel: 'Name', wert: function (m) { return A.name(m); } };
     var listen = [];
     listen.push({ art: 'liste', titel: 'Aktuelle Auswahl', text: 'die oben gefilterte Liste', zeilen: aktuelleAuswahl,
-      spalten: function () { return listenSpalten().map(function (s) { return { titel: s.titel, wert: function (m) { var v = s.wert ? s.wert(m) : m[s.feld]; return v && v.textContent !== undefined && typeof v !== 'string' ? v.textContent : v; } }; }); } });
+      // Spalten mit Marke/Ampel liefern über `text` den Klartext ohne Symbol
+      spalten: function () { return listenSpalten().map(function (s) { return { titel: s.titel, wert: function (m) { return s.text ? s.text(m) : s.wert ? s.wert(m) : m[s.feld]; } }; }); } });
     if (sichtbar('Mitglied', 'telefon')) listen.push({ art: 'kontaktliste', titel: 'Kontaktliste', text: 'Name, Telefon, Handy, E-Mail', zeilen: aktive,
       spalten: function () { return [nameSp, { titel: 'Telefon', feld: 'telefon' }, { titel: 'Handy', feld: 'handy' }, { titel: 'E-Mail', feld: 'email' }]; } });
     if (sichtbar('Mitglied', 'geburtsdatum')) {
@@ -481,7 +483,8 @@
         { titel: 'wird', wert: function (m) { return jahr() - Number(String(m.geburtsdatum).slice(0, 4)); } }]; } });
     }
     listen.push({ art: 'passive', titel: 'Passive Mitglieder', text: 'Name, Abteilung, seit wann passiv', zeilen: function () {
-      return A.daten.liste('zugehoerigkeiten').filter(function (z) { return z.status === 'passiv' && laeuft(z.eintrittsdatum, z.austrittsdatum) && mitglied(z.mitglied_id); });
+      return A.daten.liste('zugehoerigkeiten').filter(function (z) { return z.status === 'passiv' && laeuft(z.eintrittsdatum, z.austrittsdatum) && mitglied(z.mitglied_id); })
+        .sort(function (a, b) { return nachName(mitglied(a.mitglied_id), mitglied(b.mitglied_id)) || abteilungsname(a.abteilung_id).localeCompare(abteilungsname(b.abteilung_id)); });
     }, spalten: function () { return [{ titel: 'Name', wert: function (z) { return A.name(mitglied(z.mitglied_id)); } },
       { titel: 'Abteilung', wert: function (z) { return abteilungsname(z.abteilung_id); } },
       { titel: 'in der Abteilung seit', wert: function (z) { return A.datum(z.eintrittsdatum); } }]; } });
@@ -2044,6 +2047,7 @@
       { text: 'Speichern', art: 'haupt', aktion: function (schliessen) {
         var w = f.werte();
         if (neu) { w.mitglied_id = m.mitglied_id; w.abteilung_id = Number(w.abteilung_id); }
+        f.setzeFehler([]);
         return A.rufe('apiZugehoerigkeitSpeichern', neu ? null : z.zugehoerigkeit_id, neu ? 0 : z.version, w).then(function (d) {
           A.daten.uebernehme(d); schliessen(); A.meldung('Gespeichert.', 'ok'); A.neuZeichnen();
         }, function (err) {

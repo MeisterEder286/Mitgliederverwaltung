@@ -225,7 +225,7 @@
       { titel: 'Beitragsjahr', wert: function (z) { return String(z.jahr); } },
       { titel: 'Soll', zahl: true, wert: function (z) { return A.betrag(z.soll); } },
       { titel: 'Ist', zahl: true, wert: function (z) { return A.betrag(z.ist); } },
-      { titel: 'Offen', zahl: true, wert: function (z) { return A.betrag(z.offen); } },
+      { titel: 'Offen/strittig', zahl: true, wert: function (z) { return A.betrag(z.offen); } },
       { titel: 'Quote', zahl: true, wert: function (z) { return z.quote === null ? '–' : String(z.quote).replace('.', ',') + ' %'; } },
       { titel: 'Rücklastschriften', zahl: true, wert: function (z) { return A.zahl(z.ruecklastschriften); } }
     ], e.jahre.slice().reverse(), { block: 100 })]));

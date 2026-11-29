@@ -79,10 +79,25 @@ test('Entwicklung: Eintritte inkl. Wiedereintritt, Austritte im Jahr des Austrit
   assert.strictEqual(j[2025].eintritte, 1);
   assert.strictEqual(j[2025].davon_wiedereintritte, 1);
   assert.strictEqual(j[2025].austritte, 1);      // Weg zum 31.12.2025
-  assert.strictEqual(j[2025].bestand, 3);        // zum 01.01.2026: Alt, Jung, Wieder
+  assert.strictEqual(j[2025].bestand, 3);        // Ende 31.12.2025: Alt, Jung, Wieder
+  assert.strictEqual(j[2025].bestand_am, '2025-12-31');
   assert.strictEqual(j[2026].bestand_am, HEUTE);
   const gr = rein(A.austrittsgruende(kleinerVerein(), 2000, 2026));
   assert.deepStrictEqual(gr.map(x => x.grund).sort(), ['Umzug', 'Unzufriedenheit']);
+});
+
+test('Entwicklung: Bestand = Vorjahr + Eintritte − Austritte, wie Dashboard, auch bei Eintritt am 01.01. (F-G10)', () => {
+  const d = kleinerVerein();
+  d.Mitglied.push({ mitglied_id: 6, nachname: 'Neujahr', vorname: 'Nina' }, { mitglied_id: 7, nachname: 'Heute', vorname: 'Hans' },
+    { mitglied_id: 8, nachname: 'Spaeter', vorname: 'Susi' });
+  d.Mitgliedschaftszeitraum.push({ mitglied_id: 6, eintrittsdatum: '2026-01-01' },
+    { mitglied_id: 7, eintrittsdatum: '2020-01-01', austrittsdatum: HEUTE },
+    { mitglied_id: 8, eintrittsdatum: '2020-01-01', austrittsdatum: '2026-12-31' });
+  const e = rein(A.entwicklung(d, 2024, 2026, HEUTE));
+  for (let i = 1; i < e.length; i++) assert.strictEqual(e[i].bestand, e[i - 1].bestand + e[i].saldo, 'Jahr ' + e[i].jahr);
+  const verlauf = rein(g.Dashboard.verlauf(d, 2026, HEUTE));
+  assert.deepStrictEqual([e[1].bestand, e[2].eintritte, e[2].austritte, e[2].bestand],
+    [verlauf.anfang, verlauf.eintritte, verlauf.austritte, verlauf.aktuell]);
 });
 
 test('Gesamt, Kreuztabelle, Dauer, Wohnorte, Funktionen, Schiedsrichter', () => {

@@ -132,6 +132,7 @@
       { text: 'Speichern', art: ' ', aktion: function (schliessen) {
         var w = form.werte();
         if (!vorhandene) w.mitglied_id = m.mitglied_id;
+        form.setzeFehler([]);
         return A.rufe('apiDatenschutzEinwilligungSpeichern', vorhandene ? vorhandene.einwilligung_id : null, vorhandene ? vorhandene.version : null, w, A.still)
           .then(function (antwort) { A.daten.uebernehme(antwort); A.meldung('Einwilligung gespeichert.', 'ok'); schliessen(); fertig(); },
             function (err) { if (err.felder) form.setzeFehler(err.felder); else A.fehler(err); });
@@ -283,6 +284,7 @@
         if (!person) { A.meldung('Bitte die betroffene Person wählen.', 'fehler'); return; }
         w.mitglied_id = person.mitglied_id;
       }
+      form.setzeFehler([]);
       return A.rufe('apiDatenschutzAnfrageSpeichern', a ? a.anfrage_id : null, a ? a.version : null, w, A.still).then(function () {
         A.meldung('Anfrage gespeichert.', 'ok'); schliessen(); fertig();
       }, function (err) { if (err.felder) form.setzeFehler(err.felder); else A.fehler(err); });

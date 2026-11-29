@@ -61,14 +61,14 @@
   function balken(werte, beschreibung) {
     // Balkenbreite begrenzt, damit die Grafik auf dem Handy nicht zu stark verkleinert wird (Schrift bleibt lesbar)
     var h = 160, b = Math.max(22, Math.min(48, Math.floor(420 / Math.max(1, werte.length)) - 6)), max = Math.max.apply(null, werte.map(function (w) { return w.wert; }).concat([1]));
-    var breite = werte.length * (b + 6) + 40;
-    var svg = svgEl('svg', { viewBox: '0 0 ' + breite + ' ' + (h + 40), class: 'aw-diagramm', role: 'img', 'aria-label': beschreibung });
+    var breite = werte.length * (b + 6) + 40, oben = 22;   // Platz für die Zahl über dem höchsten Balken (15px)
+    var svg = svgEl('svg', { viewBox: '0 0 ' + breite + ' ' + (h + oben + 30), class: 'aw-diagramm', role: 'img', 'aria-label': beschreibung });
     werte.forEach(function (w, i) {
       var hh = Math.round(w.wert / max * h);
       var x = 30 + i * (b + 6);
-      svg.appendChild(svgEl('rect', { x: x, y: h - hh + 10, width: b, height: Math.max(hh, 0), fill: 'var(--akzent)' }));
-      svg.appendChild(svgEl('text', { x: x + b / 2, y: h - hh + 6, 'text-anchor': 'middle' }, w.wert));
-      svg.appendChild(svgEl('text', { x: x + b / 2, y: h + 30, 'text-anchor': 'middle' }, w.titel));
+      svg.appendChild(svgEl('rect', { x: x, y: h - hh + oben, width: b, height: Math.max(hh, 0), fill: 'var(--akzent)' }));
+      svg.appendChild(svgEl('text', { x: x + b / 2, y: h - hh + oben - 4, 'text-anchor': 'middle' }, w.wert));
+      svg.appendChild(svgEl('text', { x: x + b / 2, y: h + oben + 20, 'text-anchor': 'middle' }, w.titel));
     });
     return svg;
   }
@@ -198,10 +198,11 @@
       { feld: 'austritte', titel: 'Austritte', zahl: true }, { feld: 'saldo', titel: 'Saldo', zahl: true, wert: function (e) { return (e.saldo > 0 ? '+' : '') + e.saldo; } },
       { feld: 'bestand', titel: 'Bestand', zahl: true }, { feld: 'bestand_am', titel: 'Bestand am', wert: function (e) { return A.datum(e.bestand_am); } }
     ], d.entwicklung, { sortiere: 'jahr', absteigend: true });
-    ziel.appendChild(A.el('p', 'Austritte zählen im Jahr des wirksamen Austritts (auch Sterbefälle); der Bestand gilt zum Jahreswechsel, im laufenden Jahr zum Stichtag.', { className: 'leise' }));
+    ziel.appendChild(A.el('p', 'Austritte zählen im Jahr des wirksamen Austritts (auch Sterbefälle). Der Bestand gilt zum 31.12. (ohne die an diesem Tag Ausgeschiedenen), im laufenden Jahr zum Stichtag; spätere Austritte sind dort noch nicht abgezogen.', { className: 'leise' }));
     var jahre = d.entwicklung.map(function (e) { return e.jahr; });
     var spalten = [{ feld: 'grund', titel: 'Austrittsgrund' }, { feld: 'gesamt', titel: 'gesamt', zahl: true }]
       .concat(jahre.slice(-5).map(function (j) { return { feld: 'j' + j, titel: String(j), zahl: true, wert: function (g) { return g.je_jahr[j] || 0; } }; }));
+    ziel.appendChild(A.el('p', 'Die Austrittsgründe schließen bereits erfasste Kündigungen zu einem späteren Datum ein und können deshalb höher sein als die Spalte „Austritte“.', { className: 'leise' }));
     abschnitt(ziel, 'Austrittsgründe ' + jahre[0] + '–' + jahre[jahre.length - 1], 'Austrittsgruende', spalten, d.austrittsgruende, { sortiere: 'gesamt', absteigend: true, leer: 'Keine Austritte im Zeitraum.' });
   }
 

@@ -170,6 +170,16 @@
     ]);
   }
 
+  /** Erklärt, warum hier mehr Ein-/Austritte stehen können als auf dem Dashboard (sonst null). */
+  function hinweisKuenftig(d) {
+    var teile = [];
+    if (d.eintritte_kuenftig) teile.push('Eintritte nach heute: ' + d.eintritte_kuenftig);
+    if (d.austritte_kuenftig) teile.push('Austritte ab heute: ' + d.austritte_kuenftig);
+    if (!teile.length) return null;
+    return A.el('p', 'In den Zahlen sind bereits erfasste, noch nicht wirksame Bewegungen enthalten (' + teile.join(', ') +
+      '). Dashboard und Auswertungen → Entwicklung zählen sie noch nicht.', { className: 'leise ber-kuenftig' });
+  }
+
   // ------------------------------------------------------------------ Jahresvergleich
 
   function jahresvergleich(ziel) {
@@ -186,6 +196,8 @@
         { feld: 'beitragssoll', titel: 'Beitragssoll', zahl: true, wert: function (z) { return z.beitragssoll === null ? '–' : A.betrag(z.beitragssoll); } }
       ];
       ziel.appendChild(A.tabelle(spalten, j, { sortiere: 'jahr' }));
+      var hinweis = hinweisKuenftig(j.filter(function (z) { return !z.eingefroren; })[0] || {});
+      if (hinweis) ziel.appendChild(hinweis);
     }).catch(function () { ladefehler(ziel, 'Der Jahresvergleich konnte nicht geladen werden.', function () { jahresvergleich(ziel); }); });
   }
 
@@ -199,10 +211,11 @@
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', 'Mitglieder je Jahr: ' + jahre.map(function (j) { return j.jahr + ' ' + j.mitglieder; }).join(', '));
     var w = (breite - 2 * rand) / Math.max(jahre.length, 1);
+    var balkenBreite = Math.min(w * 0.7, 60);   // wenige Jahre: kein bildfüllender Block
     jahre.forEach(function (j, i) {
       var h = (hoehe - 2 * rand) * (j.mitglieder || 0) / max;
       var r = document.createElementNS(ns, 'rect');
-      r.setAttribute('x', rand + i * w + w * 0.15); r.setAttribute('width', w * 0.7);
+      r.setAttribute('x', rand + i * w + (w - balkenBreite) / 2); r.setAttribute('width', balkenBreite);
       r.setAttribute('y', hoehe - rand - h); r.setAttribute('height', h);
       r.setAttribute('fill', j.eingefroren ? 'var(--akzent)' : 'var(--rand)');
       svg.appendChild(r);
@@ -326,6 +339,8 @@
         var k = A.el('div', null, { className: 'kacheln' }, [A.kachel(d.eintritte, 'Eintritte'), A.kachel(d.austritte, 'Austritte'),
           A.kachel((d.eintritte - d.austritte > 0 ? '+' : '') + (d.eintritte - d.austritte), 'Saldo')]);
         ergebnis.appendChild(k);
+        var hinweis = hinweisKuenftig(d);
+        if (hinweis) ergebnis.appendChild(hinweis);
         ergebnis.appendChild(A.abschnitt('Ein- und Austritte', exportKnoepfe('Ein- und Austritte ' + A.datum(d.von) + '–' + A.datum(d.bis),
           'Bewegungen_' + d.von + '_' + d.bis, spalten, function () { return d.eintraege; })));
         ergebnis.appendChild(A.tabelle(spalten, d.eintraege, { sortiere: 'datum', leer: 'Keine Ein- oder Austritte im Zeitraum.' }));
