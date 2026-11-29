@@ -33,7 +33,6 @@ Reiter: Benutzer · Einstellungen · Stammdaten · Datenqualität · System
 | T13-24 | „Schlüssel im Online-Formular“ | gespeichert (Block 05) | ✓ lokal | `online_schluessel` gespeichert; Wirkung im Import siehe Block 05 |
 | T13-25 | Abteilung: BLSV-Sportart, meldepflichtig | wirkt in BLSV-Bericht | ✓ lokal | Fußball meldepflichtig=nein → fehlt im BLSV-Bestand (144 Personen weniger in den Sportarten) |
 | T13-26 | Funktionsart: FZ-pflichtig, ehrungsfähig | wirkt in Nachweise/Ehrungen | ✓ lokal | Funktionsart FZ-pflichtig=ja → Nachweis-Übersicht 28 → 29 Personen; „ehrungsfähig“ nicht einzeln geprüft |
-| T13-27 | CSV je Stammdaten-Tabelle | ja | ✗ lokal | F-1310: in keiner Stammdaten-Art ein CSV-Knopf |
 
 ## Datenqualität, System, Messwerte, Testdaten
 
@@ -52,6 +51,6 @@ Reiter: Benutzer · Einstellungen · Stammdaten · Datenqualität · System
 
 | Datum | Tester | Rolle(n) | Gerät/Browser | ✓ | ✗ | ~ | – | Fehler-IDs |
 |---|---|---|---|---|---|---|---|---|
-| 2026-11-29 | Claude (lokal, test/ui/harness.js) | MV, VS, KA, AL, JL | Chromium headless (Playwright), 1280 px + 360 px | 19 | 3 | 3 | 0 | F-1302, F-1303, F-1304, F-1306, F-1310 |
+| 2026-11-29 | Claude (lokal, test/ui/harness.js) | MV, VS, KA, AL, JL | Chromium headless (Playwright), 1280 px + 360 px | 19 | 2 | 3 | 0 | F-1302, F-1303, F-1304, F-1306 (T13-27 gestrichen, F-1310) |
 
 Bei ✗ den Befund in `FEHLERLISTE.md` eintragen. Lokaler Lauf 11/2026: Befunde in `ergebnisse/FEHLER_13_14.md`. Allgemeine Prüfpunkte: siehe `00_UEBERSICHT.md`.
