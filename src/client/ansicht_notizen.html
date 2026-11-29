@@ -102,10 +102,15 @@
   function formularDialog(vorgabe) {
     var bestand = vorgabe && vorgabe.notiz_id ? vorgabe : null;
     var ks = kreise();
+    // Abteilung vorbelegen: erste Abteilung der Person, die zur Auswahl gehört – sonst die erste wählbare
+    var wahl = abteilungsListe();
+    var person = vorgabe && vorgabe.mitglied_id ? A.daten.hole('mitglieder', vorgabe.mitglied_id) : null;
+    var eigeneAbt = ((person && person.abteilungen) || []).map(Number);
+    var abtVorschlag = wahl.filter(function (x) { return eigeneAbt.indexOf(Number(x.wert)) >= 0; })[0] || wahl[0] || {};
     var werte = bestand ? bestand : {
       art: 'Notiz',
       sichtbar_fuer: ks.indexOf('Verwaltung') >= 0 ? 'Verwaltung' : ks[0],
-      abteilung_id: (abteilungsListe()[0] || {}).wert || null
+      abteilung_id: abtVorschlag.wert || null
     };
     var felder = [
       { name: 'art', titel: 'Art', typ: 'auswahl', liste: (A.startdaten.listen || {}).notiz_art || ['Notiz'], pflicht: true },

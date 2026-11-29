@@ -45,7 +45,7 @@ var Wartung = (function () {
       var liste = [];
       d.Mitglied.forEach(function (m) {
         if (m.anonymisiert === true) return;
-        var soll = Mitgliedschaft.status(m, Mitgliedschaft.zeitraeumeVon(m.mitglied_id, d.Mitgliedschaftszeitraum), h);
+        var soll = Mitgliedschaft.statusAktuell(m, Mitgliedschaft.zeitraeumeVon(m.mitglied_id, d.Mitgliedschaftszeitraum), h);
         if ((soll || null) !== (m.status || null)) liste.push({ id: m.mitglied_id, aenderungen: { status: soll } });
       });
       var r = DB.aktualisiereViele('Mitglied', liste, ktx);

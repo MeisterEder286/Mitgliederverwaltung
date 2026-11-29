@@ -100,7 +100,7 @@ var Mitglieder = (function () {
 
   /** Status-Cache am Mitglied neu setzen, falls er sich ändert. Liefert die geänderte Zeile oder null. */
   function statusNachziehen(ktx, m, zusatzZeitraeume, aenderungen, protokoll) {
-    var s = Mitgliedschaft.status(m, zeitraeume(m.mitglied_id, zusatzZeitraeume), heute());
+    var s = Mitgliedschaft.statusAktuell(m, zeitraeume(m.mitglied_id, zusatzZeitraeume), heute());
     if (s === (m.status || null)) return m;
     var r = DB.aktualisieren('Mitglied', m.mitglied_id, { status: s }, m.version || 0, ktx);
     protokoll.push.apply(protokoll, Protokoll.ausDiff('Mitglied', m.mitglied_id, r.diff));
@@ -173,6 +173,9 @@ var Mitglieder = (function () {
     return DB.mitSperre(function () {
       Snapshot.pruefeMitglied(ktx, id);
       var alt = mitglied(id);
+      if (alt && alt.verarbeitung_eingeschraenkt === true) {
+        throw Fehler.fachlich('Die Verarbeitung dieser Person ist eingeschränkt (Art. 18 DSGVO) – erst unter Datenschutz die Sperre aufheben.');
+      }
       var felder = typisiere('Mitglied', Rechte.erlaubteSchreibfelder(ktx, 'Mitglied', werte || {}));
       delete felder.status;          // Cache, nur vom Skript
       delete felder.mitgliedsnummer; // bleibt lebenslang gleich
@@ -378,7 +381,7 @@ var Mitglieder = (function () {
 
       felder.mitgliedsnummer = naechsteMitgliedsnummer();
       // Status gleich richtig schreiben (statt Einfügen + zweitem Änderungslauf an derselben Zeile)
-      felder.status = Mitgliedschaft.status(felder, [{ eintrittsdatum: eingabe.eintrittsdatum, austrittsdatum: null }], heute());
+      felder.status = Mitgliedschaft.statusAktuell(felder, [{ eintrittsdatum: eingabe.eintrittsdatum, austrittsdatum: null }], heute());
       if (leer(felder.land)) felder.land = 'DE';
       var m = DB.einfuegen('Mitglied', felder, ktx);
       var z = DB.einfuegen('Mitgliedschaftszeitraum', { mitglied_id: m.mitglied_id, eintrittsdatum: eingabe.eintrittsdatum, antrag_am: eingabe.antrag_am || null, aufnahme_beschluss_am: eingabe.aufnahme_beschluss_am || null }, ktx);
@@ -645,7 +648,7 @@ var Mitglieder = (function () {
         var neue = personen.map(function (p, i) {
           var f = kopie(p.felder);
           f.mitgliedsnummer = nummern[i];
-          f.status = Mitgliedschaft.status(f, [{ eintrittsdatum: eintritt, austrittsdatum: null }], h);
+          f.status = Mitgliedschaft.statusAktuell(f, [{ eintrittsdatum: eintritt, austrittsdatum: null }], h);
           if (leer(f.land)) f.land = 'DE';
           if (konto) f.beitragskonto_id = konto.beitragskonto_id;
           if (gem) {

@@ -174,7 +174,9 @@ var BerichteModul = (function () {
     var d = bd.daten;
     var m = Bereichsdaten.index(d.Mitglied, 'mitglied_id');
     var arten = Bereichsdaten.index(d.Funktionsart, 'funktionsart_id');
-    return (d.Abteilung || []).map(function (a) {
+    // Ohne Vereinssicht nur die eigenen Abteilungen – sonst stünden fremde mit 0 Mitgliedern da
+    var eigene = Rechte.zeilenSicht(ktx).alle || !(ktx.abteilungen || []).length ? null : ktx.abteilungen.map(Number);
+    return (d.Abteilung || []).filter(function (a) { return !eigene || eigene.indexOf(Number(a.abteilung_id)) >= 0; }).map(function (a) {
       var zug = (d.Abteilungszugehoerigkeit || []).filter(function (z) {
         return z.abteilung_id === a.abteilung_id && Mitgliedschaft.aktuell(z.eintrittsdatum || '0000-01-01', z.austrittsdatum, bd.heute) && m[z.mitglied_id];
       });

@@ -68,3 +68,15 @@ test('aktuell: Ende am heutigen Tag gilt schon als beendet, laeuft() zählt den 
   assert.strictEqual(M.aktuell('2020-01-01', null, '2026-10-25'), true);
   assert.strictEqual(M.aktuell('2026-10-26', null, '2026-10-25'), false);
 });
+
+test('F-1005: Eintritt nach dem Stichtag – „künftig“, nicht „ausgetreten“; statusAktuell zeigt „aktiv“', () => {
+  const neu = [{ mitglied_id: 9, eintrittsdatum: '2027-01-01', austrittsdatum: null }];
+  assert.strictEqual(M.status({}, neu, '2026-11-29'), 'künftig');
+  assert.strictEqual(M.statusAktuell({}, neu, '2026-11-29'), 'aktiv');
+  assert.strictEqual(M.status({}, neu, '2027-01-01'), 'aktiv');
+  // Wiedereintritt in der Zukunft: dazwischen ausgetreten
+  const wieder = [{ eintrittsdatum: '2000-01-01', austrittsdatum: '2010-12-31' }, { eintrittsdatum: '2027-01-01' }];
+  assert.strictEqual(M.status({}, wieder, '2026-11-29'), 'ausgetreten');
+  assert.strictEqual(M.statusAktuell({}, wieder, '2026-11-29'), 'ausgetreten');
+  assert.strictEqual(M.statusAktuell({ sterbedatum: '2026-01-01' }, neu, '2026-11-29'), 'verstorben');
+});

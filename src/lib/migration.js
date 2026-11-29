@@ -396,7 +396,7 @@ var Migration = (function () {
         bemerkung: text(wert(z, 'bemerkung')), geaendert_am: arbeit ? arbeit + 'T00:00:00' : null, geaendert_von: 'migration',
         verarbeitung_eingeschraenkt: false, sperre_grund: null, loeschbar_ab: null, anonymisiert: false, anonymisiert_am: null, version: 1
       };
-      if (typeof Mitgliedschaft !== 'undefined') m.status = Mitgliedschaft.status(m, eigene, heute);
+      if (typeof Mitgliedschaft !== 'undefined') m.status = Mitgliedschaft.statusAktuell(m, eigene, heute);
       else m.status = eigene.length ? (eigene.some(function (e) { return !e.austrittsdatum || e.austrittsdatum >= heute; }) ? 'aktiv' : 'ausgetreten') : null;
       p.m = m; p.alter = alter;
       p.beitrag = betrag(wert(z, 'gesamtbeitrag'));

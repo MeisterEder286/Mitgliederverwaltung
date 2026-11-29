@@ -42,6 +42,8 @@
   function statusZelle(e) {
     var s = A.el('span', STATUS_TEXT[e.status] || e.status);
     if (e.neu) s = A.el('span', 'fällig (neu)');
+    // offene Ehrung aus einem Vorjahr: ausdrücklich als nachzuholen kennzeichnen
+    else if (e.status === 'fällig' && e.nachzuholen) s = A.el('span', 'fällig · nachholen (aus ' + e.faellig_jahr + ')');
     return s;
   }
 

@@ -386,10 +386,19 @@
 
   // ------------------------------------------------------------------ Nachdruck
 
+  /** Gespeicherten Inhalt (Ort/Datum, leer, Text, leer, Gruß – Vorlagen.alsText) wieder in die Briefteile zerlegen. */
+  function inhaltTeile(inhalt) {
+    var z = String(inhalt || '').split('\n');
+    if (z.length < 3 || z[1] !== '') return { ort_datum: '', text: String(inhalt || ''), gruss: '' };
+    var rest = z.slice(2), gruss = '';
+    if (rest.length >= 3 && rest[rest.length - 2] === '') { gruss = rest[rest.length - 1]; rest = rest.slice(0, -2); }
+    return { ort_datum: z[0], text: rest.join('\n'), gruss: gruss };
+  }
+
   function nachdruck(id) {
     A.rufe('apiKorrespondenzAnschreiben', id).then(function (a) {
       var inhalt = A.el('div');
-      var b = { absender: a.absender, empfaenger: a.empfaenger, betreff: a.betreff, text: a.inhalt, ort_datum: '', gruss: '' };
+      var b = Object.assign({ absender: a.absender, empfaenger: a.empfaenger, betreff: a.betreff }, inhaltTeile(a.inhalt));
       if (a.bereinigt) inhalt.appendChild(A.el('p', 'Der Inhalt wurde nach Ablauf der Aufbewahrungsfrist gelöscht.', { className: 'ko-warnung' }));
       else inhalt.appendChild(briefKarte(b));
       if (a.dokument_link) inhalt.appendChild(A.el('p', null, null, [linkEl('Abgelegte Datei öffnen', a.dokument_link)]));
@@ -684,7 +693,7 @@
   });
 
   A.erweitere('mitglied.knoepfe', function (m) {
-    if (!A.darf('anschreiben_erstellen')) return null;
+    if (!A.darf('anschreiben_erstellen') || m.verarbeitung_eingeschraenkt === true) return null;
     var anlass = anlassVorschlag(m);
     return A.knopf(anlass ? anlass + ' schreiben' : 'Schreiben …', function () {
       A.zeige('korrespondenz', { mitglied_ids: [m.mitglied_id], anlass: anlass });

@@ -98,7 +98,7 @@ var Pruefregeln = (function () {
     mitglieder.forEach(function (m) {
       var id = m.mitglied_id;
       var zs = zr[id] || [];
-      var st = M.status(m, zs, heute);
+      var st = M.statusAktuell(m, zs, heute);
       status[id] = st;
       if (m.anonymisiert === true) return;
       if (!zs.length && m.nur_funktionstraeger !== true) befund('zeitraum_fehlt', 'Mitglied', id, id);

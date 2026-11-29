@@ -150,6 +150,9 @@ var Korrespondenz = (function () {
       var m = mitglieder[id];
       if (!m) throw Fehler.fachlich('Eine ausgewählte Person wurde nicht gefunden.');
       Snapshot.pruefeMitglied(ktx, id);
+      if (m.verarbeitung_eingeschraenkt === true) {
+        throw Fehler.fachlich('Für ' + [m.vorname, m.nachname].filter(Boolean).join(' ') + ' ist die Verarbeitung eingeschränkt (Art. 18 DSGVO) – kein Schreiben möglich.');
+      }
       var k = m.beitragskonto_id ? konten[m.beitragskonto_id] : null;
       liste.push({ mitglied: m, konto: k, inhaber: k && k.kontoinhaber_mitglied_id ? mitglieder[k.kontoinhaber_mitglied_id] : null,
         sollstellung: k ? sollJe[k.beitragskonto_id] || null : null, quelle: { art: 'mitglied', id: id } });

@@ -106,3 +106,31 @@ test('Kasse: „Mahnungen erstellen“ im Einzugsstand übergibt die offenen Sol
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-1001: Nachdruck aus „Erstellte Schreiben“ ergibt dasselbe Briefbild wie der Erstdruck', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', tabs: tabsMitVorlagen(), breite: 1280 });
+  try {
+    const p = ui.page;
+    await p.evaluate(() => {
+      window.__seiten = [];
+      window.open = function () {
+        const d = document.implementation.createHTMLDocument('druck');
+        return { document: d, focus() {}, print() { window.__seiten.push([...d.querySelectorAll('.seite > div')].map(x => x.className + ':' + x.textContent)); } };
+      };
+    });
+    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && x.geburtsdatum && x.geburtsdatum < 30000);
+    await p.evaluate(id => App.zeige('korrespondenz', { mitglied_ids: [id], anlass: 'Willkommen' }), m.mitglied_id);
+    await p.locator('button', { hasText: 'Vorschau' }).click();
+    await p.waitForSelector('.ko-brief');
+    await p.locator('button', { hasText: 'Erstellen & drucken' }).click();
+    await p.waitForFunction(() => window.__seiten.length === 1);
+    await p.locator('.reiter button', { hasText: 'Erstellte Schreiben' }).click();
+    await p.locator('[role=tabpanel] table tbody tr').first().click();
+    await p.locator('dialog button', { hasText: 'Drucken' }).click();
+    await p.waitForFunction(() => window.__seiten.length === 2);
+    const [erst, nach] = await p.evaluate(() => window.__seiten);
+    assert.deepStrictEqual(nach, erst);
+    assert.ok(erst.some(x => /^datum:.+\d{4}$/.test(x)));
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

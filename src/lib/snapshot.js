@@ -377,7 +377,7 @@ var SnapshotKern = (function () {
     var zeitraeume = (ix.zeitraeumeJe[id] || []).slice().sort(function (a, b) {
       return String(a.eintrittsdatum).localeCompare(String(b.eintrittsdatum));
     });
-    o.status_abgeleitet = Mitgliedschaft.status(m, zeitraeume, heute);
+    o.status_abgeleitet = Mitgliedschaft.statusAktuell(m, zeitraeume, heute);
     o.mitglied_seit = Mitgliedschaft.mitgliedSeit(zeitraeume, heute);
     var gek = Mitgliedschaft.gekuendigt(zeitraeume, heute);
     o.gekuendigt_zum = gek ? gek.austritt : null;

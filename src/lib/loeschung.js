@@ -108,6 +108,14 @@ var Loeschung = (function () {
     var stamm = ergebnis.filter(function (e) { return e.stammdaten; }).map(function (e) { return e.bis; }).sort().pop() || ende;
     var laengste = ergebnis.slice().sort(function (a, b) { return a.bis < b.bis ? -1 : 1; }).pop();
     var loeschBis = laengste ? (laengste.bis > stamm ? laengste.bis : stamm) : stamm;
+    // Anonymisierter Anker ohne Zeiträume: Die Stammdaten-Frist wurde beim Anonymisieren aus dem echten
+    // Mitgliedschaftsende berechnet (Mitglied.loeschbar_ab) – nicht ab dem Tag der Anonymisierung neu beginnen.
+    if (m.anonymisiert === true && m.loeschbar_ab && !zeitraeume(daten, mitgliedId).length) {
+      var buchungen = ergebnis.filter(function (e) { return !e.stammdaten; }).map(function (e) { return e.bis; }).sort().pop();
+      var gespeichert = Mitgliedschaft.plusTage(String(m.loeschbar_ab).slice(0, 10), -1);
+      stamm = gespeichert;
+      loeschBis = buchungen && buchungen > gespeichert ? buchungen : gespeichert;
+    }
     var grund = laengste
       ? String(laengste.rechtsgrundlage).replace(/\s*—\s*VORSCHLAG$/, '') + ' — ' + laengste.kategorie + ' bis ' + deDatum(laengste.bis)
       : null;
@@ -354,6 +362,12 @@ var Loeschung = (function () {
       { titel: 'Ehrungen', eintraege: von('Ehrung').map(function (r) { return lesbar('Ehrung', r, aufloesen); }) },
       { titel: 'Einwilligungen', eintraege: von('Einwilligung').map(function (r) { return lesbar('Einwilligung', r, aufloesen); }) },
       { titel: 'Interne Notizen', eintraege: von('Notiz').map(function (r) { return lesbar('Notiz', r, aufloesen); }) },
+      { titel: 'Schreiben und E-Mails', eintraege: liste(daten, 'Anschreiben').filter(function (r) {
+        return r.mitglied_id === mitgliedId || (!r.mitglied_id && kontoIds.indexOf(r.beitragskonto_id) >= 0);
+      }).map(function (r) { return lesbar('Anschreiben', r, aufloesen); }) },
+      { titel: 'Dokumente (Ablage-Links)', eintraege: liste(daten, 'Dokument').filter(function (r) {
+        return r.mitglied_id === mitgliedId || (!r.mitglied_id && kontoIds.indexOf(r.beitragskonto_id) >= 0);
+      }).map(function (r) { return lesbar('Dokument', r, aufloesen); }) },
       { titel: 'Aufnahmeanträge', eintraege: antraegeVon(mitgliedId, daten).map(function (r) { return lesbar('Aufnahmeantrag', r, aufloesen); }) },
       { titel: 'Anfragen nach DSGVO', eintraege: von('Betroffenenanfrage').map(function (r) { return lesbar('Betroffenenanfrage', r, aufloesen); }) }
     ];

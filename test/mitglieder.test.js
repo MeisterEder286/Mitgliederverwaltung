@@ -65,7 +65,9 @@ test('Anlegen: Status wird direkt richtig geschrieben – kein zweiter Änderung
   const u = als(MV);
   const d = ok(u.g.apiMitgliedAnlegen({ mitglied: { vorname: 'Zukunft', nachname: 'Später' }, eintrittsdatum: '2099-01-01' }));
   const m = u.obj('Mitglied').find(x => x.mitglied_id === d.mitglied_id);
-  assert.strictEqual(m.status, u.g.Mitgliedschaft.status(m, [{ eintrittsdatum: '2099-01-01' }], u.g.DB.jetzt().slice(0, 10)));
+  // F-1005: künftiger Eintritt wird als „aktiv“ gespeichert (nicht „ausgetreten“)
+  assert.strictEqual(m.status, 'aktiv');
+  assert.strictEqual(m.status, u.g.Mitgliedschaft.statusAktuell(m, [{ eintrittsdatum: '2099-01-01' }], u.g.DB.jetzt().slice(0, 10)));
   assert.strictEqual(m.version, 1);
   assert.ok(!u.obj('_Protokoll').some(p => p.tabelle === 'Mitglied' && p.feld === 'status' && String(p.datensatz_id) === String(m.mitglied_id)));
 });
