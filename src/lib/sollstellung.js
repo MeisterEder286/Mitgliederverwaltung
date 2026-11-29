@@ -86,9 +86,13 @@ var Sollstellungslauf = (function () {
     var aenderung = { status: art };
     var bisherigeGebuehr = Number(s.gebuehr || 0);
     if (art === 'bezahlt') {
-      aenderung.ist_betrag = ereignis.betrag !== undefined && ereignis.betrag !== null ? Beitrag.runde(Number(ereignis.betrag))
-        : Beitrag.runde(Number(s.soll_betrag || 0) + bisherigeGebuehr);
+      // Eingänge summieren sich; erst wenn Soll + Gebühren gedeckt sind, ist die Sollstellung „bezahlt“.
+      // Teilzahlung: Status bleibt (Rest offen); Überzahlung: bezahlt, Guthaben = Ist − Soll − Gebühren.
+      var gesamt = Beitrag.runde(Number(s.soll_betrag || 0) + bisherigeGebuehr);
+      aenderung.ist_betrag = ereignis.betrag !== undefined && ereignis.betrag !== null
+        ? Beitrag.runde(Number(s.ist_betrag || 0) + Number(ereignis.betrag)) : gesamt;
       aenderung.buchungsdatum = ereignis.datum || null;
+      if (aenderung.ist_betrag < gesamt) aenderung.status = von;
     } else if (art === 'ruecklastschrift') {
       if (!ereignis.grund) throw fehler('Bitte den Grund der Rücklastschrift angeben.');
       var g = ereignis.gebuehr !== undefined && ereignis.gebuehr !== null ? Number(ereignis.gebuehr) : gebuehrStandard;
@@ -134,7 +138,7 @@ var Sollstellungslauf = (function () {
       k.ist_gesamt += Number(s.ist_betrag || 0);
       k.gebuehren += Number(s.gebuehr || 0);
       if (s.status === 'bezahlt') k.bezahlt++;
-      if (s.status === 'offen') { k.offen++; k.offen_betrag += b; }
+      if (s.status === 'offen') { k.offen++; k.offen_betrag += Math.max(0, b + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }
       if (s.status === 'ruecklastschrift') k.ruecklastschriften++;
       if (s.status === 'gemahnt') k.gemahnt++;
       if (s.status === 'widerspruch') k.widerspruch++;

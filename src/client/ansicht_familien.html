@@ -126,7 +126,8 @@
       inhalt.appendChild(kacheln);
       inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, exportKnoepfe('Familienübersicht ' + jahr(), [
         { titel: 'Gemeinschaft', feld: 'fam' }, { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' },
-        { titel: 'Rolle', feld: 'rolle' }, { titel: 'Alter', feld: 'alter' }, { titel: 'Ergebnis', feld: 'ergebnis' }, { titel: 'Grund', feld: 'grund' }
+        { titel: 'Rolle', feld: 'rolle' }, { titel: 'Alter', feld: 'alter' },
+        { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }, { titel: 'Grund', feld: 'grund' }
       ], alle)));
       if (!liste.length) { inhalt.appendChild(A.el('p', 'Keine Gemeinschaften für diese Auswahl.', { className: 'leise' })); return; }
       liste.forEach(function (g) {
@@ -156,6 +157,14 @@
       A.leere(inhalt);
       var raus = d.eintraege.filter(function (e) { return e.ergebnis === 'faellt_raus'; });
       inhalt.appendChild(A.el('p', raus.length + ' Person(en) fallen zum ' + A.datum(d.stichtag) + ' aus dem Familienbeitrag heraus. Vorschlag: Einzelbeitrag nach Alter, Zahlung weiter über dasselbe Konto.', { className: 'leise' }));
+      // Nach einer Umstellung: Anschreiben für genau die Umgestellten (sie stehen nicht mehr in der Liste)
+      var um = zustand.umgestellt && zustand.umgestellt.stichtag === d.stichtag ? zustand.umgestellt : null;
+      if (um && A.darf('anschreiben_erstellen')) {
+        inhalt.appendChild(A.el('div', null, { className: 'fam-hinweis' }, [
+          A.el('p', um.ids.length + ' Person(en) zum ' + A.datum(d.stichtag) + ' umgestellt.'),
+          A.knopf('Anschreiben an die Umgestellten (' + um.ids.length + ')', function () { anschreiben(um.ids, d.stichtag); })
+        ]));
+      }
       if (!raus.length) { inhalt.appendChild(A.el('p', 'Niemand.', { className: 'leise' })); return; }
       var gewaehlt = {}, artWahl = {};
       raus.forEach(function (e) { gewaehlt[e.mitglied_id] = true; artWahl[e.mitglied_id] = e.vorschlag ? e.vorschlag.beitragsart_id : ''; });
@@ -189,7 +198,7 @@
       var knoepfe = [];
       if (darf) knoepfe.push(A.knopf('Auf Einzelbeitrag umstellen', function () { return umstellen(raus, gewaehlt, artWahl, d); }));
       if (A.darf('anschreiben_erstellen')) knoepfe.push(A.knopf('Anschreiben erstellen', function () {
-        A.zeige('korrespondenz', { anlass: 'Umstellung Einzelbeitrag', mitglied_ids: raus.filter(function (e) { return gewaehlt[e.mitglied_id]; }).map(function (e) { return e.mitglied_id; }) });
+        anschreiben(raus.filter(function (e) { return gewaehlt[e.mitglied_id]; }).map(function (e) { return e.mitglied_id; }), d.stichtag);
       }, 'zweit'));
       knoepfe = knoepfe.concat(exportKnoepfe('Ausscheider Familienbeitrag ' + jahr(), [
         { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' }, { titel: 'Familie', feld: 'gemeinschaft' }, { titel: 'Alter', feld: 'alter' },
@@ -201,6 +210,11 @@
     }, function () { nichtGeladen(inhalt, 'Die Ausscheider konnten nicht geladen werden.'); });
   }
 
+  /** Schreiben „Umstellung Einzelbeitrag“ mit Beitragsjahr und Wirksamkeit des Stichtags (sonst stünde das laufende Jahr im Brief). */
+  function anschreiben(ids, stichtag) {
+    A.zeige('korrespondenz', { anlass: 'Umstellung Einzelbeitrag', mitglied_ids: ids, jahr: Number(String(stichtag).slice(0, 4)), zusatz: { wirksam: stichtag } });
+  }
+
   function umstellen(raus, gewaehlt, artWahl, d) {
     var liste = raus.filter(function (e) { return gewaehlt[e.mitglied_id]; }).map(function (e) {
       return { mitglied_id: e.mitglied_id, version: e.version, beitragsart_id: artWahl[e.mitglied_id] ? Number(artWahl[e.mitglied_id]) : null };
@@ -210,9 +224,10 @@
       if (!ja) return;
       return A.rufe('apiFamilieUmstellen', liste, d.stichtag).then(function (r) {
         A.daten.uebernehme(r);
+        zustand.umgestellt = { stichtag: d.stichtag, ids: (r.anschreiben && r.anschreiben[0] ? r.anschreiben[0].mitglied_ids : liste.map(function (x) { return x.mitglied_id; })) };
         A.neuZeichnen();
         A.meldung(r.anzahl + ' Person(en) umgestellt.' + (r.hinweise && r.hinweise.length ? ' ' + r.hinweise.join(' ') : '') +
-          (A.darf('anschreiben_erstellen') ? ' Anschreiben jetzt über „Anschreiben erstellen“.' : ''), r.hinweise && r.hinweise.length ? 'hinweis' : 'ok');
+          (A.darf('anschreiben_erstellen') ? ' Anschreiben jetzt über „Anschreiben an die Umgestellten“.' : ''), r.hinweise && r.hinweise.length ? 'hinweis' : 'ok');
       }, function () {});
     });
   }
@@ -232,12 +247,13 @@
       ]));
       var knoepfe = [];
       if (nachweis.length && A.darf('anschreiben_erstellen')) knoepfe.push(A.knopf('Nachweise anfordern (Anschreiben)', function () {
-        A.zeige('korrespondenz', { anlass: 'Ausbildungsnachweis anfordern', mitglied_ids: nachweis.map(function (e) { return e.mitglied_id; }) });
+        A.zeige('korrespondenz', { anlass: 'Ausbildungsnachweis anfordern', jahr: Number(String(d.stichtag).slice(0, 4)), mitglied_ids: nachweis.map(function (e) { return e.mitglied_id; }) });
       }));
       knoepfe = knoepfe.concat(exportKnoepfe('Ausbildung und Studium ' + jahr(), [
         { titel: 'Name', feld: 'name' }, { titel: 'Familie', feld: 'gemeinschaft' }, { titel: 'Alter', feld: 'alter' }, { titel: 'Art', feld: 'ausbildung_art' },
         { titel: 'voraussichtlich bis', wert: function (e) { return A.datum(e.ausbildung_bis); } },
-        { titel: 'Nachweis vom', wert: function (e) { return A.datum(e.ausbildung_nachweis_am); } }, { titel: 'Ergebnis', feld: 'ergebnis' }
+        { titel: 'Nachweis vom', wert: function (e) { return A.datum(e.ausbildung_nachweis_am); } },
+        { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }
       ], verl));
       inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, knoepfe));
       inhalt.appendChild(A.el('p', 'Prognostiziertes Ende und Nachweis werden im Mitglied unter „Zahlungen“ erfasst. Bis zum Ende (höchstens bis zur Altersgrenze) bleibt die Person im Familienbeitrag.', { className: 'leise' }));
@@ -425,7 +441,8 @@
       { feld: 'soll', titel: 'Soll', zahl: true, wert: function (j) { return A.betrag(j.soll); } },
       { feld: 'ist', titel: 'Ist', zahl: true, wert: function (j) { return A.betrag(j.ist); } },
       { feld: 'gebuehr', titel: 'Gebühren', zahl: true, wert: function (j) { return A.betrag(j.gebuehr); } },
-      { feld: 'offen', titel: 'offen', zahl: true, wert: function (j) { return A.betrag(j.offen); }, klasse: function (j) { return j.offen > 0 ? 'fam-offen' : ''; } }
+      { feld: 'offen', titel: 'offen', zahl: true, wert: function (j) { return A.betrag(j.offen); }, klasse: function (j) { return j.offen > 0 ? 'fam-offen' : ''; } },
+      { feld: 'guthaben', titel: 'Guthaben', zahl: true, wert: function (j) { return j.guthaben ? A.betrag(j.guthaben) : '–'; } }
     ], jahre, { sortiere: 'jahr', absteigend: true });
   }
 

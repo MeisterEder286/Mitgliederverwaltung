@@ -362,6 +362,15 @@ var Beitrag = (function () {
     r.arten.forEach(function (x) {
       if (arten[x.beitragsart_id].als_gemeinschaft && zuordnung[x.alt] === undefined) zuordnung[x.alt] = x.neu;
     });
+    // Umgekehrt: Neue Pauschale → die Regel (Familien-/Ehegattenbeitrag) mit demselben bisherigen Betrag zieht mit,
+    // sonst meldeten danach alle Gemeinschaften „Festbetrag weicht von der Regel ab“ und neue bekämen den alten Betrag
+    (daten.Beitragsart || []).forEach(function (a) {
+      if (!a.als_gemeinschaft || a.aktiv === false || r.aenderungen.Beitragsart[a.beitragsart_id]) return;
+      var alt = betragAm(a, ab), neu = zuordnung[alt];
+      if (neu === undefined) return;
+      r.arten.push({ beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, alt: alt, neu: neu, mit_pauschale: true });
+      r.aenderungen.Beitragsart[a.beitragsart_id] = { betrag: neu, betrag_vorher: betragAm(a, vortag), gueltig_ab: ab };
+    });
     (daten.Beitragsgemeinschaft || []).forEach(function (g) {
       var alt = festbetragAm(g, ab);
       if (g.aktiv === false || alt === null || zuordnung[alt] === undefined) return;

@@ -191,10 +191,13 @@
         knoepfe.push(A.knopf('Mahnliste CSV', function () { mahnlisteExport(streitig, d.jahr, 'csv'); }, 'zweit klein'));
         knoepfe.push(A.knopf('Drucken', function () { mahnlisteExport(streitig, d.jahr, 'druck'); }, 'zweit klein'));
       }
-      if (A.darf('anschreiben_erstellen') && streitig.length) {
+      // Mahnen nur, was fällig ist: streitige Posten und offene, deren Einzugs-/Fälligkeitsdatum vorbei ist
+      var heute = A.heute();
+      var mahnbar = streitig.filter(function (s) { return s.status !== 'offen' || (s.einzugsdatum && String(s.einzugsdatum).slice(0, 10) < heute); });
+      if (A.darf('anschreiben_erstellen') && mahnbar.length) {
         // Mahnungen als Schreiben (Vorlage „Mahnung“) – Übergabe an die Ansicht „Schreiben“
-        knoepfe.push(A.knopf('Mahnungen erstellen', function () {
-          A.zeige('korrespondenz', { anlass: 'Mahnung', jahr: d.jahr, sollstellung_ids: streitig.map(function (x) { return x.sollstellung_id; }) });
+        knoepfe.push(A.knopf('Mahnungen erstellen (' + mahnbar.length + ')', function () {
+          A.zeige('korrespondenz', { anlass: 'Mahnung', jahr: d.jahr, sollstellung_ids: mahnbar.map(function (x) { return x.sollstellung_id; }) });
         }, 'zweit klein'));
       }
       inhalt.appendChild(A.abschnitt('Offen und streitig ' + d.jahr, knoepfe));
@@ -268,14 +271,15 @@
     var inhalt = A.el('div');
     inhalt.appendChild(A.details([
       ['Konto', (s.beitragskonto_id || '') + (k ? ' · ' + k.kontoinhaber_name : '')], ['Jahr', s.jahr],
-      ['Soll', A.betrag(s.soll_betrag)], ['Status', STATUSTEXT[s.status]], ['Mahnstufe', s.mahnstufe || 0],
+      ['Soll', A.betrag(s.soll_betrag) + (s.gebuehr ? ' + Gebühr ' + A.betrag(s.gebuehr) : '')],
+      ['bereits eingegangen', s.ist_betrag ? A.betrag(s.ist_betrag) : '–'], ['Status', STATUSTEXT[s.status]], ['Mahnstufe', s.mahnstufe || 0],
       ['Zusammensetzung', s.bemerkung || '–']
     ]));
     var form = A.formular([
       { name: 'art', titel: 'Neuer Status', typ: 'auswahl', pflicht: true, liste: arten.map(function (a) { return { wert: a, text: STATUSTEXT[a] }; }) },
       { name: 'datum', titel: 'Datum', typ: 'datum', hilfe: 'Buchungs- bzw. Rückgabedatum' },
       { name: 'grund', titel: 'Grund', typ: 'text', hilfe: 'Pflicht bei Rücklastschrift und Storno' },
-      { name: 'betrag', titel: 'Eingegangener Betrag', typ: 'betrag', hilfe: 'Leer = Soll + Gebühren' },
+      { name: 'betrag', titel: 'Eingegangener Betrag', typ: 'betrag', hilfe: 'Leer = voller Rest. Weniger = Teilzahlung (Rest bleibt offen), mehr = Guthaben.' },
       { name: 'gebuehr', titel: 'Gebühr', typ: 'betrag', hilfe: 'Leer = Standardgebühr bei Rücklastschrift' }
     ], { art: arten[0], datum: A.heute() });
     inhalt.appendChild(form.element);
@@ -285,7 +289,11 @@
         var w = form.werte();
         if (!w.art) { form.setzeFehler([{ feld: 'art', meldung: 'Bitte einen Status wählen.' }]); return; }
         return A.rufe('apiFinanzenSollstellungStatus', s.sollstellung_id, s.version, w).then(function (d) {
-          A.daten.uebernehme(d); infoVerwerfen(); schliessen(); fertig('Gebucht.');
+          A.daten.uebernehme(d); infoVerwerfen(); schliessen();
+          var n = ((d.aktualisiert || {}).sollstellungen || [])[0];
+          var rest = n ? Number(n.soll_betrag || 0) + Number(n.gebuehr || 0) - Number(n.ist_betrag || 0) : 0;
+          fertig(w.art !== 'bezahlt' || !n ? 'Gebucht.' : rest > 0.004 ? 'Teilzahlung gebucht – noch offen: ' + A.betrag(rest) + '.'
+            : rest < -0.004 ? 'Gebucht – Überzahlung, Guthaben: ' + A.betrag(-rest) + '.' : 'Gebucht.');
         }, function (err) { if (err.felder) form.setzeFehler(err.felder); if (err.art === 'konflikt') { schliessen(); A.ladeNeu(); } });
       } }
     ]);
@@ -396,6 +404,17 @@
     var inhalt = A.el('div', null, null, [form.element, ibanStatus]);
     if (vorschlag) {
       inhalt.appendChild(A.knopf('Mandatsreferenz-Vorschlag: ' + vorschlag, function () { form.feld('mandatsreferenz').value = vorschlag; }, 'zweit klein'));
+    } else if (!k) {
+      // Neues Konto: Vorschlag TSV-<Jahr>-<Mitgliedsnr.> wie beim Bearbeiten (Server: mandatsvorschlag), eindeutig gegen vorhandene
+      inhalt.appendChild(A.knopf('Mandatsreferenz-Vorschlag übernehmen', function () {
+        var nr = String(form.feld('inhaber_nummer').value || '').trim();
+        var basisText = 'TSV-' + A.heute().slice(0, 4) + '-' + (nr || 'E' + Date.now().toString().slice(-6));
+        var vorhanden = {};
+        A.daten.liste('konten').forEach(function (x) { if (x.mandatsreferenz) vorhanden[x.mandatsreferenz] = true; });
+        var v = basisText;
+        for (var i = 2; vorhanden[v] && i < 100; i++) v = basisText + '-' + i;
+        form.feld('mandatsreferenz').value = v;
+      }, 'zweit klein'));
     }
     A.dialog(k ? 'Konto ' + k.beitragskonto_id + ' bearbeiten' : 'Konto anlegen', inhalt, [
       { text: 'Abbrechen' },
@@ -624,6 +643,12 @@
       { name: 'festbetrag', titel: 'Festbetrag (€)', typ: 'betrag', hilfe: 'Leer = Betrag der Regel (ohne Regel: Einzeltarife)' },
       { name: 'bemerkung', titel: 'Bemerkung', typ: 'langtext' }
     ], g || {});
+    // Regel gewechselt → Festbetrag auf den Betrag der neuen Regel setzen (sonst bliebe der alte stehen, F-0712)
+    var regelFeld = form.feld('beitragsart_id');
+    if (regelFeld) regelFeld.addEventListener('change', function () {
+      var r = A.daten.hole('beitragsarten', Number(regelFeld.value));
+      if (r && r.betrag !== undefined && r.betrag !== null) form.feld('festbetrag').value = String(r.betrag).replace('.', ',');
+    });
     A.dialog(g ? 'Gemeinschaft bearbeiten' : 'Gemeinschaft anlegen', form.element, [
       { text: 'Abbrechen' },
       { text: 'Speichern', art: '', aktion: function (s) {
@@ -794,9 +819,12 @@
       var knoepfe = [];
       if (p.vier_augen) {
         var f = p.freigabe || {};
-        ergebnis.appendChild(A.el('p', f.freigegeben ? 'Vier-Augen-Prinzip: freigegeben von ' + f.von + '.' : 'Vier-Augen-Prinzip: Der Probelauf muss noch von einer zweiten Person freigegeben werden.', { className: f.freigegeben ? 'leise' : 'fin-hinweis' }));
+        var gilt = f.freigegeben && f.passt !== false;
+        ergebnis.appendChild(A.el('p', gilt ? 'Vier-Augen-Prinzip: genau dieser Lauf ist freigegeben von ' + f.von + '.'
+          : f.freigegeben ? 'Vier-Augen-Prinzip: Der Lauf hat sich seit der Freigabe durch ' + f.von + ' geändert – bitte erneut freigeben lassen.'
+            : 'Vier-Augen-Prinzip: Der Probelauf muss noch von einer zweiten Person freigegeben werden.', { className: gilt ? 'leise' : 'fin-hinweis' }));
         knoepfe.push(A.knopf('Probelauf freigeben', function () {
-          return A.rufe('apiFinanzenSepaFreigeben', jahr()).then(function () { probelauf(); A.meldung('Freigegeben.', 'ok'); }, function () {});
+          return A.rufe('apiFinanzenSepaFreigeben', jahr(), e, umfang.value).then(function () { probelauf(); A.meldung('Freigegeben.', 'ok'); }, function () {});
         }, 'zweit'));
       }
       if (p.anzahl && !p.glaeubiger_fehler.length) knoepfe.push(A.knopf('SEPA-Datei erzeugen', function () { return xmlErzeugen(p, e); }));
@@ -896,6 +924,7 @@
         { feld: 'gebuehr', titel: 'Gebühren', zahl: true, wert: function (j) { return A.betrag(j.gebuehr); } },
         { feld: 'ruecklastschriften', titel: 'Rücklast.', zahl: true },
         { feld: 'offen', titel: 'offen', zahl: true, wert: function (j) { return A.betrag(j.offen); } },
+        { feld: 'guthaben', titel: 'Guthaben', zahl: true, wert: function (j) { return A.betrag(j.guthaben || 0); } },
         { feld: 'storniert', titel: 'storniert', zahl: true }
       ];
       if (A.darf('export') && d.jahre.length) inhalt.appendChild(A.el('div', null, { className: 'fin-zeile' }, [A.knopf('CSV', function () {

@@ -68,7 +68,9 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 
 ## Kasse
 - **Finanzen → Einzugsstand:** Soll, eingezogen, offen, Rücklastschriften; Mahnliste drucken oder „Mahnungen erstellen“.
-- **Nachzügler:** Neue Mitglieder nach dem Jahreslauf → Sollstellungen „Nachzügler anlegen“ → SEPA-Lauf (nimmt nur, was noch nie eingezogen wurde).
+- **Nachzügler:** Neue Mitglieder nach dem Jahreslauf → Sollstellungen → Beitragsjahr wählen → erneut „Jahreslauf planen …“
+  (der Probelauf zeigt nur die noch fehlenden Sollstellungen, z. B. halber Beitrag bei Eintritt ab 01.07.) → „Sollstellungen
+  anlegen“ → SEPA-Lauf mit „Nur neue Posten“ (nimmt nur, was noch nie eingezogen wurde).
 - **Rechnungen** für Überweiser: Finanzen → Rechnungen → auswählen → Schreiben.
 - **Beitragserhöhung** (nach JHV-Beschluss, vor dem Jahreslauf): Finanzen → Beitragsänderung → Jahr wählen, neue Beträge
   je Beitragsart und je Familien-Pauschale eintragen → „Vorschau berechnen“ (alt/neu je Konto) → „Übernehmen“ →
@@ -77,6 +79,15 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 - **Sollstellungen:** einmal im Jahr „Probelauf“ → „Anlegen“.
 - **SEPA-Lauf:** Probelauf prüfen (Ausschlüsse mit Grund) → „XML erzeugen“ → Datei im Online-Banking hochladen.
   Danach „alle als bezahlt buchen“; Rücklastschriften einzeln mit Grund erfassen (Gebühr automatisch).
+  Mit Vier-Augen-Prinzip gilt die Freigabe nur für genau den geprüften Probelauf und nur für eine Datei – ändert sich
+  danach etwas (Konto, Sollstellung), muss die zweite Person erneut freigeben.
+- **Überweisung buchen:** Sollstellung anklicken → „Bezahlt“ mit eingegangenem Betrag. Weniger als offen = Teilzahlung
+  (Status bleibt, der Rest bleibt offen und wird gemahnt bzw. beim nächsten Einzug nur als Rest eingezogen); mehr = Guthaben
+  (Jahresübersicht und Zahlungshistorie, Spalte „Guthaben“).
+- **Mahnungen:** Einzugsstand → „Mahnungen erstellen“ nimmt nur fällige Posten (Rücklastschrift, gemahnt, Widerspruch oder
+  offen mit vergangenem Einzugsdatum). Die Mahnung trägt die nächste Stufe („1. Mahnung“); danach die Sollstellung auf
+  „gemahnt“ buchen.
+- **Neuer Kontoinhaber** (Lastschrift): nur mit neuer Mandatsreferenz und neuem Mandatsdatum speicherbar.
 - IBANs werden nur maskiert angezeigt; „aufdecken“ wird protokolliert.
 
 ## Mitgliederverwaltung / Vorstand

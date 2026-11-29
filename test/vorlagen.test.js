@@ -38,12 +38,17 @@ test('Werte: Beträge/Datum deutsch, IBAN nur maskiert, Gläubiger-ID-Platzhalte
   const w = V.werte({
     mitglied: { vorname: 'Josef', nachname: 'Bauer', mitgliedsnummer: '0873', geburtsdatum: '1951-01-09' },
     konto: { iban: 'DE22740500000012345678', iban_maskiert: 'DE22 •••• 5678', mandatsreferenz: 'TSV-1986-0873', kontoinhaber_name: 'Bauer, Josef' },
-    sollstellung: { jahr: 2026, soll_betrag: 1234.5, gebuehr: 5, ist_betrag: 0, mahnstufe: 2, einzugsdatum: '2026-02-15' },
+    sollstellung: { jahr: 2026, status: 'gemahnt', soll_betrag: 1234.5, gebuehr: 5, ist_betrag: 0, mahnstufe: 2, einzugsdatum: '2026-02-15' },
     heute: '2026-10-25', konfig: { verein_glaeubiger_id: 'DE00ZZZ00000000000' }
   });
   assert.strictEqual(w.betrag, '1.234,50 €');
   assert.strictEqual(w.offen, '1.239,50 €');
   assert.strictEqual(w.mahnstufe, '2');
+  // F-0705: noch nicht gemahnt (Stufe 0) → erste Mahnung „1.“, nach Rücklastschrift ebenso; Stufe 1 offen → nächste „2.“
+  const stufe = s => V.werte({ mitglied: {}, sollstellung: Object.assign({ jahr: 2027, soll_betrag: 100 }, s), heute: '2026-11-29' }).mahnstufe;
+  assert.strictEqual(stufe({ status: 'offen', mahnstufe: 0 }), '1');
+  assert.strictEqual(stufe({ status: 'ruecklastschrift', mahnstufe: 0 }), '1');
+  assert.strictEqual(stufe({ status: 'ruecklastschrift', mahnstufe: 1 }), '2');
   assert.strictEqual(w.einzugsdatum, '15.02.2026');
   assert.strictEqual(w.faellig_am, '08.11.2026');
   assert.strictEqual(w.iban_maskiert, 'DE22 •••• 5678');

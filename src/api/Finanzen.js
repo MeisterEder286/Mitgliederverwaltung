@@ -106,8 +106,10 @@ function apiFinanzenSepaProbelauf(jahr, einzugsdatum, modus) {
 }
 
 /** Vier-Augen-Freigabe des Probelaufs. */
-function apiFinanzenSepaFreigeben(jahr) {
-  return Api.ausfuehren('apiFinanzenSepaFreigeben', 'sepa_lauf', function (ktx) { return Finanzen.sepaFreigeben(ktx, finanzenZahl_(jahr)); });
+function apiFinanzenSepaFreigeben(jahr, einzugsdatum, modus) {
+  return Api.ausfuehren('apiFinanzenSepaFreigeben', 'sepa_lauf', function (ktx) {
+    return Finanzen.sepaFreigeben(ktx, finanzenZahl_(jahr), einzugsdatum || null, modus === 'erneut' ? 'erneut' : 'neu');
+  });
 }
 
 /** SEPA-Datei pain.008.001.08 erzeugen (vermerkt Sequenz/Einzugsdatum in den Sollstellungen). */

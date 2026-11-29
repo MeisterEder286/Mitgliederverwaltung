@@ -129,13 +129,25 @@ test('Konto anlegen/ändern: Feldfehler, Mandatsreferenz eindeutig, IBAN-Änderu
   assert.ok(geaendert.hinweise.some(h => /Mandatsänderung/.test(h)));
   // veraltete Version → Konflikt
   assert.strictEqual(fehlerArt(g.apiFinanzenKontoSpeichern(neu.konto_id, 1, { bemerkung: 'x' })).art, 'konflikt');
-  // Neuer Inhaber → Hinweis neues Mandat
-  const inh = ok(g.apiFinanzenKontoSpeichern(neu.konto_id, 2, { kontoinhaber_name: 'Test, Tom' }));
+  // Neuer Inhaber ohne neues Mandat → Feldfehler (F-0701: sonst zöge der nächste Lauf mit dem alten Mandat ein)
+  const ohneMandat = fehlerArt(g.apiFinanzenKontoSpeichern(neu.konto_id, 2, { kontoinhaber_name: 'Test, Tom' }));
+  assert.deepStrictEqual(ohneMandat.felder.map(x => x.feld).sort(), ['mandatsdatum', 'mandatsreferenz']);
+  const nurRef = fehlerArt(g.apiFinanzenKontoSpeichern(neu.konto_id, 2, { kontoinhaber_name: 'Test, Tom', mandatsreferenz: 'TSV-2026-T2' }));
+  assert.deepStrictEqual(nurRef.felder.map(x => x.feld), ['mandatsdatum']);
+  assert.strictEqual(objekte(f, 'Beitragskonto').find(k => k.beitragskonto_id === neu.konto_id).kontoinhaber_name, 'Test, Tina');
+  // Neuer Inhaber mit neuem Mandat → Hinweis, FRST beim nächsten Einzug
+  const inh = ok(g.apiFinanzenKontoSpeichern(neu.konto_id, 2, { kontoinhaber_name: 'Test, Tom', mandatsreferenz: 'TSV-2026-T2', mandatsdatum: '2026-02-01' }));
   assert.ok(inh.hinweise.some(h => /neues, unterschriebenes Mandat/.test(h)));
   assert.ok(!objekte(f, 'Beitragskonto').find(k => k.beitragskonto_id === neu.konto_id).iban_vorher, 'neuer Inhaber: keine Mandatsänderung');
 
+  // F-0709: Land der Rechnungsanschrift nur als ISO-Code
+  const land = fehlerArt(g.apiFinanzenKontoSpeichern(neu.konto_id, 3, { abw_strasse: 'Postfach', abw_plz: '6020', abw_ort: 'Innsbruck', abw_land: 'Österreich' }));
+  assert.deepStrictEqual(land.felder.map(x => x.feld), ['abw_land']);
+  const at = ok(g.apiFinanzenKontoSpeichern(neu.konto_id, 3, { abw_strasse: 'Postfach', abw_plz: '6020', abw_ort: 'Innsbruck', abw_land: ' at ' }));
+  assert.strictEqual(objekte(f, 'Beitragskonto').find(k => k.beitragskonto_id === at.konto_id).abw_land, 'AT');
+
   const kassier = als(KASSIER, tabsVon(f));
-  assert.strictEqual(fehlerArt(kassier.g.apiFinanzenKontoSpeichern(neu.konto_id, 3, { bemerkung: 'x' })).art, 'zugriff');
+  assert.strictEqual(fehlerArt(kassier.g.apiFinanzenKontoSpeichern(neu.konto_id, 4, { bemerkung: 'x' })).art, 'zugriff');
 });
 
 test('Guards: Konto mit aktiven Personen nicht stilllegbar; Gemeinschaft nur gemeinsam umhängen', () => {
@@ -218,6 +230,35 @@ test('Zahlungsstatus: Rücklastschrift mit Standardgebühr, unzulässiger Überg
   assert.match(fehlerArt(g.apiFinanzenSollstellungStatus(s.sollstellung_id, st.aktualisiert.sollstellungen[0].version, { art: 'bezahlt' })).meldung, /nicht möglich/);
 });
 
+test('Teilzahlung/Überzahlung (F-0702): Rest bleibt offen und wird nur als Rest eingezogen, Überzahlung als Guthaben', () => {
+  const mv = als(MV, verein(GUELTIG)); ok(mv.g.apiFinanzenSollstellungAnlegen(2027));
+  const k = als(KASSIER, tabsVon(mv.f));
+  const imLauf = new Set(ok(k.g.apiFinanzenSepaProbelauf(2027)).posten.map(p => p.konto));
+  const soll = objekte(k.f, 'Sollstellung').filter(s => s.jahr === 2027 && s.status === 'offen');
+  const a = soll.find(s => imLauf.has(s.beitragskonto_id) && s.soll_betrag >= 50);
+  const b = soll.find(s => s !== a && s.soll_betrag >= 50);
+  // Teilzahlung: Status bleibt offen, Ist summiert sich
+  const t1 = ok(k.g.apiFinanzenSollstellungStatus(a.sollstellung_id, a.version, { art: 'bezahlt', betrag: 30, datum: '2026-11-20' })).aktualisiert.sollstellungen[0];
+  assert.strictEqual(t1.status, 'offen');
+  assert.strictEqual(t1.ist_betrag, 30);
+  const hist = ok(k.g.apiFamilieKontohistorie(a.beitragskonto_id)).jahre.find(j => j.jahr === 2027);
+  assert.strictEqual(hist.offen, a.soll_betrag - 30);
+  assert.strictEqual(ok(k.g.apiFinanzenUebersicht(2027)).einzugsstand.offen_betrag > 0, true);
+  // SEPA zieht nur den Rest ein
+  const pl = ok(k.g.apiFinanzenSepaProbelauf(2027));
+  assert.strictEqual(pl.posten.find(p => p.konto === a.beitragskonto_id).betrag, a.soll_betrag - 30);
+  // zweite Teilzahlung deckt den Rest → bezahlt
+  const t3 = ok(k.g.apiFinanzenSollstellungStatus(a.sollstellung_id, t1.version, { art: 'bezahlt', betrag: a.soll_betrag - 30, datum: '2026-11-21' })).aktualisiert.sollstellungen[0];
+  assert.strictEqual(t3.status, 'bezahlt');
+  assert.strictEqual(t3.ist_betrag, a.soll_betrag);
+  // Überzahlung → bezahlt mit Guthaben
+  const u = ok(k.g.apiFinanzenSollstellungStatus(b.sollstellung_id, b.version, { art: 'bezahlt', betrag: b.soll_betrag + 10 })).aktualisiert.sollstellungen[0];
+  assert.strictEqual(u.status, 'bezahlt');
+  const hb = ok(k.g.apiFamilieKontohistorie(b.beitragskonto_id)).jahre.find(j => j.jahr === 2027);
+  assert.strictEqual(hb.guthaben, 10);
+  assert.ok(ok(k.g.apiFinanzenJahresuebersicht()).jahre.find(j => j.jahr === 2027).guthaben >= 10);
+});
+
 test('SEPA: Probelauf ohne Klartext-IBAN, Datei nur mit gültigem Gläubiger, XSD-valide, Vermerke, Sammelbuchung', () => {
   const ohneKonto = verein();
   const x = als(MV, ohneKonto);
@@ -268,6 +309,30 @@ test('Vier-Augen-Prinzip: Freigabe durch andere Person erforderlich', () => {
   ok(k.g.apiFinanzenSepaFreigeben(2027));
   const mv2 = als(MV, tabsVon(k.f));
   assert.ok(ok(mv2.g.apiFinanzenSepaXml(2027)).anzahl > 0);
+  // F-0706: Freigabe ist verbraucht – eine zweite Datei braucht eine neue Freigabe
+  assert.strictEqual(ok(mv2.g.apiFinanzenSepaProbelauf(2027, null, 'erneut')).freigabe.freigegeben, false);
+  assert.match(fehlerArt(mv2.g.apiFinanzenSepaXml(2027, null, 'erneut')).meldung, /zweiten Person/);
+});
+
+test('Vier-Augen (F-0706): Freigabe gilt nur für genau den geprüften Lauf', () => {
+  const tabs = verein(Object.assign({ sepa_vier_augen: 'ja' }, GUELTIG));
+  const mv = als(MV, tabs);
+  ok(mv.g.apiFinanzenSollstellungAnlegen(2027));
+  const k = als(KASSIER, tabsVon(mv.f));
+  const fr = ok(k.g.apiFinanzenSepaFreigeben(2027));
+  assert.match(fr.kennung, /^\d+ Posten · .* · #[0-9a-f]+$/);
+  // Nach der Freigabe ändert MV eine IBAN → Lauf ist ein anderer
+  const mv2 = als(MV, tabsVon(k.f));
+  assert.strictEqual(ok(mv2.g.apiFinanzenSepaProbelauf(2027)).freigabe.passt, true);
+  const pl = ok(mv2.g.apiFinanzenSepaProbelauf(2027));
+  const konto = objekte(mv2.f, 'Beitragskonto').find(x => x.beitragskonto_id === pl.posten[0].konto);
+  ok(mv2.g.apiFinanzenKontoSpeichern(konto.beitragskonto_id, konto.version, { iban: 'DE02120300000000202051' }));
+  assert.strictEqual(ok(mv2.g.apiFinanzenSepaProbelauf(2027)).freigabe.passt, false);
+  assert.match(fehlerArt(mv2.g.apiFinanzenSepaXml(2027)).meldung, /seit der Freigabe geändert/);
+  // neue Freigabe durch den Kassier → Datei geht
+  const k2 = als(KASSIER, tabsVon(mv2.f));
+  ok(k2.g.apiFinanzenSepaFreigeben(2027));
+  assert.ok(ok(als(MV, tabsVon(k2.f)).g.apiFinanzenSepaXml(2027)).anzahl > 0);
 });
 
 test('Klärliste, Tarifwechsel (nur MV übernimmt), Buchhaltungsexport protokolliert', () => {

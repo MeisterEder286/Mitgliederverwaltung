@@ -248,7 +248,7 @@
     var u = d.uebergaenge;
     ziel.appendChild(A.el('p', 'Aktive Mitglieder, die ' + d.uebergang_jahr + ' 18, 19 oder 65 Jahre alt werden – mit aktueller und künftiger Beitragsart (Wechsel zum Jahreswechsel).', { className: 'leise' }));
     if (A.darf('mitglied_bearbeiten') && A.ansichten.finanzen) {
-      ziel.appendChild(A.knopf('Tarifwechsel in Finanzen öffnen', function () { A.zeige('finanzen'); }, 'zweit klein'));
+      ziel.appendChild(A.knopf('Tarifwechsel in Finanzen öffnen', function () { A.zeige('finanzen', { reiter: 'tarifwechsel' }); }, 'zweit klein'));
     }
     abschnitt(ziel, 'Altersübergänge ' + d.uebergang_jahr, 'Altersuebergaenge_' + d.uebergang_jahr, [
       { feld: 'wird', titel: 'wird', zahl: true },

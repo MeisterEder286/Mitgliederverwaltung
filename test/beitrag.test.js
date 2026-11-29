@@ -49,7 +49,10 @@ test('Beitragsänderung ab 2027: Vorschau je Konto, Felder mit Stichtag, früher
     festbetraege: [{ alt: 180, neu: 200 }]
   }));
   assert.deepStrictEqual(r.fehler, []);
-  assert.deepStrictEqual(r.arten, [{ beitragsart_id: 1, bezeichnung: 'Erwachsene', alt: 100, neu: 110 }], 'unveränderte Jugend fehlt');
+  // unveränderte Jugend fehlt; die Regel „Familienbeitrag“ (bisher 180) zieht mit der Pauschale 180 → 200 mit (F-0707)
+  assert.deepStrictEqual(r.arten, [{ beitragsart_id: 1, bezeichnung: 'Erwachsene', alt: 100, neu: 110 },
+    { beitragsart_id: 4, bezeichnung: 'Familienbeitrag', alt: 180, neu: 200, mit_pauschale: true }]);
+  assert.deepStrictEqual(r.aenderungen.Beitragsart[4], { betrag: 200, betrag_vorher: 180, gueltig_ab: '2027-01-01' });
   assert.deepStrictEqual(r.gemeinschaften.map(x => [x.beitragsgemeinschaft_id, x.alt, x.neu]), [[1, 180, 200]]);
   assert.deepStrictEqual(r.aenderungen.Beitragsart[1], { betrag: 110, betrag_vorher: 100, gueltig_ab: '2027-01-01' });
   assert.deepStrictEqual(r.aenderungen.Beitragsgemeinschaft[1], { festbetrag: 200, festbetrag_vorher: 180, festbetrag_ab: '2027-01-01' });

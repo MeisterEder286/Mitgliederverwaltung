@@ -221,12 +221,14 @@ var Korrespondenz = (function () {
         if (alM) ansprechpartner = [alM.vorname, alM.nachname].filter(Boolean).join(' ');
       }
     }
-    // Beitragsänderung: Jahressoll des Kontos im Vorjahr und im Briefjahr (nur mit Finanzsicht)
+    // Beitragsänderung: voller Jahresbeitrag des Kontos im Vorjahr und im Briefjahr (nur mit Finanzsicht). Ohne
+    // anteilige Kürzung – sonst stünde bei Eintritt im 2. Halbjahr „bisher 50 €“ statt des Jahresbeitrags.
     var aenderung = null;
     if (anlass === 'Beitragsänderung' && k && jahr) {
+      var vollJahr = { konfig: Object.assign({}, b.konfig || {}, { beitrag_anteilig: 'nein' }) };
       aenderung = Beitrag.mitIndex(d, function () {
-        return { bisher: Beitrag.sollJeKonto(e.konto.beitragskonto_id, d, jahr - 1, { konfig: b.konfig || {} }).betrag,
-          neu: Beitrag.sollJeKonto(e.konto.beitragskonto_id, d, jahr, { konfig: b.konfig || {} }).betrag };
+        return { bisher: Beitrag.sollJeKonto(e.konto.beitragskonto_id, d, jahr - 1, vollJahr).betrag,
+          neu: Beitrag.sollJeKonto(e.konto.beitragskonto_id, d, jahr, vollJahr).betrag };
       });
     }
     var geb = e.mitglied ? e.mitglied.geburtsdatum : null;   // Alter steuert die Anschrift (Vertretung) – kein Feldinhalt
