@@ -126,3 +126,39 @@ test('Test-Umgebung: Schalter gesetzt, aber Rolle fehlt → Grund wird angezeigt
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-1304/F-0211: direkter Link auf eine Ansicht ohne Recht zeigt „Kein Zugriff“ statt leerem Rahmen/Formular', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Abteilungsleiter', breite: 1280 });
+  try {
+    const p = ui.page;
+    const id = await p.evaluate(() => App.daten.liste('mitglieder')[0].mitglied_id);
+    for (const [k, prm] of [['verwaltung', null], ['dashboard', null], ['messwerte', null], ['mitglied_bearbeiten', { id }]]) {
+      const vorher = ui.aufrufe.length;
+      await ui.oeffne(k, prm);
+      await p.locator('#inhalt', { hasText: 'Kein Zugriff: Für diese Ansicht fehlt Ihnen die Berechtigung.' }).waitFor();
+      assert.strictEqual(await p.locator('#inhalt form, #inhalt table').count(), 0, k + ': kein Formular, keine Tabelle');
+      assert.strictEqual(ui.aufrufe.length, vorher, k + ': kein Serveraufruf');
+    }
+    await p.getByRole('button', { name: 'Zur Startseite' }).click();
+    await p.waitForFunction(() => App.aktuell().schluessel === 'start');
+    // erlaubte Ansichten unverändert
+    await ui.oeffne('nachweise');
+    assert.strictEqual(await p.locator('#inhalt', { hasText: 'Kein Zugriff: Für diese Ansicht' }).count(), 0);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
+test('F-1306: Stammdaten speichern zeigt „Gespeichert.“', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  try {
+    const p = ui.page;
+    await ui.oeffne('verwaltung', { reiter: 'stammdaten' });
+    await p.getByRole('cell', { name: 'Fußball', exact: true }).first().click();
+    await p.locator('dialog').getByLabel('Bemerkung').fill('geprüft');
+    await p.locator('dialog').getByRole('button', { name: 'Speichern' }).click();
+    await ui.ruhig();
+    await p.locator('#meldung:not([hidden])', { hasText: 'Gespeichert.' }).waitFor();
+    assert.strictEqual(ui.objekte('Abteilung').find(a => a.bezeichnung === 'Fußball').bemerkung, 'geprüft');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

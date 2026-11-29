@@ -91,3 +91,22 @@ test('Neues Mitglied: Anrede → Geschlecht, PLZ → Ort, Verweis auf den Beitri
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-1307: Anteil je Geschlecht mit Dezimalkomma (Bildschirm und CSV)', async () => {
+  const fs = require('fs');
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('auswertungen');
+    await p.waitForSelector('text=aktive Mitglieder');
+    const abschnitt = p.locator('#inhalt section, #inhalt .karte, #inhalt div', { hasText: 'Geschlecht (aktive Mitglieder)' }).last();
+    const text = await p.locator('#inhalt').innerText();
+    assert.match(text, /\d+,\d %/, 'Anteil mit Komma');
+    assert.doesNotMatch(text, /\d+\.\d %/, 'kein Dezimalpunkt');
+    await abschnitt.getByRole('button', { name: 'CSV' }).first().click();
+    await ui.downloadsFertig();
+    const csv = fs.readFileSync(ui.downloads.find(d => d.name === 'Geschlecht.csv').pfad, 'utf8');
+    assert.doesNotMatch(csv, /\d\.\d %/);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

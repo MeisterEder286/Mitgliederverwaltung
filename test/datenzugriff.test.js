@@ -387,3 +387,34 @@ test('anhaengen ohneDatenpruefung: veraltete Auswahlliste blockiert den Eintrag 
   g.DB.anhaengen(neu, [[23, 'fehler']], undefined, { ohneDatenpruefung: true });
   assert.deepStrictEqual(neu.st.geschrieben, [[23, 'fehler']]);
 });
+
+test('F-1301: umbenannte Spalte → Fehler-Nr. und Protokoll „fehler“, nichts gespeichert, kein „geändert“-Eintrag', () => {
+  const { erzeugeVerein } = require('./daten/generator');
+  const MV = 'verwaltung@tsv-ergoldsbach.de';
+  const objekte = (f, tab) => { const d = f.daten(tab); return d.slice(1).map(z => Object.fromEntries(d[0].map((k, i) => [k, z[i]]))); };
+  // optionale Spalte (titel) umbenannt: Lesen geht, Schreiben in die fehlende Spalte bricht ab
+  const tabs = erzeugeVerein({ seed: 1, mitglieder: 40 }).tabs;
+  tabs.Mitglied[0][tabs.Mitglied[0].indexOf('titel')] = 'Titel (alt)';
+  const f = erzeugeFakes({ tabs, email: MV, eigentuemer: MV });
+  const g = ladeProjekt(f.globale);
+  const m = objekte(f, 'Mitglied')[0];
+  const vorher = f.daten('_Protokoll').length;
+  const a = rein(g.apiMitgliedSpeichern(m.mitglied_id, m.version, { titel: 'Dr.', ort: 'Landshut' }));
+  assert.strictEqual(a.ok, false);
+  assert.strictEqual(a.fehler.art, 'intern');
+  assert.match(a.fehler.meldung, /Fehler-Nr\. [A-Z0-9]+/);
+  const nach = objekte(f, 'Mitglied')[0];
+  assert.strictEqual(nach.ort, m.ort, 'nichts geschrieben');
+  assert.strictEqual(nach.version, m.version);
+  const neu = objekte(f, '_Protokoll').slice(vorher - 1);
+  assert.ok(neu.some(p => p.aktion === 'fehler' && p.datensatz_id === a.fehler.nr && /fehlen Spalten: titel/.test(p.kommentar)), JSON.stringify(neu));
+  assert.ok(!neu.some(p => p.aktion === 'geändert'), 'kein Protokoll für nicht Gespeichertes');
+  // Pflichtspalte (nachname) umbenannt: schon das Lesen bricht mit Fehler-Nr. ab statt Personen ohne Namen zu zeigen
+  const tabs2 = erzeugeVerein({ seed: 1, mitglieder: 40 }).tabs;
+  tabs2.Mitglied[0][tabs2.Mitglied[0].indexOf('nachname')] = 'Nachname (alt)';
+  const f2 = erzeugeFakes({ tabs: tabs2, email: MV, eigentuemer: MV });
+  const s = rein(ladeProjekt(f2.globale).apiSnapshot(['kern']));
+  assert.strictEqual(s.ok, false);
+  assert.strictEqual(s.fehler.art, 'intern');
+  assert.ok(objekte(f2, '_Protokoll').some(p => p.aktion === 'fehler' && /fehlen Spalten: nachname/.test(p.kommentar)));
+});

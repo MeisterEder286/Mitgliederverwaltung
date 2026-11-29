@@ -47,6 +47,8 @@ var Finanzen = (function () {
     var v = k[schluessel];
     return v === undefined || v === null ? '' : String(v);
   }
+  /** Vier-Augen-Schalter tolerant lesen („Ja“, „ ja “): ein Schreibfehler darf die Sicherung nicht still abschalten (F-1302). */
+  function vierAugenAn(k) { return konfigWert(k, 'sepa_vier_augen').trim().toLowerCase() === 'ja'; }
 
   function beitragsjahr(k) {
     var j = Number(konfigWert(k, 'beitragsjahr'));
@@ -134,7 +136,7 @@ var Finanzen = (function () {
         jahre: Object.keys(jahre).map(Number).sort(function (a, b) { return b - a; }),
         einzugsstand: stand, konten: konten,
         klaerliste: { fehler: klaer.filter(function (e) { return e.schwere === 'fehler'; }).length, warnungen: klaer.filter(function (e) { return e.schwere !== 'fehler'; }).length },
-        vier_augen: konfigWert(k, 'sepa_vier_augen') === 'ja'
+        vier_augen: vierAugenAn(k)
       };
     });
   }
@@ -676,7 +678,7 @@ var Finanzen = (function () {
     var g = glaeubiger(x.konfig);
     var pruef = Sepa.pruefeFuerDatei(l.posten.length ? l : { posten: [{ betrag: 1, einzugsdatum: '2000-01-01', mandatsreferenz: 'X', konto: 0 }] }, g)
       .filter(function (t) { return !/^Konto /.test(t); });
-    var vierAugen = konfigWert(x.konfig, 'sepa_vier_augen') === 'ja';
+    var vierAugen = vierAugenAn(x.konfig);
     return {
       jahr: jahr, anzahl: l.anzahl, summe: l.summe, je_sequenz: jeSeq,
       posten: Sepa.kontrollliste(l), ausgeschlossen: l.ausgeschlossen,
@@ -709,7 +711,7 @@ var Finanzen = (function () {
     return DB.mitSperre(function () {
       var x = daten();
       jahr = jahrPruefen(jahr, x.konfig);
-      var vierAugen = konfigWert(x.konfig, 'sepa_vier_augen') === 'ja';
+      var vierAugen = vierAugenAn(x.konfig);
       var l = laufMitIban(x, jahr, einzugsdatum, modus);
       if (vierAugen) {
         var f = freigabe(jahr);

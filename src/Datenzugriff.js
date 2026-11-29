@@ -193,6 +193,11 @@ var DB = (function () {
       var kopf = werte[0].map(function (k) { return String(k).trim(); });
       var fehlend = tabSchema(tab).spalten.filter(function (sp) { return kopf.indexOf(sp.name) < 0; });
       if (fehlend.length) {
+        // ID- und Pflichtspalten fehlen (z. B. Kopfzeile im Sheet umbenannt): nicht still mit leeren Werten weiterarbeiten,
+        // sondern abbrechen → Fehler-Nr. und Eintrag „fehler“ im _Protokoll (Befund F-1301). Optionale Spalten nur warnen;
+        // geschrieben wird in eine fehlende Spalte nie (pruefeSpalten).
+        var pflicht = fehlend.filter(function (s) { return s.name === tabSchema(tab).idSpalte || s.pflicht === 'PK' || s.pflicht === 'ja'; });
+        if (pflicht.length) throw intern('In ' + tab + ' fehlen Spalten: ' + pflicht.map(function (s) { return s.name; }).join(', ') + ' – Kopfzeile prüfen (Setup).');
         console.warn('DB.lese: In ' + tab + ' fehlen Spalten: ' + fehlend.map(function (s) { return s.name; }).join(', '));
       }
       ergebnis[tab] = werte.slice(1).filter(function (z) { return !zeileLeer(z); })
@@ -368,6 +373,16 @@ var DB = (function () {
     return tabSchema(tab).spalten.some(function (sp) { return sp.name === name; });
   }
 
+  /**
+   * Vor jedem Schreiben: Jedes Feld des Datensatzes, das laut Schema existiert, muss eine Spalte im Blatt haben – sonst
+   * ginge der Wert still verloren und das Protokoll behauptete eine Änderung (Befund F-1301). Wirft einen internen
+   * Fehler (Fehler-Nr., Protokoll „fehler“); geschrieben wird nichts.
+   */
+  function pruefeSpalten(tab, kopf, obj) {
+    var fehlend = Object.keys(obj || {}).filter(function (k) { return hatSpalte(tab, k) && kopf.indexOf(k) < 0; });
+    if (fehlend.length) throw intern('In ' + tab + ' fehlen Spalten: ' + fehlend.join(', ') + ' – nichts gespeichert, Kopfzeile prüfen (Setup).');
+  }
+
   // _Konfig-Zeilen, gelesen unter der laufenden Sperre: Weitere Zähler derselben Sperre (z. B. Mitglied, Zeitraum,
   // Zugehörigkeit beim Anlegen) kommen ohne erneutes Lesen aus. Wer _Konfig an diesen Hilfen vorbei schreibt
   // (Konfig.setze, Einstellungen), ruft konfigVergessen().
@@ -489,6 +504,7 @@ var DB = (function () {
     if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
     var b = blatt(tab);
     var kopf = kopfLesen(b);
+    pruefeSpalten(tab, kopf, neu);
     var zeile = Werte.objektZuZeile(kopf, neu, tab);
     b.appendRow(zeile);
     sheetsAufrufe++;
@@ -525,6 +541,7 @@ var DB = (function () {
     if (hatSpalte(tab, 'version')) neu.version = Number(alt.version || 0) + 1;
     if (hatSpalte(tab, 'geaendert_am')) neu.geaendert_am = jetzt();
     if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
+    pruefeSpalten(tab, kopf, neu);
     var zeile = Werte.objektZuZeile(kopf, neu, tab, alteZeile);
     b.getRange(nr, 1, 1, kopf.length).setValues([zeile]);
     sheetsAufrufe++;
@@ -675,6 +692,7 @@ var DB = (function () {
       if (hatSpalte(tab, 'version')) neu.version = 1;
       if (hatSpalte(tab, 'geaendert_am')) neu.geaendert_am = zeit;
       if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
+      pruefeSpalten(tab, kopf, neu);
       return Werte.objektZuZeile(kopf, neu, tab);
     });
     anhaengen(b, zeilen);
@@ -730,6 +748,7 @@ var DB = (function () {
       if (hatSpalte(tab, 'version')) neu.version = Number(alt.version || 0) + 1;
       if (hatSpalte(tab, 'geaendert_am')) neu.geaendert_am = zeit;
       if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
+      pruefeSpalten(tab, kopf, neu);
       neueZeilen[i] = Werte.objektZuZeile(kopf, neu, tab, basisZeile);
       geaendert[i] = true;
       ergebnis.push({ alt: alt, neu: Werte.zeileZuObjekt(kopf, neueZeilen[i], tab), diff: d });

@@ -74,3 +74,22 @@ test('N1/N5: Export-Vermerk ohne Freitext, BLSV-CSV mit Escaping', () => {
   const csv = g.Blsv.csv({ sportarten: [{ sportart: '=Fußball;Herren' }], verein: {} });
   assert.ok(csv.includes('"\'=Fußball;Herren"'), csv);
 });
+
+test('F-1305: Abweisung im Zeilenschnitt (fremde Abteilung) steht als „abgewiesen“ im Protokoll – genau einmal', () => {
+  const { f, g } = als('Abteilungsleiter');
+  const prot = () => { const d = f.daten('_Protokoll'); return d.slice(1).map(z => Object.fromEntries(d[0].map((k, i) => [k, z[i]]))).filter(p => p.aktion === 'abgewiesen'); };
+  const fd = f.daten('Funktion'), k = fd[0];
+  const fremd = fd.slice(1).find(z => z[k.indexOf('abteilung_id')] && z[k.indexOf('abteilung_id')] !== 1);
+  const vorher = prot().length;
+  const a = rein(g.apiFunktionAendern(fremd[k.indexOf('funktion_id')], fremd[k.indexOf('version')], { bemerkung: 'x' }));
+  assert.strictEqual(a.ok, false);
+  assert.strictEqual(a.fehler.art, 'zugriff');
+  const neu = prot().slice(vorher);
+  assert.strictEqual(neu.length, 1, JSON.stringify(neu));
+  assert.match(neu[0].kommentar, /funktion_bearbeiten – apiFunktionAendern/);
+  assert.strictEqual(neu[0].benutzer_email, 'fussball@tsv-ergoldsbach.de');
+  // Abweisung schon in der Rollenprüfung: weiterhin genau ein Eintrag (von Zugriff.pruefe)
+  const v2 = prot().length;
+  assert.strictEqual(rein(g.apiFinanzenUebersicht(2026)).fehler.art, 'zugriff');
+  assert.strictEqual(prot().length - v2, 1);
+});

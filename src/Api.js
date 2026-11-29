@@ -59,6 +59,14 @@ var Api = (function () {
       var art = Fehler.artVon(e);
       if (art) {
         antwort = { ok: false, fehler: { art: art, meldung: e.meldung } };
+        // Rollenprüfung bestanden (ktx gesetzt), aber im Zeilenschnitt abgewiesen (z. B. fremde Abteilung): ebenfalls
+        // protokollieren (A10, Befund F-1305). Abweisungen der Rollenprüfung schreibt Zugriff.pruefe selbst (ktx dort null).
+        if (art === 'zugriff' && ktx) {
+          try {
+            Protokoll.schreibe(ktx, [{ aktion: 'abgewiesen', tabelle: 'Benutzer', datensatz_id: '-',
+              kommentar: aktion + ' – ' + name + ' (außerhalb des eigenen Bereichs)' }]);
+          } catch (e4) { /* Protokollfehler darf die Abweisung nicht verhindern */ }
+        }
         // Bei Versionskonflikt KEINEN Datensatz mitschicken: er wäre nicht nach Rolle geschnitten (bei Beitragskonto
         // stünde die IBAN im Klartext darin – Befund H2). Der Browser lädt den Snapshot ohnehin neu (App.ladeNeu).
         if (e.felder) antwort.fehler.felder = sauber(e.felder);

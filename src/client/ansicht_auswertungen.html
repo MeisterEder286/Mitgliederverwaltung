@@ -162,7 +162,7 @@
     ]));
     var ge = g.geschlecht;
     var gz = [{ t: 'männlich', n: ge.maennlich }, { t: 'weiblich', n: ge.weiblich }, { t: 'divers', n: ge.divers }, { t: 'ohne Angabe', n: ge.ohne_angabe }]
-      .map(function (x) { return { geschlecht: x.t, anzahl: x.n, anteil: g.status.aktiv ? Math.round(x.n / g.status.aktiv * 1000) / 10 + ' %' : '–' }; });
+      .map(function (x) { return { geschlecht: x.t, anzahl: x.n, anteil: g.status.aktiv ? String(Math.round(x.n / g.status.aktiv * 1000) / 10).replace('.', ',') + ' %' : '–' }; });
     abschnitt(ziel, 'Geschlecht (aktive Mitglieder)', 'Geschlecht', [{ feld: 'geschlecht', titel: 'Geschlecht' }, { feld: 'anzahl', titel: 'Anzahl', zahl: true }, { feld: 'anteil', titel: 'Anteil', zahl: true }], gz);
     abschnitt(ziel, 'Abteilungen (laufende Zugehörigkeiten)', 'Abteilungen', [
       { feld: 'bezeichnung', titel: 'Abteilung' }, { feld: 'gesamt', titel: 'gesamt', zahl: true }, { feld: 'aktiv', titel: 'aktiv', zahl: true }, { feld: 'passiv', titel: 'passiv', zahl: true }

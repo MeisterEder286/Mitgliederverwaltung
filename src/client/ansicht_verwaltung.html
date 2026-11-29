@@ -167,8 +167,8 @@
         return A.rufe.apply(null, [api].concat(args).concat([form.werte(), A.still])).then(function (antwort) {
           A.daten.uebernehme(antwort);
           schliessen();
+          fertig(antwort);   // zuerst neu zeichnen – das Neuzeichnen blendet #meldung aus (Befund F-1306)
           A.meldung((antwort && antwort.hinweis) ? 'Gespeichert. ' + antwort.hinweis : 'Gespeichert.', antwort && antwort.hinweis ? 'hinweis' : 'ok');
-          fertig(antwort);
         }, function (err) {
           if (err.felder) form.setzeFehler(err.felder);
           else if (err.art === 'konflikt') A.meldung('Inzwischen von jemand anderem geändert – bitte neu öffnen.', 'fehler');
