@@ -1058,10 +1058,20 @@
     if (!m) { A.zeige('mitglieder', null, true); return; }
     ziel.appendChild(A.knopf('← Zurück', function () { A.zurueck(); }, 'zweit klein'));
     ziel.appendChild(A.el('h1', A.name(m) + ' bearbeiten'));
-    // Wer Konten bearbeiten darf, wählt den Zahler unten im Abschnitt „Wer zahlt?“ statt über Auswahllisten
-    var mitZahlung = A.sieht('finanz') && A.darf('konto_bearbeiten') && A.daten.geladen('finanzen');
+    // Direkt aufgerufen (Link, Neuladen) fehlen die Konten noch: erst laden, sonst stünden Konto/Gemeinschaft als leere
+    // Auswahl im Formular und Speichern würde sie löschen (F-G02).
+    var finanzGeladen = A.daten.geladen('finanzen');
+    if (A.sieht('finanz') && !finanzGeladen) {
+      var p = A.el('p', 'Lädt Konten …', { className: 'laedt' });
+      ziel.appendChild(p);
+      A.daten.lade('finanzen').then(function () { A.neuZeichnen(); }).catch(function () { p.remove(); A.ladefehler(ziel, 'Die Konten konnten nicht geladen werden.', A.neuZeichnen); });
+      return;
+    }
+    // Wer Konten bearbeiten darf, wählt den Zahler unten im Abschnitt „Wer zahlt?“ statt über Auswahllisten.
+    // Ohne geladene Konten sind Konto/Gemeinschaft nie im Formular (leere Auswahl = Wert gelöscht).
+    var mitZahlung = A.sieht('finanz') && A.darf('konto_bearbeiten') && finanzGeladen;
     var spalten = bearbeitbar('Mitglied', ['mitgliedsnummer', 'sterbedatum', 'adresse_ungueltig', 'adresse_ungueltig_am', 'status']
-      .concat(mitZahlung ? ['beitragskonto_id', 'beitragsgemeinschaft_id'] : []));
+      .concat(mitZahlung || !finanzGeladen ? ['beitragskonto_id', 'beitragsgemeinschaft_id'] : []));
     var f = A.formular(mitGruppen(spalten.map(function (sp) { return feldDef(sp); })), m, { schutz: true });
     var warnung = A.el('div', null, { className: 'mv-warnung', hidden: true });
     ziel.appendChild(warnung);

@@ -530,3 +530,30 @@ test('Zuordnen (Abteilungsleitung) nur mit Nachname: Feldhinweis statt Trefferli
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-G02: Bearbeiten direkt aufgerufen (Konten noch nicht geladen) – Speichern lässt Beitragskonto und Gemeinschaft unverändert', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  try {
+    const p = ui.page;
+    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id && x.beitragsgemeinschaft_id);
+    assert.ok(m, 'Testperson mit Konto und Gemeinschaft');
+    await ui.ruhig();
+    // Zustand wie nach Link/Neuladen: Bereich „finanzen“ (Konten, Gemeinschaften) noch nicht im Browser
+    await p.evaluate(() => {
+      App.daten.bereiche = App.daten.bereiche.filter(b => b !== 'finanzen');
+      ['konten', 'gemeinschaften', 'sollstellungen'].forEach(k => { delete App.daten.snapshot[k]; });
+      App.daten.indexiere();
+    });
+    await ui.oeffne('mitglied_bearbeiten', { id: m.mitglied_id });
+    await p.locator('#inhalt', { hasText: 'Wer zahlt den Beitrag?' }).waitFor();   // erst nach dem Laden der Konten
+    assert.strictEqual(await p.getByLabel('Beitragskonto', { exact: true }).count(), 0, 'keine leere Konto-Auswahl');
+    await p.getByLabel('Titel', { exact: true }).fill('Dr.');
+    await p.locator('#inhalt .knopfleiste button', { hasText: 'Speichern' }).click();
+    await ui.ruhig();
+    const nach = ui.objekte('Mitglied').find(x => x.mitglied_id === m.mitglied_id);
+    assert.strictEqual(nach.titel, 'Dr.');
+    assert.strictEqual(nach.beitragskonto_id, m.beitragskonto_id, 'Beitragskonto unverändert');
+    assert.strictEqual(nach.beitragsgemeinschaft_id, m.beitragsgemeinschaft_id, 'Gemeinschaft unverändert');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

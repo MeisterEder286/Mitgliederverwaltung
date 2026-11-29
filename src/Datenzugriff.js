@@ -86,7 +86,8 @@ var DB = (function () {
       getLastColumn: meta('getLastColumn'),
       getMaxRows: meta('getMaxRows'),
       getMaxColumns: meta('getMaxColumns'),
-      getRange: function (r, c, nr, nc) { return messBereich(b.getRange(r, c, nr, nc), tab); },
+      // Argumente unverändert weiterreichen: getRange(z, s, undefined, undefined) lehnt Apps Script ab (F-G01)
+      getRange: function () { return messBereich(b.getRange.apply(b, arguments), tab); },
       getDataRange: function () { return messBereich(mess('meta', { methode: 'getDataRange', tab: tab }, function () { return b.getDataRange(); }), tab); },
       appendRow: function (z) { mess('schreiben', { methode: 'appendRow', tab: tab, zellen: z.length }, function () { return b.appendRow(z); }); return h; },
       insertRowsAfter: function (n, a) { mess('schreiben', { methode: 'insertRowsAfter', tab: tab }, function () { return b.insertRowsAfter(n, a); }); return h; },

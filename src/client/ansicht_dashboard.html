@@ -110,9 +110,12 @@
 
   // ================================================================== Diagramme
 
+  /** Monate in der Zukunft haben keinen Wert: null, über google.script.run auch fehlend (undefined) – F-G06. */
+  function zahlDa(x) { return typeof x === 'number'; }
+
   /** Liniendiagramm: Bestand je Monat, Vorjahr gestrichelt. Y-Achse ohne Nullpunkt (Verlauf zählt, nicht der Pegel). */
   function verlaufDiagramm(v) {
-    var werte = v.monate.map(function (m) { return m.bestand; }).concat(v.monate.map(function (m) { return m.vorjahr; })).filter(function (x) { return x !== null; });
+    var werte = v.monate.map(function (m) { return m.bestand; }).concat(v.monate.map(function (m) { return m.vorjahr; })).filter(zahlDa);
     var lo = Math.min.apply(null, werte.concat([v.anfang])), hi = Math.max.apply(null, werte.concat([v.anfang]));
     var spanne = Math.max(hi - lo, 4), rand = Math.ceil(spanne * 0.15);
     lo = Math.max(0, lo - rand); hi = hi + rand;
@@ -124,7 +127,7 @@
     monatsachse(svg);
     function linie(feld, farbe, gestrichelt) {
       var pkt = [];
-      v.monate.forEach(function (m, i) { if (m[feld] !== null) pkt.push(xm(i).toFixed(1) + ',' + y(m[feld]).toFixed(1)); });
+      v.monate.forEach(function (m, i) { if (zahlDa(m[feld])) pkt.push(xm(i).toFixed(1) + ',' + y(m[feld]).toFixed(1)); });
       if (pkt.length < 1) return;
       var a = { fill: 'none', stroke: farbe, 'stroke-width': gestrichelt ? 2 : 3, 'stroke-linejoin': 'round' };
       if (gestrichelt) a['stroke-dasharray'] = '5 4';

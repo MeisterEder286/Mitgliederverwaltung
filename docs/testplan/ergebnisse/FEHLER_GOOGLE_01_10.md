@@ -1,0 +1,28 @@
+# Befunde Google-Testumgebung – Block 01 (Google-Punkte) und Block 10 (Mail-Testmodus, Drive-Links)
+
+Test in der echten Test-WebApp (Deployment `AKfycbwZ…` @17 = Stand `main` ff41ef6, Test-Sheet mit `TESTUMGEBUNG = ja`),
+Chrome, Rolle MV (einziger Zugang im Test-Sheet). 29.11.2026, Claude über Claude in Chrome.
+
+## Ergebnisse
+
+| ID | Erg. | Bemerkung |
+|---|---|---|
+| T01-01, T01-02, T01-05 … T01-07, T01-13, Cache nach Rollenänderung | – | Im Test-Sheet gibt es nur den eigenen MV-Zugang; für XX/KA/AL/JL/MR sind weitere Google-Konten der Vereinsdomain nötig. Eigene Rolle nicht umgestellt (Aussperrgefahr) |
+| T01-03 | ✓ Google | Start · Mitglieder · Finanzen · Schreiben · Berichte · Verwaltung |
+| T01-08 | ~ | nativer title-Tooltip per Screenshot nicht sichtbar; Code setzt „Angemeldet als …“ (kern.html) – einmal von Hand prüfen |
+| T01-12 | ✓ Google | `#mitglied/723` in neuem Tab (v16 und v17). Hinweis: Hash-Wechsel im **selben** Tab lädt die App nicht neu (Apps-Script-Rahmen) – kein Fehler |
+| T01-22 | ✓ Google | zwei Tabs, Mitglied 723: zweites Speichern → „Der Datensatz wurde inzwischen von jemand anderem geändert …“, aktuelle Fassung geladen (v16) |
+| T10-17 | – | `mail_test_an` war leer, `mail_aktiv = nein` – Testmodus nicht eingerichtet |
+| T10-21 | ✓ Google | ohne `mail_test_an`: kein Senden-Knopf, Hinweis auf mail_aktiv/mail_test_an (v16) |
+| T10-36 | ✗ Google | Nicht-Drive-Link korrekt abgewiesen; gültiger Drive-Link → interner Fehler → F-G01 |
+| Protokoll (alter Befund aus Runde 1) | ✓ | mit v17 sind die hängenden Einträge nachgetragen (Ursache war das alte Deployment v16 ohne 804298e) |
+
+## Befunde
+
+| ID | Testfall | Schwere | Beschreibung (Schritte → Ist → Soll) | Fehler-Nr. | Ursache / Fix-Vorschlag | Status |
+|---|---|---|---|---|---|---|
+| F-G01 | 10 / T10-36, auch Notizen | **B (kritisch)** | In Google scheitert jedes Anlegen eines Datensatzes, dessen ID-Zähler `next_id_<Tab>` schon in `_Konfig` steht: „Dokument verknüpfen“ und „Notiz hinzufügen“ an Mitglied 723 → interner Fehler. Meldung: „Die Parameter (number,number,null,null) entsprechen nicht der Methodensignatur für SpreadsheetApp.Sheet.getRange. \| Object.getRange (Datenzugriff:89) < zaehlerSetzen (Datenzugriff:422) < neueId (478) < einfuegen (502)“. Im Protokoll dieselbe Meldung bei apiNachweiseErfassen. Soll: Datensatz wird angelegt | S8KFXP, ZRT7C2, BE5B58 | Messhülle `messBlatt.getRange` (src/Datenzugriff.js:89, seit c1d4ff6 vom 15.11.) reicht immer 4 Argumente weiter; bei `getRange(zeile, spalte)` kommen `undefined` an, Apps Script lehnt das ab. Betroffen alle 2-Argument-Aufrufe auf Hüllen-Blättern: zaehlerSetzen (422), reserviereIds (636), ggf. Konfig.js:58, Verwaltung.js:286, Beitritt.js:373. Lokal unbemerkt, weil die Fake-Blätter fehlende Argumente schlucken. **Fix:** `getRange: function () { return messBereich(b.getRange.apply(b, arguments), tab); }`; Test: Fake-getRange, das bei `undefined`-Argumenten wirft | **behoben (lokal)** – Messhülle reicht Argumente per apply weiter; test/hilfe/gas-fakes.js lehnt jetzt wie Apps Script `undefined`-Argumente ab (deckte 80 Testfälle auf), Regressionstest in test/datenzugriff.test.js. In Google erst nach Deployment prüfbar |
+| F-G02 | 01 / Deep-Link `#mitglied_bearbeiten/…` | **A** | `#mitglied_bearbeiten/723` direkt öffnen (neuer Tab/Neuladen) → Formular ohne „Wer zahlt den Beitrag?“, dafür Auswahl „Beitragskonto“ **leer** und „Beitragsgemeinschaft“ „–“ → nur Titel ändern, Speichern → Mitglied hat danach **kein Beitragskonto** mehr (vorher Konto 494). Soll: Konto/Gemeinschaft bleiben unverändert | – | src/client/ansicht_mitglieder.html:1062–1064: `mitZahlung` ist false, solange der Bereich „finanzen“ nicht geladen ist; dann werden `beitragskonto_id`/`beitragsgemeinschaft_id` NICHT ausgeschlossen, ihre Optionen (Liste `konten`) sind leer → Wert '' → null gespeichert. **Fix:** Felder immer ausschließen, wenn sie nicht sinnvoll angezeigt werden können, bzw. vor dem Zeichnen `A.daten.lade('finanzen')` abwarten; zusätzlich serverseitig Kontowechsel nur über den Zahlungsweg zulassen. UI-Test: Bearbeiten ohne geladenen Bereich finanzen, speichern, Konto unverändert. **Testdaten:** Aigner, Bernhard (Nr. 1582, ID 723) wieder Konto 494 zuordnen | **behoben (lokal)** – zeichneBearbeiten lädt die Konten vorher (wie zeichneNeu) und lässt Konto/Gemeinschaft ohne geladene Konten nie ins Formular; UI-Test in test/ui/mitglieder.ui.test.js (scheitert ohne Fix). In Google erst nach Deployment prüfbar |
+| F-G03 | 01 / T01-22, 04 | B | Mitglied bearbeiten → Speichern → Detail zeigt „Diese Person ist nicht (mehr) sichtbar. Gesuchte ID: 723. Geladen: 1202 Personen.“; erst „Daten neu laden“ zeigt den neuen Stand. 4× reproduziert (v16, v17), auch über den normalen Weg Liste → Detail → Bearbeiten. Anzahl bleibt 1202 (Mitglied weder entfernt noch doppelt) – der Index findet es nicht mehr. Lokaler UI-Test (mitglieder.ui.test.js, Speichern + uebernehme) ist grün → Google-spezifisch | – | Ursache offen. Nächster Schritt: Konsole des App-Rahmens (DevTools, Kontext „userCodeAppPanel“) beim Speichern ansehen bzw. `console.warn` in zeichneDetail um `Object.keys(A.daten.index)` und Typ von `mitglied_id` in der Antwort erweitern | offen |
+| F-G04 | 10 / Notizen | C | Bei „Notiz hinzufügen“ (BE5B58) fehlt der Detailtext für die Verwaltung, beim Dokument (ZRT7C2) steht er dabei | BE5B58 | Notiz-API prüfen, ob sie den Fehlerweg von Api.ausfuehren (detail) nutzt | offen |
+| F-G05 | 10 / T10-36 | C | Dokument-Dialog: nach abgewiesenem Nicht-Drive-Link bleibt die Feldmeldung „Nur Links auf Google Drive …“ unter dem korrigierten Link stehen (v16) | – | Feldfehler beim erneuten Speichern zurücksetzen | offen |

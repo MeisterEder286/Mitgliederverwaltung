@@ -74,6 +74,17 @@ test('einfuegen: nur unter Sperre, ID aus _Konfig, version 1, geaendert_*', () =
   assert.strictEqual(zweiter.abteilung_id, 7);
 });
 
+test('F-G01: Messhülle reicht getRange-Argumente unverändert weiter (Apps Script lehnt undefined ab)', () => {
+  const { g } = aufbau();
+  const b = g.DB.blatt('Abteilung');
+  assert.strictEqual(b.getRange(2, 2).getValue(), 'Fußball');   // 2 Argumente – vorher (number,number,null,null)
+  assert.strictEqual(b.getRange(2, 1, 2).getValues().length, 2); // 3 Argumente
+  // Zweites Anlegen nutzt den vorhandenen Zähler next_id_… (zaehlerSetzen → getRange mit 2 Argumenten)
+  const a = g.DB.mitSperre(() => g.DB.einfuegen('Abteilung', { bezeichnung: 'Boule', meldepflichtig: false, aktiv: true }, KTX));
+  const c = g.DB.mitSperre(() => g.DB.einfuegen('Abteilung', { bezeichnung: 'Darts', meldepflichtig: false, aktiv: true }, KTX));
+  assert.strictEqual(c.abteilung_id, a.abteilung_id + 1);
+});
+
 test('einfuegen: Pflichtfelder und Auswahllisten → fachlicher Fehler', () => {
   const { g } = aufbau();
   const e = wirft(() => g.DB.mitSperre(() => g.DB.einfuegen('Abteilungszugehoerigkeit',

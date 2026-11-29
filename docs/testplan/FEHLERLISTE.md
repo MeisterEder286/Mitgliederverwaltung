@@ -17,5 +17,7 @@ Details, Ursache und Fix je Befund in `docs/testplan/ergebnisse/`. Alle zusammen
 | `ergebnisse/FEHLER_07_08_09.md` | 07, 08, 09 | 13 | 2 (F-0701 Mandat bei Inhaberwechsel, F-0702 Teilzahlung) | alle behoben |
 | `ergebnisse/FEHLER_10_11_12.md` | 10, 11, 12 | 12 | 0 | alle behoben (F-1006 = F-0710) |
 | `ergebnisse/FEHLER_13_14.md` | 13, 14 | 10 | 1 (F-1301 stiller Datenverlust bei fehlender Spalte) | alle behoben |
+| `ergebnisse/FEHLER_GOOGLE_01_10.md` | 01, 10 (Google-Testumgebung) | 5 | 1 (F-G02 Beitragskonto geht beim Speichern aus direkt geöffnetem Bearbeiten-Link verloren) + F-G01 kritisch (Anlegen scheitert in Google) | F-G01, F-G02 behoben (noch nicht deployt); F-G03…F-G05 offen |
+| `ergebnisse/GOOGLE_2026-11-29.md` | Punkte A–G (Google-Testumgebung) | 3 neu (F-G06…F-G08) | 0 | F-G06 behoben (noch nicht deployt); F-G07, F-G08 offen |
 
 **Noch offen: Prüfung in der echten Google-Testumgebung** (alle mit „– Google“/„– Browser“ markierten Fälle sowie eine Stichprobe je Block), außerdem Druck, CSV in Excel, Handy.

@@ -60,3 +60,31 @@ test('Dashboard: Ehrungstabelle unterscheidet Stufen gleicher Bezeichnung (F-020
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+
+test('F-G06: Verlaufsdiagramm auch, wenn leere Monate als undefined statt null ankommen', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    // Wie in Google beobachtet: Felder ohne Wert fehlen in der Antwort. Dezember als Zukunftsmonat nachstellen.
+    await p.evaluate(() => {
+      const rufe = App.rufe;
+      App.rufe = function (name) {
+        const antwort = rufe.apply(this, arguments);
+        if (name !== 'apiDashboard') return antwort;
+        return antwort.then(d => {
+          const dez = d.verlauf.monate[11];
+          ['bestand', 'vorjahr', 'eintritte', 'austritte'].forEach(k => { delete dez[k]; });
+          return d;
+        });
+      };
+    });
+    await ui.oeffne('dashboard');
+    const svg = p.locator('svg.db-diagramm').first();
+    await svg.waitFor();
+    const inhalt = await svg.evaluate(e => e.outerHTML);
+    assert.ok(!inhalt.includes('NaN'), 'NaN im Diagramm');
+    assert.strictEqual(await svg.locator('circle').count(), 11, 'kein Punkt für den Monat ohne Wert');
+    assert.strictEqual(await svg.locator('polyline').count(), 2, 'laufendes Jahr und Vorjahr');
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});

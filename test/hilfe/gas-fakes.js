@@ -157,7 +157,16 @@ function erzeugeFakes(opt) {
         groesse[name].zeilen -= anzahl;
         return this;
       },
-      getRange(r, c, nr, nc) { zaehle('getRange'); return bereich(name, r, c, nr, nc); },
+      getRange(r, c, nr, nc) {
+        zaehle('getRange');
+        // Wie Apps Script: getRange(z, s, undefined, undefined) ist KEINE Kurzform von getRange(z, s), sondern ein
+        // Fehler („Die Parameter (number,number,null,null) …“) – Befund F-G01 (Messhülle reichte immer 4 Argumente).
+        const n = arguments.length;
+        for (let i = 0; i < n; i++) {
+          if (typeof arguments[i] !== 'number') throw new Error('Fake: Die Parameter (' + Array.from(arguments).map(a => typeof a === 'number' ? 'number' : 'null').join(',') + ') entsprechen nicht der Methodensignatur für SpreadsheetApp.Sheet.getRange.');
+        }
+        return bereich(name, r, c, n >= 3 ? nr : 1, n >= 4 ? nc : 1);
+      },
       getDataRange() {
         zaehle('getDataRange');
         return bereich(name, 1, 1, Math.max(1, letzteZeile(tabs[name])), Math.max(1, letzteSpalte(tabs[name])));
