@@ -16,7 +16,8 @@
     - Schnellsuche (Name, Nummer, Ort): genau ein Treffer → Mitglied öffnen, sonst Mitgliederliste mit Suchbegriff. Vorschläge als
       Combobox (Pfeiltasten wählen, Enter öffnet, Escape schließt).
     - Kacheln in Gruppen „Mitglieder“, „Zu erledigen“, „Finanzen“. In „Zu erledigen“ bleiben Kacheln mit 0 gedämpft
-      sichtbar (Bestätigung „nichts zu tun“); später eintreffende Zahlen landen über Platzhalter an fester Stelle.
+      sichtbar (Bestätigung „nichts zu tun“). Was erst vom Server kommt, hält bis dahin mit einer Kachel „lädt …“ seinen
+      Platz; die Einrichtungs-Hinweise stehen am Seitenende, damit nichts nachträglich verschoben wird.
 -->
 <style>
   .start-suche { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -29,6 +30,8 @@
   .start-vorschlaege li.gewaehlt { outline: 2px solid var(--akzent); outline-offset: -2px; }
   .start-gruppe { margin: 0 0 4px; font-size: 1.05rem; }
   .start-slot { display: contents; }
+  .inhalt .kacheln[role="group"] > .kachel, .inhalt .start-slot > .kachel { min-height: 88px; }
+  .kachel.start-laedt { border-style: dashed; color: var(--text-leise); }
   .kachel.start-null { background: var(--flaeche); border-style: dashed; }
   .kachel.start-null .kachel-zahl { color: var(--text-leise); font-weight: 600; }
   .start-hinweise { list-style: none; padding: 0; margin: 0 0 12px; }
@@ -204,7 +207,14 @@
         ziel.appendChild(k);
         return k;
       }
-      function platz(box) { return box.appendChild(A.el('div', null, { className: 'start-slot' })); }
+      // Platz mit Platzhalterkacheln; fuelle() ersetzt sie durch das Ergebnis, scheitert() meldet den Ausfall an Ort und Stelle.
+      function platz(box, anzahl) {
+        var p = box.appendChild(A.el('div', null, { className: 'start-slot' }));
+        for (var i = 0; i < (anzahl || 0); i++) p.appendChild(A.kachel('…', 'lädt …', 'start-laedt'));
+        return p;
+      }
+      function fuelle(p) { return A.leere(p); }
+      function scheitert(p, text) { return function () { fuelle(p).appendChild(A.kachel('–', text + ' nicht geladen', 'start-null')); }; }
       // In „Zu erledigen“ bleiben Kacheln mit 0 sichtbar (gedämpft) – sie bestätigen „nichts zu tun“.
       function aufgabe(box, anzahl, text, art, beiKlick) {
         return box.appendChild(A.kachel(A.zahl(anzahl), text, anzahl ? art : 'start-null', beiKlick));
@@ -223,13 +233,15 @@
       }
       // nur wer Ehrungen bearbeiten darf, kommt in die Ansicht (F-0203)
       if (A.darf('ehrung_bearbeiten')) aufgabe(verw, z.ehrungen, 'offene Ehrungen bis ' + jahr(), 'warnung', function () { A.zeige('ehrungen'); });
-      var platzPost = platz(verw), platzQualitaet = platz(verw), platzDsgvo = platz(verw), platzWv = platz(verw);
-      var hinweise = A.el('div');
-      ziel.appendChild(hinweise);
+      var platzPost = platz(verw, A.darf('anschreiben_erstellen') ? 1 : 0),
+        platzAntraege = platz(verw),
+        platzQualitaet = platz(verw, A.darf('stammdaten_bearbeiten') ? 2 : 0),
+        platzDsgvo = platz(verw, A.darf('datenschutz_bearbeiten') ? 1 : 0),
+        platzWv = platz(verw);
 
       // Finanzen (nur mit Finanzsicht): Bereich nachladen, dann Kachel ergänzen
       if (A.sieht('finanz')) {
-        var fin = gruppe('Finanzen');
+        var fin = platz(gruppe('Finanzen'), 3);
         A.daten.lade('finanzen').then(function () {
           if (A.aktuell().schluessel !== 'start') return;
           var offen = A.daten.liste('sollstellungen').filter(function (s) {
@@ -237,47 +249,43 @@
           });
           // gleiche Rechnung wie Finanzen → Einzugsstand: Soll + Gebühr − eingegangen, nie negativ
           var summe = offen.reduce(function (n, s) { return n + Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }, 0);
+          fuelle(fin);
           fin.appendChild(A.kachel(A.zahl(offen.length), 'offene/strittige Beiträge ' + jahr(), offen.length ? 'warnung' : '', function () { A.zeige('finanzen'); }));
           fin.appendChild(A.kachel(A.betrag(summe), 'Summe offen/strittig ' + jahr(), '', function () { A.zeige('finanzen'); }));
           var rl = offen.filter(function (s) { return s.status === 'ruecklastschrift'; }).length;
-          if (rl) fin.appendChild(A.kachel(A.zahl(rl), 'Rücklastschriften ' + jahr(), 'fehler', function () { A.zeige('finanzen'); }));
-        }).catch(function () { /* Meldung zeigt App.rufe */ });
+          fin.appendChild(A.kachel(A.zahl(rl), 'Rücklastschriften ' + jahr(), rl ? 'fehler' : 'start-null', function () { A.zeige('finanzen'); }));
+        }).catch(scheitert(fin, 'Beiträge'));   // Fehlermeldung zeigt App.rufe
       }
 
       // Verwaltung: Datenqualität, DSGVO-Fristen, Hinweise (asynchron, Seite ist schon bedienbar)
       // Postausgang: fehlende Bestätigungen/Rückfragen (berechnet, nichts wird automatisch gesendet)
       if (A.darf('anschreiben_erstellen')) {
         A.rufe('apiMailVorschlaegeAnzahl', A.still).then(function (p) {
-          aufgabe(platzPost, (p && p.anzahl) || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
-        }).catch(function () {});
+          aufgabe(fuelle(platzPost), (p && p.anzahl) || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
+        }).catch(scheitert(platzPost, 'Postausgang'));
       }
       // Online-Aufnahmeanträge von der Homepage (nur wenn die Eingangstabelle eingerichtet ist)
       if (A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten')) {
         A.rufe('apiBeitrittEingangAnzahl', A.still).then(function (e) {
-          if (e && e.anzahl) verw.appendChild(A.kachel(A.zahl(e.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
+          if (e && e.anzahl) platzAntraege.appendChild(A.kachel(A.zahl(e.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
         }).catch(function () {});
       }
       if (A.darf('stammdaten_bearbeiten')) {
         A.rufe('apiVerwaltungPruefregelnZusammenfassung', A.still).then(function (q) {
-          aufgabe(platzQualitaet, q.fehler, 'Datenfehler (Prüfregeln)', 'fehler', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); });
-          if (q.warnung) platzQualitaet.appendChild(A.kachel(A.zahl(q.warnung), 'Warnungen Datenqualität', 'warnung', function () { A.zeige('verwaltung', { reiter: 'datenqualitaet' }); }));
-        }).catch(function () {});
+          // die Liste öffnet gefiltert auf die Schwere der Kachel
+          var zu = function (schwere) { return function () { A.zeige('verwaltung', { reiter: 'datenqualitaet', schwere: schwere }); }; };
+          fuelle(platzQualitaet);
+          aufgabe(platzQualitaet, q.fehler, 'Datenfehler (Prüfregeln)', 'fehler', zu('fehler'));
+          aufgabe(platzQualitaet, q.warnung || 0, 'Warnungen Datenqualität', 'warnung', zu('warnung'));
+        }).catch(scheitert(platzQualitaet, 'Datenqualität'));
       }
       if (A.darf('datenschutz_bearbeiten')) {
         A.rufe('apiDatenschutzUebersicht', A.still).then(function (d) {
           var n = (d.anfragen_offen || 0) + (d.anfragen_ueberfaellig || 0);
-          aufgabe(platzDsgvo, n, 'offene DSGVO-Anfragen' + (d.anfragen_ueberfaellig ? ' (' + d.anfragen_ueberfaellig + ' überfällig)' : ''),
+          aufgabe(fuelle(platzDsgvo), n, 'offene DSGVO-Anfragen' + (d.anfragen_ueberfaellig ? ' (' + d.anfragen_ueberfaellig + ' überfällig)' : ''),
             d.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
-        }).catch(function () {});
+        }).catch(scheitert(platzDsgvo, 'DSGVO-Anfragen'));
       }
-      if (A.darf('konfig_aendern')) {
-        A.rufe('apiVerwaltungHinweise', A.still).then(function (liste) {
-          if (!liste || !liste.length) return;
-          hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
-          hinweise.appendChild(hinweisListe(liste));
-        }).catch(function () {});
-      }
-
       // Wiedervorlagen aus den internen Notizen (Leserkreis schneidet der Server; hier nur fällige bis heute)
       if (A.darf('notiz_lesen')) {
         var faellig = A.daten.liste('notizen').filter(function (n) {
@@ -311,6 +319,16 @@
           { feld: 'alter', titel: 'wird', zahl: true, wert: function (x) { return (x.m.alter || 0) + (x.tage === 0 ? 0 : 1); } },
           { feld: 'tage', titel: 'in Tagen', zahl: true, wert: function (x) { return x.tage === 0 ? 'heute' : x.tage; } }
         ], z.geburtstage, { block: 20, sortiere: 'tage', beiKlick: function (x) { A.zeige('mitglied', { id: x.m.mitglied_id }); } }));
+      }
+
+      // zuletzt: Länge unbekannt – am Seitenende verschiebt das Nachladen nichts
+      if (A.darf('konfig_aendern')) {
+        var hinweise = ziel.appendChild(A.el('div'));
+        A.rufe('apiVerwaltungHinweise', A.still).then(function (liste) {
+          if (!liste || !liste.length) return;
+          hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
+          hinweise.appendChild(hinweisListe(liste));
+        }).catch(function () {});
       }
     }
   });

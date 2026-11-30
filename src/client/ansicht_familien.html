@@ -5,7 +5,8 @@
               Ende von Schule/Studium/Ausbildung – mit prognostiziertem Ende), Umstellung auf Einzelbeitrag als
               Sammelaktion, Nachweise anfordern, Prognose der nächsten Jahre, Abweichungen von den eingestellten
               Beitragsregeln (Familien-/Ehegattenbeitrag, Altersgrenzen der Beitragsarten). Außerdem über Erweiterungspunkte:
-              Teil „Zahlungen“ (Reiter „Beitrag & Zahlungen“) im Mitglied-Detail (Bezahlhistorie aller Jahre + Ausbildung erfassen) und Abschnitt
+              „Familienbeitrag und Ausbildung“ und Teil „Zahlungen“ (beide im Reiter „Beitrag & Zahlungen“) im Mitglied-Detail
+              (Ausbildung erfassen; Bezahlhistorie je Jahr, Einzelposten aufklappbar) und Abschnitt
               „Zahlungshistorie (alle Jahre)“ im Konto-Detail.
   Datenquelle: apiFamilie… (Server rechnet mit src/lib/familie.js), App.daten für Namen/Navigation.
   Wer darf:   Lesen konto_lesen (Vorstand, Mitgliederverwaltung, Kasse); Umstellen/Ausbildung mitglied_bearbeiten;
@@ -39,7 +40,7 @@
     bleibt: ['gruen', 'bleibt'], faellt_raus: ['rot', 'fällt heraus'],
     verlaengert_bis: ['gelb', 'verlängert'], nachweis_anfordern: ['gelb', 'Nachweis anfordern']
   };
-  var zustand = { reiter: 'uebersicht', jahr: null, nurAusscheider: false };
+  var zustand = { reiter: 'uebersicht', jahr: null, abwJahr: null, nurAusscheider: false };
 
   function jahrStandard() {
     var k = (A.startdaten && A.startdaten.konfig) || {};
@@ -60,12 +61,13 @@
     return A.ampel(a[0], a[1] + (e.verlaengert_bis ? ' bis ' + A.datum(e.verlaengert_bis) : ''));
   }
   function vermerken(liste, anzahl) { return A.rufe('apiFamilieExportVermerken', liste, anzahl, A.still).catch(function () {}); }
-  function jahrAuswahl() {
-    var s = A.el('select', null, { aria: { label: 'Jahr (Stichtag der Umstellung)' } });
+  /** Stichtagsjahr wählen; Vorgabe: Planung der Umstellung (nächstes Jahr). Abweichungen übergeben eigenen Wert. */
+  function jahrAuswahl(wert, setze) {
+    var s = A.el('select', null, { aria: { label: setze ? 'Jahr (Stichtag der Prüfung)' : 'Jahr (Stichtag der Umstellung)' } });
     var basis = jahrStandard() - 1;
-    for (var j = basis - 1; j <= basis + 5; j++) s.appendChild(A.el('option', 'Stichtag ' + j, { value: String(j) }));
-    s.value = String(jahr());
-    s.addEventListener('change', function () { zustand.jahr = Number(s.value); A.neuZeichnen(); });
+    for (var j = basis - 1; j <= basis + 5; j++) s.appendChild(A.el('option', 'Stichtag 01.01.' + j, { value: String(j) }));
+    s.value = String(wert || jahr());
+    s.addEventListener('change', function () { (setze || function (n) { zustand.jahr = n; })(Number(s.value)); A.neuZeichnen(); });
     return s;
   }
   function exportKnoepfe(titel, spalten, zeilen) {
@@ -87,7 +89,8 @@
   A.registriere('familien', {
     titel: 'Familien', aktion: 'konto_lesen', reihenfolge: 35,
     zeichne: function (ziel, param) {
-      if (param && param.reiter) zustand.reiter = param.reiter;
+      // Sprungziel nur einmal übernehmen – sonst setzte jeder Reiterwechsel (neu zeichnen) wieder darauf zurück
+      if (param && param.reiter) { zustand.reiter = param.reiter; delete param.reiter; }
       ziel.appendChild(A.el('h1', 'Familien'));
       var leiste = A.el('div', null, { className: 'reiter', role: 'tablist' });
       REITER.forEach(function (r) {
@@ -112,16 +115,19 @@
     A.rufe('apiFamilieUebersicht', jahr()).then(function (d) {
       A.leere(inhalt);
       var e = d.einstellungen;
-      inhalt.appendChild(A.el('p', 'Stichtag ' + A.datum(d.stichtag) + ': Kinder bis ' + e.kinderBis + ' Jahre im Familienbeitrag, mit Schule/Studium/Ausbildung höchstens bis ' + e.ausbildungBis + '. Einstellbar unter Verwaltung → Einstellungen.', { className: 'leise' }));
-      var liste = d.gemeinschaften.filter(function (g) {
+      inhalt.appendChild(A.el('p', 'Planung der Umstellung zum ' + A.datum(d.stichtag) + ': Kinder bis ' + e.kinderBis + ' Jahre im Familienbeitrag, mit Schule/Studium/Ausbildung höchstens bis ' + e.ausbildungBis + '. Einstellbar unter Verwaltung → Einstellungen.', { className: 'leise' }));
+      var mitPersonen = d.gemeinschaften.filter(function (g) { return g.personen.length; });
+      var ohnePersonen = d.gemeinschaften.filter(function (g) { return !g.personen.length; });
+      var liste = mitPersonen.filter(function (g) {
         return !zustand.nurAusscheider || g.hinweis || g.personen.some(function (p) { return p.ergebnis !== 'bleibt'; });
       });
       var alle = [];
       liste.forEach(function (g) { g.personen.forEach(function (p) { alle.push(Object.assign({ fam: g.bezeichnung }, p)); }); });
       var kacheln = A.el('div', null, { className: 'kacheln' }, [
-        A.kachel(A.zahl(d.gemeinschaften.filter(function (g) { return g.personen.length; }).length), 'Gemeinschaften mit Festbetrag'),
+        A.kachel(A.zahl(mitPersonen.length), 'Gemeinschaften mit Festbetrag'),
         A.kachel(A.zahl(alle.filter(function (p) { return p.ergebnis === 'faellt_raus'; }).length), 'fallen ' + jahr() + ' heraus', '', function () { zustand.reiter = 'ausscheider'; A.neuZeichnen(); }),
-        A.kachel(A.zahl(alle.filter(function (p) { return p.verlaengert_bis; }).length), 'verlängert (Ausbildung)', '', function () { zustand.reiter = 'ausbildung'; A.neuZeichnen(); })
+        A.kachel(A.zahl(alle.filter(function (p) { return p.verlaengert_bis; }).length), 'verlängert (Ausbildung)', '', function () { zustand.reiter = 'ausbildung'; A.neuZeichnen(); }),
+        ohnePersonen.length ? A.kachel(A.zahl(ohnePersonen.length), 'ohne aktive Mitglieder oder Festbetrag') : null
       ]);
       inhalt.appendChild(kacheln);
       inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, exportKnoepfe('Familienübersicht ' + jahr(), [
@@ -129,7 +135,7 @@
         { titel: 'Rolle', feld: 'rolle' }, { titel: 'Alter', feld: 'alter' },
         { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }, { titel: 'Grund', feld: 'grund' }
       ], alle)));
-      if (!liste.length) { inhalt.appendChild(A.el('p', 'Keine Gemeinschaften für diese Auswahl.', { className: 'leise' })); return; }
+      if (!liste.length) inhalt.appendChild(A.el('p', 'Keine Gemeinschaften für diese Auswahl.', { className: 'leise' }));
       liste.forEach(function (g) {
         var karte = A.el('div', null, { className: 'fam-karte' });
         karte.appendChild(A.el('h3', g.bezeichnung + (g.festbetrag !== null && g.festbetrag !== undefined ? ' · ' + A.betrag(g.festbetrag) : '')));
@@ -145,6 +151,15 @@
         if (g.hinweis && g.konto_id) karte.appendChild(A.el('p', g.hinweis, { className: 'fam-hinweis' }));
         inhalt.appendChild(karte);
       });
+      if (ohnePersonen.length) {
+        inhalt.appendChild(A.el('h2', 'Ohne aktive Mitglieder oder Festbetrag (' + ohnePersonen.length + ')'));
+        inhalt.appendChild(A.el('p', 'Zählen oben nicht mit. Bitte prüfen, ob die Gemeinschaft noch gebraucht wird.', { className: 'leise' }));
+        inhalt.appendChild(A.tabelle([
+          { feld: 'bezeichnung', titel: 'Gemeinschaft' },
+          { feld: 'festbetrag', titel: 'Festbetrag', zahl: true, wert: function (g) { return A.betrag(g.festbetrag); } },
+          { feld: 'hinweis', titel: 'Grund' }
+        ], ohnePersonen, { sortiere: 'bezeichnung' }));
+      }
     }, function () { nichtGeladen(inhalt, 'Die Familienübersicht konnte nicht geladen werden.'); });
   }
 
@@ -256,7 +271,7 @@
         { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }
       ], verl));
       inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, knoepfe));
-      inhalt.appendChild(A.el('p', 'Prognostiziertes Ende und Nachweis werden im Mitglied unter „Zahlungen“ erfasst. Bis zum Ende (höchstens bis zur Altersgrenze) bleibt die Person im Familienbeitrag.', { className: 'leise' }));
+      inhalt.appendChild(A.el('p', 'Prognostiziertes Ende und Nachweis werden im Mitglied unter „Beitrag & Zahlungen“ erfasst. Bis zum Ende (höchstens bis zur Altersgrenze) bleibt die Person im Familienbeitrag.', { className: 'leise' }));
       inhalt.appendChild(A.tabelle([
         { feld: 'name', titel: 'Name', wert: function (e) { return personLink(e.mitglied_id, e.name); }, sort: function (e) { return e.name; } },
         { feld: 'alter', titel: 'Alter', zahl: true },
@@ -264,7 +279,7 @@
         { feld: 'ausbildung_bis', titel: 'voraussichtlich bis', wert: function (e) { return A.datum(e.ausbildung_bis); } },
         { feld: 'ausbildung_nachweis_am', titel: 'Nachweis vom', wert: function (e) { return A.datum(e.ausbildung_nachweis_am); } },
         { feld: 'ergebnis', titel: 'Stand', wert: ergebnis }
-      ], verl, { sortiere: 'ausbildung_bis', leer: 'Keine Verlängerungen erfasst.', beiKlick: function (e) { A.zeige('mitglied', { id: e.mitglied_id, reiter: 'zahlungen' }); } }));
+      ], verl, { sortiere: 'ausbildung_bis', leer: 'Keine Verlängerungen erfasst.', beiKlick: function (e) { A.zeige('mitglied', { id: e.mitglied_id, reiter: 'beitrag' }); } }));
     }, function () { nichtGeladen(inhalt, 'Die Ausbildungsangaben konnten nicht geladen werden.'); });
   }
 
@@ -273,11 +288,13 @@
   var SCHWERE = { fehler: 'rot', warnung: 'gelb', hinweis: 'grau' };
 
   function zeigeAbweichungen(ziel) {
+    var abwJahr = zustand.abwJahr || jahrStandard() - 1;
+    ziel.appendChild(A.el('div', null, { className: 'fam-zeile' }, [jahrAuswahl(abwJahr, function (n) { zustand.abwJahr = n; })]));
     var inhalt = A.el('div'); ziel.appendChild(inhalt); laedt(inhalt);
-    A.rufe('apiFamilieAbweichungen').then(function (d) {
+    A.rufe('apiFamilieAbweichungen', abwJahr).then(function (d) {
       A.leere(inhalt);
-      inhalt.appendChild(A.el('p', 'Was weicht von den eingestellten Regeln ab? Alter gerechnet zum Stichtag ' + A.datum(d.stichtag) +
-        ' (wie beim Tarifwechsel), Stand ' + A.datum(d.stand) + '.', { className: 'leise' }));
+      inhalt.appendChild(A.el('p', 'Prüfung des Bestands: Was weicht von den eingestellten Regeln ab? Alter gerechnet zum ' + A.datum(d.stichtag) +
+        ', Mitglieder Stand ' + A.datum(d.stand) + '.', { className: 'leise' }));
       var regeln = A.el('ul', null, { className: 'fam-regeln' });
       d.regeln.forEach(function (r) { regeln.appendChild(A.el('li', null, null, [A.el('strong', r.bezeichnung + ' (' + A.betrag(r.betrag) + '): '), A.el('span', r.text)])); });
       if (!d.regeln.length) regeln.appendChild(A.el('li', 'Noch keine Regeln eingestellt.'));
@@ -288,6 +305,10 @@
       inhalt.appendChild(A.abschnitt('Eingestellte Regeln', kopf, 'h3'));
       inhalt.appendChild(regeln);
       var ohneRegel = d.abweichungen.filter(function (a) { return a.regel === 'ohne_regel'; }).length;
+      if (!d.regeln.length && ohneRegel) {
+        inhalt.appendChild(A.el('p', 'Erst Regeln einstellen: Ohne Familien- oder Ehegattenbeitrag als Regel lassen sich die Gemeinschaften nicht prüfen (' +
+          ohneRegel + ' mit Festbetrag).', { className: 'fam-hinweis' }));
+      }
       if (A.darf('konto_bearbeiten') && d.regeln.length) {
         var zb = A.el('div', null, { className: ohneRegel ? 'fam-hinweis' : 'fam-zeile' }, [
           A.el('p', ohneRegel ? ohneRegel + (ohneRegel === 1 ? ' Gemeinschaft hat' : ' Gemeinschaften haben') + ' noch keine Regel. Mit der Sammelzuordnung schlägt das System für alle den passenden Tarif vor.'
@@ -296,7 +317,8 @@
         ]);
         inhalt.appendChild(zb);
       }
-      var l = d.abweichungen;
+      // „ohne Regel“ ist keine Abweichung, sondern fehlende Einrichtung – steht oben als Hinweis, zählt nicht mit
+      var l = d.abweichungen.filter(function (a) { return a.regel !== 'ohne_regel'; });
       var je = {};
       l.forEach(function (a) { je[a.titel] = (je[a.titel] || 0) + 1; });
       inhalt.appendChild(A.el('div', null, { className: 'kacheln' }, [A.kachel(A.zahl(l.length), 'Abweichungen', l.length ? 'warnung' : '')]
@@ -306,12 +328,12 @@
         { titel: 'Person', feld: 'name' }, { titel: 'Meldung', feld: 'meldung' }
       ], l), 'h3'));
       inhalt.appendChild(A.tabelle([
-        { feld: 'schwere', titel: '', wert: function (a) { return A.ampel(SCHWERE[a.schwere] || 'grau', a.schwere); } },
+        { feld: 'schwere', titel: 'Schwere', wert: function (a) { return A.ampel(SCHWERE[a.schwere] || 'grau', a.schwere); } },
         { feld: 'titel', titel: 'Art' },
         { feld: 'gemeinschaft', titel: 'Familie', wert: function (a) { return a.gemeinschaft || '–'; } },
         { feld: 'meldung', titel: 'Meldung' }
-      ], l, { karten: true, kartenTitel: 'titel', leer: 'Keine Abweichungen – alles entspricht den Regeln.', beiKlick: function (a) {
-        if (a.mitglied_id) A.zeige('mitglied', { id: a.mitglied_id, reiter: 'zahlungen' });
+      ], l, { karten: true, kartenTitel: 'titel', leer: ohneRegel ? 'Keine weiteren Abweichungen.' : 'Keine Abweichungen – alles entspricht den Regeln.', beiKlick: function (a) {
+        if (a.mitglied_id) A.zeige('mitglied', { id: a.mitglied_id, reiter: 'beitrag' });
       } }));
     }, function () { nichtGeladen(inhalt, 'Die Abweichungen konnten nicht geladen werden.'); });
   }
@@ -435,15 +457,26 @@
     ]);
     return A.tabelle(spalten, d.zeilen, { sortiere: 'jahr', absteigend: true, leer: 'Keine Sollstellungen.' });
   }
-  function jahresTabelle(jahre) {
-    return A.tabelle([
+  /** Summen je Jahr. Mit d (Bezahlhistorie) zusätzlich Status je Jahr und aufklappbare Einzelposten. */
+  function jahresTabelle(jahre, d) {
+    function vomJahr(j) { return d.zeilen.filter(function (z) { return z.jahr === j.jahr; }); }
+    var spalten = [
       { feld: 'jahr', titel: 'Jahr', zahl: true },
       { feld: 'soll', titel: 'Soll', zahl: true, wert: function (j) { return A.betrag(j.soll); } },
       { feld: 'ist', titel: 'Ist', zahl: true, wert: function (j) { return A.betrag(j.ist); } },
       { feld: 'gebuehr', titel: 'Gebühren', zahl: true, wert: function (j) { return A.betrag(j.gebuehr); } },
       { feld: 'offen', titel: 'offen', zahl: true, wert: function (j) { return A.betrag(j.offen); }, klasse: function (j) { return j.offen > 0 ? 'fam-offen' : ''; } },
       { feld: 'guthaben', titel: 'Guthaben', zahl: true, wert: function (j) { return j.guthaben ? A.betrag(j.guthaben) : '–'; } }
-    ], jahre, { sortiere: 'jahr', absteigend: true });
+    ];
+    var optionen = { sortiere: 'jahr', absteigend: true };
+    if (d) {
+      spalten.push({ titel: 'Status', sortierbar: false, wert: function (j) {
+        return vomJahr(j).map(function (z) { return z.status; }).filter(function (s, i, a) { return a.indexOf(s) === i; }).join(', ');
+      } });
+      optionen.leer = 'Keine Sollstellungen.';
+      optionen.aufklappen = function (j) { return historieTabelle({ zeilen: vomJahr(j) }, true); };
+    }
+    return A.tabelle(spalten, jahre, optionen);
   }
 
   function ausbildungFormular(z, m) {
@@ -463,30 +496,32 @@
     z.appendChild(A.el('div', null, { className: 'fam-zeile' }, [knopf]));
   }
 
+  A.erweitere('mitglied.beitrag', function (z, m) {
+    if (!A.darf('konto_lesen')) return;
+    if (m.beitragsgemeinschaft_id || m.ausbildung_bis || m.ausbildung_art) {
+      z.appendChild(A.el('h3', 'Familienbeitrag und Ausbildung'));
+      z.appendChild(A.details([
+        ['Gemeinschaft', m.beitragsgemeinschaft_id ? 'ja (Nr. ' + m.beitragsgemeinschaft_id + ')' : 'nein'],
+        ['Schule/Studium/Ausbildung', m.ausbildung_art || '–'],
+        ['voraussichtlich bis', A.datum(m.ausbildung_bis)],
+        ['Nachweis vom', A.datum(m.ausbildung_nachweis_am)]
+      ]));
+      if (A.darf('mitglied_bearbeiten')) ausbildungFormular(z, m);
+    } else if (A.darf('mitglied_bearbeiten')) {
+      var auf = A.knopf('Schule/Studium/Ausbildung erfassen', function () { auf.remove(); ausbildungFormular(z, m); }, 'zweit');
+      z.appendChild(auf);
+    }
+  });
+
   A.erweitere('mitglied.reiter', {
     id: 'zahlungen', titel: 'Zahlungen', sicht: 'finanz', aktion: 'konto_lesen',
     zeichne: function (z, m) {
-      if (m.beitragsgemeinschaft_id || m.ausbildung_bis || m.ausbildung_art) {
-        z.appendChild(A.el('h3', 'Familienbeitrag und Ausbildung'));
-        z.appendChild(A.details([
-          ['Gemeinschaft', m.beitragsgemeinschaft_id ? 'ja (Nr. ' + m.beitragsgemeinschaft_id + ')' : 'nein'],
-          ['Schule/Studium/Ausbildung', m.ausbildung_art || '–'],
-          ['voraussichtlich bis', A.datum(m.ausbildung_bis)],
-          ['Nachweis vom', A.datum(m.ausbildung_nachweis_am)]
-        ]));
-        if (A.darf('mitglied_bearbeiten')) ausbildungFormular(z, m);
-      } else if (A.darf('mitglied_bearbeiten')) {
-        var auf = A.knopf('Schule/Studium/Ausbildung erfassen', function () { auf.remove(); ausbildungFormular(z, m); }, 'zweit');
-        z.appendChild(auf);
-      }
-      z.appendChild(A.el('h3', 'Zahlungshistorie (alle Jahre)'));
       var bereich = A.el('div'); z.appendChild(bereich); laedt(bereich);
       A.rufe('apiFamilieBezahlhistorie', m.mitglied_id).then(function (d) {
         A.leere(bereich);
         if (d.konten.length > 1) bereich.appendChild(A.el('p', 'Konten: ' + d.konten.map(function (k) { return k.beitragskonto_id + ' (' + k.bezug + ')'; }).join(', '), { className: 'leise' }));
-        bereich.appendChild(jahresTabelle(d.jahre));
-        bereich.appendChild(A.el('h4', 'Einzelne Sollstellungen'));
-        bereich.appendChild(historieTabelle(d, true));
+        if (d.jahre.length) bereich.appendChild(A.el('p', 'Ein Klick auf ein Jahr zeigt die einzelnen Sollstellungen.', { className: 'leise' }));
+        bereich.appendChild(jahresTabelle(d.jahre, d));
         bereich.appendChild(A.el('p', d.hinweis, { className: 'leise' }));
       }, function () { nichtGeladen(bereich, 'Die Zahlungshistorie konnte nicht geladen werden.'); });
     }

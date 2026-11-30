@@ -53,7 +53,7 @@ test('Mitgliederverwalter: Austrittsbestätigung aus dem Detail, Druck, Ablage u
     await p.waitForSelector('text=Bestätigung Ihres Austritts');
     // Reiter im Mitglied-Detail
     await p.evaluate(id => App.zeige('mitglied', { id }), ausgetreten.mitglied_id);
-    await p.locator('.reiter button', { hasText: 'Dokumente & Notizen' }).click();
+    await p.locator('.reiter button', { hasText: 'Dokumente, Schreiben & Notizen' }).click();
     await p.waitForSelector('text=Bestätigung Ihres Austritts');
     await p.locator('button', { hasText: 'Dokument verknüpfen' }).click();
     await p.getByLabel('Titel *').fill('Aufnahmeantrag 2010');

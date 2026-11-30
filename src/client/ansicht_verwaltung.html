@@ -149,6 +149,7 @@
       var b = A.el('button', r.titel, { type: 'button' });
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', r.schluessel === aktiv ? 'true' : 'false');
+      if (r.hilfe) b.dataset.hilfe = r.hilfe;
       b.addEventListener('click', function () { beiWahl(r.schluessel); });
       leiste.appendChild(b);
     });
@@ -666,7 +667,7 @@
           [wahl, z ? z[d.idSpalte] : null, z ? z.version : null], neu);
       }
       var ruhend = d.zeilen.filter(function (z) { return z.aktiv === false; }).length;
-      bereich.appendChild(A.abschnitt(def.titel, [A.knopf('Neu', function () { dialog(null); })]));
+      bereich.appendChild(A.abschnitt(def.titel, [A.knopf('Eintrag anlegen', function () { dialog(null); })]));
       bereich.appendChild(A.el('p', def.text + ' Einträge werden nicht gelöscht, sondern auf „aktiv: nein“ gesetzt.', { className: 'leise' }));
       var filter = [];
       if (namen.indexOf('aktiv') >= 0) filter.push({ name: 'status', titel: 'Status', start: 'aktiv',
@@ -717,7 +718,8 @@
 
   // ================================================================== Datenqualität
 
-  function reiterDatenqualitaet(ziel) {
+  /** vorwahl: Schwere, auf die die Liste beim Öffnen gefiltert ist (Sprung von den Kacheln der Startseite). */
+  function reiterDatenqualitaet(ziel, vorwahl) {
     var l = laedt(ziel);
     A.rufe('apiVerwaltungPruefregeln').then(function (d) {
       l.remove();
@@ -733,7 +735,7 @@
       var regeln = Object.keys(z.je_regel).map(function (r) { return { wert: r, text: z.je_regel[r].titel + ' (' + z.je_regel[r].anzahl + ')' }; });
       var tabelle = null;
       var leiste = A.filterleiste([
-        { name: 'schwere', titel: 'Schwere', liste: [{ wert: 'fehler', text: 'Fehler' }, { wert: 'warnung', text: 'Warnung' }, { wert: 'hinweis', text: 'Hinweis' }] },
+        { name: 'schwere', titel: 'Schwere', start: vorwahl || undefined, liste: [{ wert: 'fehler', text: 'Fehler' }, { wert: 'warnung', text: 'Warnung' }, { wert: 'hinweis', text: 'Hinweis' }] },
         { name: 'regel', titel: 'Regel', liste: regeln }
       ], function (zu) { tabelle.aktualisiere(gefiltert(zu)); }, 'Person oder Meldung …');
       function gefiltert(zu) {
@@ -758,7 +760,7 @@
         ], gefiltert(leiste.zustand));
       }, 'zweit')]));
       ziel.appendChild(leiste);
-      tabelle = A.tabelle(spalten, d.befunde, { leer: 'Keine Befunde – die Daten sind sauber.', beiKlick: function (b) {
+      tabelle = A.tabelle(spalten, gefiltert(leiste.zustand), { leer: 'Keine Befunde – die Daten sind sauber.', beiKlick: function (b) {
         if (b.mitglied_id) A.zeige('mitglied', { id: b.mitglied_id });
         else if (b.tab === 'Beitragskonto') A.zeige('konto', { id: b.id });
       } });
@@ -900,7 +902,7 @@
       if (A.darf('benutzer_verwalten')) reiter.push({ schluessel: 'benutzer', titel: 'Benutzer' });
       if (A.darf('konfig_aendern')) reiter.push({ schluessel: 'einstellungen', titel: 'Einstellungen' });
       if (A.darf('stammdaten_bearbeiten')) {
-        reiter.push({ schluessel: 'stammdaten', titel: 'Stammdaten' });
+        reiter.push({ schluessel: 'stammdaten', titel: 'Stammdaten', hilfe: 'auswahllisten' });
         reiter.push({ schluessel: 'datenqualitaet', titel: 'Datenqualität' });
       }
       if (A.darf('konfig_aendern')) reiter.push({ schluessel: 'system', titel: 'System' });
@@ -912,7 +914,7 @@
       if (aktiv === 'benutzer') reiterBenutzer(inhalt);
       else if (aktiv === 'einstellungen') reiterEinstellungen(inhalt, param);
       else if (aktiv === 'stammdaten') reiterStammdaten(inhalt, param);
-      else if (aktiv === 'datenqualitaet') reiterDatenqualitaet(inhalt);
+      else if (aktiv === 'datenqualitaet') reiterDatenqualitaet(inhalt, param && param.schwere);
       else if (aktiv === 'system') reiterSystem(inhalt);
     }
   });

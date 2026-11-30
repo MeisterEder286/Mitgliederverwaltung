@@ -330,12 +330,12 @@ var Familie = (function () {
   function hasFest(g) { return g && hat(g.festbetrag); }
 
   /**
-   * Alle Abweichungen im Bestand zum Stichtag des laufenden Jahres (wie Tarifwechsel/Umstellung: Alter zum
+   * Alle Abweichungen im Bestand zum Stichtag des Jahres stichJahr (ohne Angabe: laufendes Jahr) (wie Tarifwechsel/Umstellung: Alter zum
    * familie_umstellung_stichtag): je aktive Gemeinschaft gegen ihre Regel, dazu Einzel-Beitragsarten, deren
    * Altersgrenze nicht (mehr) passt. Liefert [{ regel, schwere, titel, meldung, mitglied_id, name, gemeinschaft_id, gemeinschaft }].
    */
-  function abweichungen(daten, konfig, heute) {
-    var tag = stichtag(konfig, Number(String(heute).slice(0, 4)));
+  function abweichungen(daten, konfig, heute, stichJahr) {
+    var tag = stichtag(konfig, stichJahr || Number(String(heute).slice(0, 4)));
     var ix = index(daten);
     var arten = {};
     (daten.Beitragsart || []).forEach(function (a) { arten[a.beitragsart_id] = a; });

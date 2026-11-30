@@ -107,9 +107,17 @@ test('Mitglied-Detail: Reiter „Zahlungen“ mit Historie und Ausbildung erfass
   try {
     const m = ui.objekte('Mitglied').find(x => x.beitragsgemeinschaft_id && x.beitragskonto_id);
     await ui.page.evaluate(id => App.zeige('mitglied', { id: id, reiter: 'zahlungen' }), m.mitglied_id);
-    await ui.page.waitForSelector('text=Zahlungshistorie (alle Jahre)');
-    await ui.page.waitForSelector('text=Einzelne Sollstellungen');
+    await ui.page.waitForSelector('text=Ein Klick auf ein Jahr');
+    // eine Jahrestabelle, Einzelposten je Jahr aufklappbar
+    const jahr = ui.page.locator('#mitglied-teil-zahlungen .aufklappknopf').first();
+    await jahr.click();
+    assert.strictEqual(await jahr.getAttribute('aria-expanded'), 'true');
+    await ui.page.waitForSelector('#mitglied-teil-zahlungen tr.aufgeklappt th:has-text("Mahnst.")');
+    assert.strictEqual(await ui.page.locator('text=Sollstellungen des Kontos').count(), 0, 'keine zweite Tabelle');
+    assert.strictEqual(await ui.page.locator('#mitglied-teil-beitrag', { hasText: 'Familienbeitrag und Ausbildung' }).count(), 1);
     await breiteOk(ui);
+    await jahr.click();
+    assert.strictEqual(await ui.page.locator('tr.aufgeklappt').count(), 0);
     // Ausbildung erfassen
     await ui.page.getByLabel('Schule/Studium/Ausbildung').selectOption('Studium');
     await ui.page.getByLabel('voraussichtlich bis (prognostiziert)').fill('30.09.2028');

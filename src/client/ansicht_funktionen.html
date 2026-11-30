@@ -1,5 +1,5 @@
 <!--
-  ansicht_funktionen – Ämter und Tätigkeiten (laufend und beendet), Funktion eintragen/beenden, Funktionsarten.
+  ansicht_funktionen – Ämter und Tätigkeiten (laufend und beendet), Funktion anlegen/beenden, Funktionsarten.
 
   Zweck:      Übersicht wie im Mitgliederverwalter-Mockup „Funktionen“: laufende Funktionen mit Dauer und
               Nachweispflicht, beendete Funktionen (Historie bleibt dauerhaft), Funktionsarten (nur lesend –
@@ -44,7 +44,7 @@
     return !!f.abteilung_id && H().darfAbteilung(f.abteilung_id);
   }
 
-  /** Dialog „Funktion eintragen“ (optional für eine bestimmte Person). */
+  /** Dialog „Funktion anlegen“ (optional für eine bestimmte Person). */
   function funktionDialog(mitgliedId) {
     var personen = A.daten.liste('mitglieder').filter(function (m) {
       var s = H().statusVon(m); return s === 'aktiv' || s === 'gekündigt' || s === 'extern';
@@ -70,7 +70,7 @@
       if (art.ebene === 'Verein') abtFeld.value = '';
       hinweis.textContent = (art.ebene === 'Verein' ? 'Vereinsamt. ' : 'Abteilungsamt. ') + (art.fz_pflichtig === true ? 'Erweitertes Führungszeugnis nötig. ' : '') + (art.bestellung ? 'Bestellung: ' + art.bestellung + '.' : '');
     });
-    A.dialog('Funktion eintragen', A.el('div', null, null, [f.element, hinweis]), [
+    A.dialog('Funktion anlegen', A.el('div', null, null, [f.element, hinweis]), [
       { text: 'Abbrechen' },
       { text: 'Eintragen', art: 'haupt', aktion: function (schliessen) {
         var w = f.werte();
@@ -107,7 +107,7 @@
 
   function zeichne(ziel) {
     var knoepfe = [];
-    if (A.darf('funktion_bearbeiten')) knoepfe.push(A.knopf('Funktion eintragen', function () { funktionDialog(null); }));
+    if (A.darf('funktion_bearbeiten')) knoepfe.push(A.knopf('Funktion anlegen', function () { funktionDialog(null); }));
     ziel.appendChild(A.abschnitt('Funktionen', knoepfe, 'h1'));
     ziel.appendChild(A.el('p', 'Erfasst wird nur, wer ein Amt oder eine Tätigkeit übernimmt (Trainer, Betreuer, Abteilungsleitung, Vorstandschaft). Einträge haben ein Von- und Bis-Datum und werden nie überschrieben.', { className: 'leise' }));
     var alle = A.daten.liste('funktionen');

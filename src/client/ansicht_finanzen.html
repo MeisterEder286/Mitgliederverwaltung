@@ -137,7 +137,8 @@
   A.registriere('finanzen', {
     titel: 'Finanzen', aktion: 'konto_lesen', reihenfolge: 30,
     zeichne: function (ziel, param) {
-      if (param && param.reiter) zustand.reiter = param.reiter;
+      // Sprungziel nur einmal übernehmen – sonst setzte jeder Reiterwechsel (neu zeichnen) wieder darauf zurück
+      if (param && param.reiter) { zustand.reiter = param.reiter; delete param.reiter; }
       ziel.appendChild(A.el('h1', 'Finanzen'));
       var leiste = A.el('div', null, { className: 'reiter', role: 'tablist' });
       var bereich = A.el('div', null, { role: 'tabpanel' });
@@ -315,7 +316,7 @@
       var start = zustand.kontenFilter || {};
       zustand.kontenFilter = null;
       var leiste = A.filterleiste([
-        { name: 'zahlweg', titel: 'Zahlweg', liste: (A.startdaten.listen.zahlweg || []).map(function (z) { return { wert: z, text: z }; }) },
+        { name: 'zahlweg', titel: 'Zahlweg', liste: (A.startdaten.listen.zahlweg || []).map(function (z) { return { wert: z, text: A.zahlweg(z) }; }) },
         { name: 'mandat', titel: 'Mandat', start: start.mandat, liste: [
           { wert: 'problem', text: 'fehlt oder verfallen' }, { wert: 'gueltig', text: 'gültig' }, { wert: 'ungenutzt', text: 'noch nicht genutzt' }] },
         { name: 'probleme', titel: 'Klärliste', liste: [{ wert: 'ja', text: 'mit Klärfall' }] },
@@ -348,7 +349,7 @@
     return [
       { feld: 'beitragskonto_id', titel: 'Konto', zahl: true },
       { feld: 'kontoinhaber_name', titel: 'Inhaber' },
-      { feld: 'zahlweg', titel: 'Zahlweg' },
+      { feld: 'zahlweg', titel: 'Zahlweg', wert: function (k) { return A.zahlweg(k.zahlweg); } },
       { feld: 'iban_maskiert', titel: 'IBAN', klasse: function () { return 'fin-iban'; } },
       { feld: 'mandat', titel: 'Mandat', wert: function (k) { var i = d.konten[k.beitragskonto_id] || {}; return MANDATTEXT[i.mandat] || '–'; },
         klasse: function (k) { var i = d.konten[k.beitragskonto_id] || {}; return i.mandat === 'verfallen' || i.mandat === 'fehlt' ? 'fin-schlecht' : ''; },
@@ -492,7 +493,7 @@
     var mandatZelle = A.el('span', '…');
     ziel.appendChild(A.details([
       ['Inhaber', k.kontoinhaber_name], ['Inhaber ist Mitglied', inhaber ? personLink(inhaber) : 'nein / nicht sichtbar'],
-      ['Zahlweg', k.zahlweg], ['IBAN', ibanBox], ['IBAN-Prüfziffer', k.iban_maskiert ? (k.iban_ok === false ? 'ungültig' : 'in Ordnung') : '–'],
+      ['Zahlweg', A.zahlweg(k.zahlweg)], ['IBAN', ibanBox], ['IBAN-Prüfziffer', k.iban_maskiert ? (k.iban_ok === false ? 'ungültig' : 'in Ordnung') : '–'],
       ['Mandatsreferenz', k.mandatsreferenz], ['Mandatsdatum', A.datum(k.mandatsdatum)], ['Mandat', mandatZelle],
       ['Rechnungsanschrift', k.abw_strasse || k.abw_ort ? [k.abw_strasse, k.abw_hausnummer].filter(Boolean).join(' ') + ', ' + [k.abw_plz, k.abw_ort].filter(Boolean).join(' ') + (k.abw_land && k.abw_land !== 'DE' ? ' (' + k.abw_land + ')' : '') : 'wie Anschrift des Inhabers'],
       ['Bemerkung', k.bemerkung]
@@ -737,7 +738,7 @@
       if (p.neu.length) {
         inhalt.appendChild(A.el('h3', 'Neue Sollstellungen'));
         inhalt.appendChild(A.tabelle([
-          { feld: 'konto_id', titel: 'Konto', zahl: true }, { feld: 'name', titel: 'Inhaber' }, { feld: 'zahlweg', titel: 'Zahlweg' },
+          { feld: 'konto_id', titel: 'Konto', zahl: true }, { feld: 'name', titel: 'Inhaber' }, { feld: 'zahlweg', titel: 'Zahlweg', wert: function (z) { return A.zahlweg(z.zahlweg); } },
           { feld: 'betrag', titel: 'Betrag', zahl: true, wert: function (z) { return A.betrag(z.betrag); } }, { feld: 'zusammensetzung', titel: 'Zusammensetzung' }
         ], p.neu, { block: 20, sortiere: 'konto_id' }));
       } else {
@@ -868,6 +869,47 @@
     }
   }
 
+  // ------------------------------------------------------------------ Sammelaktionen mit Auswahl
+
+  /**
+   * Auswahl für Sammelaktionen: anfangs ist nichts angehakt. ids: wählbare IDs. Liefert { gewaehlt() → [ids],
+   * haken(id, beschriftung) → Checkbox, alle → „alle auswählen“, knopf(text, aktion) → Knopf mit Anzahl, gesperrt bei 0 }.
+   */
+  function auswahl(ids) {
+    var an = {}, haken = [], knoepfe = [];
+    var alle = A.el('input', null, { type: 'checkbox', className: 'fin-check' });
+    function gewaehlt() { return ids.filter(function (id) { return an[id]; }); }
+    function stand() {
+      var n = gewaehlt().length;
+      alle.checked = n > 0 && n === ids.length;
+      alle.indeterminate = n > 0 && n < ids.length;
+      knoepfe.forEach(function (k) { k.knopf.textContent = k.text + ' (' + n + ')'; k.knopf.disabled = !n; });
+    }
+    alle.addEventListener('change', function () {
+      ids.forEach(function (id) { an[id] = alle.checked; });
+      haken.forEach(function (h) { h.c.checked = alle.checked; });
+      stand();
+    });
+    return {
+      gewaehlt: gewaehlt,
+      alle: A.el('label', null, { className: 'fin-alle' }, [alle, A.el('span', ' alle auswählen (' + ids.length + ')')]),
+      haken: function (id, beschriftung) {
+        var c = A.el('input', null, { type: 'checkbox', className: 'fin-check', checked: !!an[id] });
+        c.setAttribute('aria-label', beschriftung);
+        c.addEventListener('click', function (e) { e.stopPropagation(); });
+        c.addEventListener('change', function () { an[id] = c.checked; stand(); });
+        haken.push({ c: c });
+        return c;
+      },
+      knopf: function (text, aktion) {
+        var k = A.knopf(text, aktion);
+        knoepfe.push({ knopf: k, text: text });
+        stand();
+        return k;
+      }
+    };
+  }
+
   // ------------------------------------------------------------------ Rechnungen (Überweiser/bar)
 
   /** Offene Beiträge von Konten ohne Lastschrift; das Schreiben erzeugt die Korrespondenz (Anlass „Rechnung“). */
@@ -880,11 +922,11 @@
       inhalt.appendChild(A.el('div', null, { className: 'kacheln' }, [
         A.kachel(A.zahl(liste.length), 'offene Rechnungen ' + jahr()), A.kachel(A.betrag(summe), 'Summe offen')
       ]));
-      var gewaehlt = {};
-      liste.forEach(function (r) { gewaehlt[r.beitragskonto_id] = true; });
+      var wahl = auswahl(liste.map(function (r) { return r.beitragskonto_id; }));
+      var darfSchreiben = A.darf('anschreiben_erstellen') && liste.length;
       var knoepfe = [];
-      if (A.darf('anschreiben_erstellen') && liste.length) knoepfe.push(A.knopf('Rechnungen erstellen', function () {
-        A.zeige('korrespondenz', { anlass: 'Rechnung', jahr: jahr(), beitragskonto_ids: liste.filter(function (r) { return gewaehlt[r.beitragskonto_id]; }).map(function (r) { return r.beitragskonto_id; }) });
+      if (darfSchreiben) knoepfe.push(wahl.alle, wahl.knopf('Rechnungen erstellen', function () {
+        A.zeige('korrespondenz', { anlass: 'Rechnung', jahr: jahr(), beitragskonto_ids: wahl.gewaehlt() });
       }));
       if (A.darf('export') && liste.length) knoepfe.push(A.knopf('CSV', function () {
         A.csv('Rechnungen_' + jahr() + '.csv', [
@@ -896,15 +938,9 @@
       }, 'zweit'));
       inhalt.appendChild(A.el('div', null, { className: 'fin-zeile' }, knoepfe));
       inhalt.appendChild(A.tabelle([
-        { titel: 'Wahl', sortierbar: false, wert: function (r) {
-          var c = A.el('input', null, { type: 'checkbox', checked: true });
-          c.setAttribute('aria-label', 'Rechnung für ' + r.kontoinhaber);
-          c.addEventListener('click', function (ev) { ev.stopPropagation(); });
-          c.addEventListener('change', function () { gewaehlt[r.beitragskonto_id] = c.checked; });
-          return c;
-        } },
+        { titel: 'Wahl', sortierbar: false, wert: function (r) { return darfSchreiben ? wahl.haken(r.beitragskonto_id, 'Rechnung für ' + r.kontoinhaber) : ''; } },
         { feld: 'beitragskonto_id', titel: 'Konto', zahl: true, wert: function (r) { return kontoLink(r.beitragskonto_id); }, sort: function (r) { return r.beitragskonto_id; } },
-        { feld: 'kontoinhaber', titel: 'Zahler' }, { feld: 'zahlweg', titel: 'Zahlweg' },
+        { feld: 'kontoinhaber', titel: 'Zahler' }, { feld: 'zahlweg', titel: 'Zahlweg', wert: function (r) { return A.zahlweg(r.zahlweg); } },
         { feld: 'offen', titel: 'offen', zahl: true, wert: function (r) { return A.betrag(r.offen); } },
         { feld: 'status', titel: 'Status', wert: function (r) { return STATUSTEXT[r.status] || r.status; } },
         { feld: 'zusammensetzung', titel: 'Zusammensetzung' }
@@ -967,7 +1003,7 @@
         });
       }
       var tab = A.tabelle([
-        { feld: 'schwere', titel: '', wert: function (e) { return e.schwere === 'fehler' ? A.ampel('rot', 'Fehler') : A.ampel('gelb', 'Warnung'); } },
+        { feld: 'schwere', titel: 'Schwere', wert: function (e) { return e.schwere === 'fehler' ? A.ampel('rot', 'Fehler') : A.ampel('gelb', 'Warnung'); } },
         { feld: 'art', titel: 'Art', wert: function (e) { return KLAERTEXT[e.art] || e.art; } },
         { feld: 'text', titel: 'Beschreibung' },
         { feld: 'konto_id', titel: 'Konto', wert: function (e) { return kontoLink(e.konto_id); }, sort: function (e) { return e.konto_id; } },
@@ -994,15 +1030,10 @@
     laedt(huelle);
     A.rufe('apiFinanzenTarifwechsel', zustand.twJahr).then(function (liste) {
       A.leere(huelle);
-      var gewaehlt = {};
-      liste.forEach(function (v) { if (v.nach) gewaehlt[v.mitglied_id] = true; });
+      var wahl = auswahl(liste.filter(function (v) { return v.nach; }).map(function (v) { return v.mitglied_id; }));
       var spalten = [];
       if (A.darf('mitglied_bearbeiten')) spalten.push({ feld: 'wahl', titel: '', sortierbar: false, wert: function (v) {
-        if (!v.nach) return '';
-        var c = A.el('input', null, { type: 'checkbox', className: 'fin-check', checked: !!gewaehlt[v.mitglied_id] });
-        c.setAttribute('aria-label', 'Übernehmen: ' + v.name);
-        c.addEventListener('click', function (e) { e.stopPropagation(); gewaehlt[v.mitglied_id] = c.checked; });
-        return c;
+        return v.nach ? wahl.haken(v.mitglied_id, 'Übernehmen: ' + v.name) : '';
       } });
       spalten = spalten.concat([
         { feld: 'name', titel: 'Name', wert: function (v) { var m = A.daten.hole('mitglieder', v.mitglied_id); return m ? personLink(m) : v.name; }, sort: function (v) { return v.name; } },
@@ -1010,15 +1041,16 @@
         { feld: 'von_bezeichnung', titel: 'bisher' },
         { feld: 'nach_bezeichnung', titel: 'neu', wert: function (v) { return v.nach_bezeichnung || 'keine passende Beitragsart'; } }
       ]);
+      var darf = liste.length && A.darf('mitglied_bearbeiten');
+      if (darf) huelle.appendChild(A.el('div', null, { className: 'fin-zeile' }, [wahl.alle]));
       huelle.appendChild(A.tabelle(spalten, liste, { sortiere: 'name', leer: 'Keine Tarifwechsel nötig.' }));
-      if (liste.length && A.darf('mitglied_bearbeiten')) {
-        huelle.appendChild(A.knopf('Ausgewählte übernehmen', function () {
-          var ids = Object.keys(gewaehlt).filter(function (k) { return gewaehlt[k]; }).map(Number);
-          if (!ids.length) { A.meldung('Bitte mindestens einen Vorschlag auswählen.', 'hinweis'); return; }
+      if (darf) {
+        huelle.appendChild(A.el('div', null, { className: 'fin-zeile' }, [wahl.knopf('Ausgewählte übernehmen', function () {
+          var ids = wahl.gewaehlt();
           return A.rufe('apiFinanzenTarifwechselUebernehmen', zustand.twJahr, ids).then(function (r) {
             A.daten.uebernehme(r); infoVerwerfen(); fertig(r.anzahl + ' Tarifwechsel übernommen.');
           }, function () {});
-        }));
+        })]));
       }
     }).catch(function () { nichtGeladen(huelle, 'Die Tarifwechsel-Vorschläge konnten nicht geladen werden.'); });
   }
@@ -1058,18 +1090,22 @@
       } }
     ], arten, { sortiere: 'bezeichnung', leer: 'Keine aktiven Beitragsarten.' }));
 
+    var belegt = {};
+    A.daten.liste('mitglieder').forEach(function (m) { if (m.status_abgeleitet === 'aktiv' && m.beitragsgemeinschaft_id) belegt[m.beitragsgemeinschaft_id] = true; });
     var pauschalen = {};
     A.daten.liste('gemeinschaften').forEach(function (g) {
       if (g.aktiv === false || g.festbetrag === null || g.festbetrag === undefined || g.festbetrag === '') return;
       var b = Number(g.festbetrag);
-      pauschalen[b] = (pauschalen[b] || 0) + 1;
+      var p = pauschalen[b] = pauschalen[b] || { betrag: b, anzahl: 0, leer: 0 };
+      if (belegt[g.beitragsgemeinschaft_id]) p.anzahl++; else p.leer++;
     });
-    var pListe = Object.keys(pauschalen).map(function (b) { return { betrag: Number(b), anzahl: pauschalen[b] }; });
+    var pListe = Object.keys(pauschalen).map(function (b) { return pauschalen[b]; });
     if (pListe.length) {
       ziel.appendChild(A.el('h2', 'Pauschalen der Gemeinschaften'));
       ziel.appendChild(A.tabelle([
         { feld: 'betrag', titel: 'bisher', zahl: true, wert: function (p) { return A.betrag(p.betrag); } },
         { feld: 'anzahl', titel: 'Gemeinschaften', zahl: true },
+        { feld: 'leer', titel: 'ohne aktive Mitglieder', zahl: true },
         { titel: 'neu', sortierbar: false, wert: function (p) {
           return felder.festbetraege[p.betrag] = felder.festbetraege[p.betrag] || betragFeld(p.betrag, 'Neue Pauschale statt ' + A.betrag(p.betrag));
         } }
@@ -1094,7 +1130,7 @@
   function baKonten(r) {
     return A.tabelle([
       { feld: 'beitragskonto_id', titel: 'Konto', zahl: true, wert: function (k) { return kontoLink(k.beitragskonto_id); }, sort: function (k) { return k.beitragskonto_id; } },
-      { feld: 'inhaber', titel: 'Zahler' }, { feld: 'zahlweg', titel: 'Zahlweg' },
+      { feld: 'inhaber', titel: 'Zahler' }, { feld: 'zahlweg', titel: 'Zahlweg', wert: function (k) { return A.zahlweg(k.zahlweg); } },
       { feld: 'alt', titel: 'bisher', zahl: true, wert: function (k) { return A.betrag(k.alt); } },
       { feld: 'neu', titel: 'neu', zahl: true, wert: function (k) { return A.betrag(k.neu); } },
       { feld: 'differenz', titel: 'Differenz', zahl: true, wert: function (k) { return A.betrag(k.differenz); } }

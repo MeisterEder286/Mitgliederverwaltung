@@ -51,7 +51,7 @@ test('Mitgliederverwalter: Benutzer, Einstellungen, Stammdaten, Datenqualität, 
     assert.strictEqual(ui.objekte('_Konfig').find(k => k.schluessel === 'mandat_verfall_monate').wert, '30');
 
     await p.getByRole('tab', { name: 'Stammdaten' }).click();
-    await p.getByRole('button', { name: 'Neu' }).click();
+    await p.getByRole('button', { name: 'Eintrag anlegen' }).click();
     await p.locator('dialog').getByLabel('Bezeichnung *').fill('Volleyball');
     await p.locator('dialog').getByRole('button', { name: 'Speichern' }).click();
     await p.locator('dialog').locator('.feldfehler', { hasText: /Meldepflichtig/ }).waitFor();   // Pflichtfeld fehlt
@@ -64,7 +64,7 @@ test('Mitgliederverwalter: Benutzer, Einstellungen, Stammdaten, Datenqualität, 
     await arten.getByRole('button', { name: 'Beitragsarten' }).click();
     await p.getByRole('heading', { name: /^Einzelbeiträge \(\d+\)$/ }).waitFor();
     await p.getByRole('heading', { name: /^Familien- und Ehegattenbeiträge \(\d+\)$/ }).waitFor();
-    await p.getByRole('button', { name: 'Neu' }).click();
+    await p.getByRole('button', { name: 'Eintrag anlegen' }).click();
     const dlg = p.locator('dialog');
     await dlg.getByRole('heading', { name: 'Familien- oder Ehegattenbeitrag' }).waitFor();
     assert.ok(!(await dlg.getByLabel('Höchstens Kinder').isVisible()), 'Familienfelder erst bei Familie/Ehepaar');

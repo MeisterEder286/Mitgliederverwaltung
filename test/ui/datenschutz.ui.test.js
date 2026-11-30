@@ -25,7 +25,7 @@ test('Einwilligung erfassen und Anfrage mit Auskunft', async () => {
     assert.strictEqual(ui.objekte('Einwilligung').length, vorher + 1);
 
     await p.getByRole('tab', { name: 'Anfragen' }).click();
-    await p.getByRole('button', { name: 'Neue Anfrage' }).click();
+    await p.getByRole('button', { name: 'Anfrage anlegen' }).click();
     const d2 = p.locator('dialog');
     await d2.getByRole('searchbox').fill(m.mitgliedsnummer);
     await d2.locator('.ds-person li button').first().click();
@@ -132,7 +132,7 @@ test('F-1012: Feldbeschriftungen in Anfrage- und Einwilligungsdialog mit Umlaute
   try {
     const p = ui.page;
     await ui.oeffne('datenschutz', { reiter: 'anfragen' });
-    await p.getByRole('button', { name: 'Neue Anfrage' }).click();
+    await p.getByRole('button', { name: 'Anfrage anlegen' }).click();
     const labels = (await p.locator('dialog[open] label').allTextContents()).join(' | ');
     assert.match(labels, /Eingangskanal/);
     assert.doesNotMatch(labels, /Rueck|Geprue|Eingang kanal/);

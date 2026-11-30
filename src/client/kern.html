@@ -135,6 +135,8 @@
     return Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00a0€';   // geschütztes Leerzeichen: „€“ bricht nicht allein um
   };
   App.zahl = function (n) { return n === null || n === undefined ? '–' : Number(n).toLocaleString('de-DE'); };
+  /** Zahlweg zur Anzeige in einheitlicher Schreibweise (gespeichert bleibt der Listenwert, z. B. „bar“). */
+  App.zahlweg = function (w) { return w ? String(w).charAt(0).toUpperCase() + String(w).slice(1) : w; };
   App.janein = function (b) { return b === true ? 'ja' : b === false ? 'nein' : '–'; };
   App.name = function (m) { return m ? [m.nachname, m.vorname].filter(Boolean).join(', ') : '–'; };
 
@@ -813,6 +815,23 @@
     return nav;
   }
 
+  // ------------------------------------------------------------------ Aktiven Reiter ins Bild holen
+  // Auf schmalen Bildschirmen ist die Reiterleiste wischbar: Wechselt der gewählte Reiter, wird sie (nur waagrecht)
+  // so verschoben, dass er ganz zu sehen ist. Selbst gewischte Stellung bleibt, bis die Auswahl wechselt.
+  function zeigeAktiveReiter() {
+    Array.prototype.forEach.call(document.querySelectorAll('.reiter'), function (leiste) {
+      var b = leiste.querySelector('[aria-selected="true"]');
+      if (!b || leiste.gezeigt === b || !leiste.clientWidth) return;
+      leiste.gezeigt = b;
+      var l = leiste.getBoundingClientRect(), k = b.getBoundingClientRect();
+      if (k.left < l.left) leiste.scrollLeft -= l.left - k.left + 8;
+      else if (k.right > l.right) leiste.scrollLeft += k.right - l.right + 8;
+    });
+  }
+  if (window.MutationObserver) {
+    new MutationObserver(zeigeAktiveReiter).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected'] });
+  }
+
   // ================================================================== Tabelle
 
   /**
@@ -821,6 +840,10 @@
    * optionen: { beiKlick(z), block (Standard 50), leer: 'Text', sortiere: feld, absteigend, karten, kartenTitel }
    *   karten: true – unter 600 px Breite wird jede Zeile zur Karte (nur CSS: Kopfzeile ausgeblendet, je Zelle
    *     „Spaltentitel: Wert“ aus data-titel); statt der Spaltenköpfe erscheint dann eine Auswahl „Sortieren nach“.
+   *   aufklappen(z) → Node: Detailzeile unter der Zeile; die erste Zelle wird zum Auf-/Zuklapp-Knopf, ein Klick
+   *     auf die Zeile wirkt genauso (nicht zusammen mit beiKlick verwenden).
+   *   zeilenKlasse(z) → CSS-Klasse der Zeile, z. B. 'abgelaufen'.
+   *   Lange Texte brechen um; der Zähler „n von m angezeigt“ erscheint erst ab 20 Zeilen.
    *   kartenTitel: feld (oder [felder]) – diese Zelle(n) bilden die Kartenüberschrift (fett, ohne Titel),
    *     z. B. App.tabelle(spalten, zeilen, { karten: true, kartenTitel: 'name', beiKlick: … }).
    */
@@ -830,6 +853,7 @@
     var anzahl = block;
     var sort = { feld: optionen.sortiere || null, ab: !!optionen.absteigend };
     var kartenTitel = [].concat(optionen.kartenTitel || []);
+    var offene = [];   // aufgeklappte Zeilen (bleiben beim Sortieren offen)
     var rahmen = App.el('div', null, { className: 'tabelle-rahmen' });
     var info = App.el('p', '', { className: 'leise tabelle-info' });
     var mehr = App.knopf('Mehr anzeigen', function () { anzahl += block; zeichne(); }, 'zweit');
@@ -894,12 +918,15 @@
       var tbody = App.el('tbody');
       liste.slice(0, anzahl).forEach(function (z) {
         var tr = App.el('tr');
+        var klasse = optionen.zeilenKlasse ? optionen.zeilenKlasse(z) : '';
+        var umschalter = null;
         if (optionen.beiKlick) {
           tr.className = 'klickbar'; tr.tabIndex = 0;
           tr.addEventListener('click', function () { optionen.beiKlick(z); });
           tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') optionen.beiKlick(z); });
         }
-        spalten.forEach(function (s) {
+        if (klasse) tr.classList.add(klasse);
+        spalten.forEach(function (s, nr) {
           var v = wertVon(s, z);
           var td = App.el('td', null, { className: (s.zahl ? 'zahl ' : '') + (s.klasse ? s.klasse(z) || '' : '') });
           if (optionen.karten) {
@@ -907,14 +934,43 @@
             if (s.feld && kartenTitel.indexOf(s.feld) >= 0) td.classList.add('kartentitel');
           }
           if (v instanceof Node) td.appendChild(v); else td.textContent = v === null || v === undefined || v === '' ? '–' : v;
+          if (!s.zahl && td.textContent.length > 40 && !td.querySelector('button, input, select')) td.classList.add('umbruch');
+          if (optionen.aufklappen && nr === 0) {
+            umschalter = App.el('button', null, { type: 'button', className: 'aufklappknopf' });
+            while (td.firstChild) umschalter.appendChild(td.firstChild);
+            td.appendChild(umschalter);
+          }
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
+        if (umschalter) klappbar(tr, umschalter, z, tbody);
       });
       t.appendChild(tbody);
       rahmen.appendChild(t);
-      info.textContent = Math.min(anzahl, liste.length) + ' von ' + liste.length + ' angezeigt';
+      info.textContent = liste.length < 20 && liste.length <= anzahl ? '' : Math.min(anzahl, liste.length) + ' von ' + liste.length + ' angezeigt';
+      info.hidden = !info.textContent;
       mehr.hidden = liste.length <= anzahl;
+    }
+    /** Zeile auf-/zuklappen (optionen.aufklappen). */
+    function klappbar(tr, knopf, z, tbody) {
+      var detail = null;
+      function setze(auf) {
+        knopf.setAttribute('aria-expanded', auf ? 'true' : 'false');
+        var i = offene.indexOf(z);
+        if (auf && i < 0) offene.push(z);
+        if (!auf && i >= 0) offene.splice(i, 1);
+        if (auf && !detail) {
+          detail = App.el('tr', null, { className: 'aufgeklappt' }, [App.el('td', null, { colSpan: spalten.length }, [optionen.aufklappen(z)])]);
+          tbody.insertBefore(detail, tr.nextSibling);
+        } else if (!auf && detail) { detail.remove(); detail = null; }
+      }
+      tr.classList.add('klickbar');
+      tr.addEventListener('click', function (e) {
+        var bedient = e.target.closest('button, a, input, select');
+        if (bedient && bedient !== knopf) return;
+        setze(!detail);
+      });
+      setze(offene.indexOf(z) >= 0);
     }
     huelle.aktualisiere = function (neueZeilen) { zeilen = neueZeilen; anzahl = block; zeichne(); };
     huelle.sortiere = sortiert;   // für Exporte: gleiche Reihenfolge wie am Bildschirm
