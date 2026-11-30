@@ -58,7 +58,7 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 - **Mitglied zuordnen:** Ein bestehendes Vereinsmitglied kommt neu in Ihre Abteilung: Nachname **und** Mitgliedsnummer
   oder Geburtsdatum eingeben → bei genau einem Treffer „Zuordnen“. (Keine Trefferlisten – Datenschutz.)
 - **Aus der Abteilung nehmen:** im Mitglied unter „Abteilungen“ → „beenden“. Der Vereinsaustritt bleibt bei der Mitgliederverwaltung.
-- **Trainer & Funktionen:** Funktion eintragen/beenden (nur Ämter Ihrer Abteilung).
+- **Trainer & Funktionen:** Funktion anlegen/beenden (nur Ämter Ihrer Abteilung).
 - **Nachweise:** Ampel je Trainer/Betreuer; Einsicht ins erweiterte Führungszeugnis erfassen: nur Datum, „ohne einschlägigen
   Eintrag“ – **niemals Inhalte**, kein Upload (§ 72a SGB VIII).
 
@@ -91,7 +91,7 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 - IBANs werden nur maskiert angezeigt; „aufdecken“ wird protokolliert.
 
 ## Mitgliederverwaltung / Vorstand
-- **Neues Mitglied:** Mitglieder → „Neues Mitglied“. Ein Ablauf für eine einzelne Person oder eine ganze Familie:
+- **Neues Mitglied:** Mitglieder → „Mitglied anlegen“. Ein Ablauf für eine einzelne Person oder eine ganze Familie:
   1. **Wer tritt bei?** Person erfassen; mit „+ Weitere Person (Familie)“ kommen weitere dazu (Nachname, Anschrift und
      Kontakt werden von Person 1 übernommen). Die Nummern vergibt das System. Bei gleichem Namen und Geburtsdatum
      erscheint ein Hinweis (oft ein Wiedereintritt → „Wiedereintritt“ statt neu anlegen).
@@ -160,7 +160,7 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 - **Familien:** einmal im Herbst „Fallen heraus“ für das nächste Jahr prüfen. Wer Schule/Studium/Ausbildung nachweist,
   bekommt das voraussichtliche Ende eingetragen und bleibt bis dahin im Familienbeitrag. Die anderen auswählen →
   „Auf Einzelbeitrag umstellen“ → „Anschreiben erstellen“.
-- **Zahlungen einer Person:** im Mitglied unter „Zahlungen“ – alle Jahre, auch über frühere Konten.
+- **Zahlungen einer Person:** im Mitglied unter „Beitrag & Zahlungen“ – eine Zeile je Jahr (auch über frühere Konten), ein Klick zeigt die einzelnen Sollstellungen.
 - **Schreiben:** Vorlage wählen, Empfänger wählen (oder aus Finanzen/Familien übergeben) → Vorschau → „Erstellen & drucken“.
   Jedes Schreiben bleibt im Mitglied unter „Dokumente & Schreiben“ und kann nachgedruckt werden. Unterschriebene
   Anträge und SEPA-Mandate liegen im Drive-Ordner; hier wird nur der Link hinterlegt.
@@ -195,7 +195,7 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
   gesendet (Meldung). Je Versand höchstens `mail_max_je_lauf` Mails.
 
 ## Notizen und Wiedervorlagen
-- **Wo:** im Mitglied über den Reiter „Dokumente & Notizen“ (oder den Knopf „Notizen (n)“ – n = offene), im Konto unter „Notizen zum
+- **Wo:** im Mitglied über den Reiter „Dokumente, Schreiben & Notizen“ (oder den Knopf „Notizen (n)“ – n = offene), im Konto unter „Notizen zum
   Konto“ und gesammelt im Menü „Notizen“. Die Startseite zeigt unter „Wiedervorlagen“ bis zu fünf fällige Einträge.
 - **Art:** Notiz, Telefonat, Rückfrage oder Wiedervorlage. Mit „Wiedervorlage am“ erscheint der Eintrag ab diesem Tag
   unter „Notizen → Zu erledigen“ und auf der Startseite.

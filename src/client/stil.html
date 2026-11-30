@@ -135,7 +135,8 @@
   .unterreiter button:hover { border-color: var(--akzent); }
   .unterreiter button[aria-current="page"] { background: var(--akzent); border-color: var(--akzent); color: var(--akzent-text); font-weight: 600; }
 
-  .inhalt { flex: 1; padding: var(--abstand); max-width: 1100px; width: 100%; margin: 0 auto; }
+  .inhalt { flex: 1; padding: var(--abstand); max-width: 1432px; width: 100%; margin: 0 auto; }
+  .inhalt .formular { max-width: 1068px; }
   .inhalt:focus { outline: none; }
   h1 { font-size: 1.35rem; margin: 0 0 12px; font-weight: 800; letter-spacing: -0.02em; }
   h1, h2, h3 { overflow-wrap: anywhere; }   /* lange Wörter (Namen ohne Leerzeichen) umbrechen statt die Seite zu verbreitern */
@@ -225,6 +226,7 @@
   @media (prefers-reduced-motion: reduce) {
     .laedt, .laedt::before, .laedt::after, .knopf[aria-busy="true"]::before { animation: none; }
     .taetigkeit::before { animation: none; left: 0; width: 100%; opacity: 0.6; }
+    html.arbeitet button::after, html.arbeitet .nav-text::after { animation: none !important; }
   }
 
   .karte { border: 1px solid var(--rand); border-radius: var(--radius-karte); padding: 12px 16px; margin: 0 0 12px; background: var(--grund); box-shadow: var(--schatten); }
@@ -235,6 +237,14 @@
   table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rand); white-space: nowrap; }
   th { background: var(--flaeche); font-weight: 600; }
+  /* Lange Texte (setzt App.tabelle) umbrechen statt die Tabelle zu verbreitern */
+  td.umbruch { white-space: normal; min-width: 16em; overflow-wrap: break-word; }
+  .aufklappknopf { background: none; border: 0; padding: 0; min-height: 32px; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+  .aufklappknopf::before { content: '▸'; display: inline-block; width: 1.2em; color: var(--akzent-dunkel); }
+  .aufklappknopf[aria-expanded="true"]::before { content: '▾'; }
+  tr.aufgeklappt > td { background: var(--flaeche); padding: 8px 8px 12px 24px; white-space: normal; }
+  tr.aufgeklappt .tabelle-rahmen { background: var(--grund); }
+  tr.abgelaufen > td { background: var(--fehler-grund); color: var(--fehler-text); }
   td.zahl, th.zahl { text-align: right; font-variant-numeric: tabular-nums; }
 
   .fuss {
@@ -270,6 +280,7 @@
   .formular { display: grid; grid-template-columns: 1fr; gap: 10px 16px; margin: 0 0 12px; }
   .feldgruppe { grid-column: 1 / -1; font-size: 1rem; margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--rand); }
   .feld { display: flex; flex-direction: column; gap: 4px; }
+  .feld[hidden] { display: none; }
   .feld label { font-weight: 600; font-size: 0.9rem; }
   .feld .hilfe { font-size: 0.8rem; }
   .pflichthinweis { grid-column: 1 / -1; margin: 0; font-size: 0.85rem; }
@@ -279,11 +290,13 @@
   .details dt { color: var(--text-leise); font-size: 0.9rem; }
   .details dd { margin: 0; overflow-wrap: anywhere; }
   .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0 0 12px; }
+  @media (min-width: 720px) { .kacheln { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); } }
+  .fin-alle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
   .kachel { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--rand); border-radius: var(--radius-karte); background: var(--grund); text-align: left; font: inherit; color: inherit; box-shadow: var(--schatten); }
   button.kachel { cursor: pointer; transition: border-color 0.2s ease, transform 0.2s ease; }
   button.kachel:hover { border-color: var(--akzent); }
   .kachel-zahl { font-size: clamp(1.1rem, 5.2vw, 1.5rem); white-space: nowrap; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .kachel-text { font-size: 0.85rem; color: var(--text-leise); overflow-wrap: anywhere; hyphens: auto; }
+  .kachel-text { font-size: 0.85rem; color: var(--text-leise); overflow-wrap: break-word; hyphens: auto; }
   .kachel.warnung { border-color: #d39b00; background: #fffaeb; }
   .kachel.fehler { border-color: var(--fehler-text); background: var(--fehler-grund); }
   .ampel { white-space: nowrap; font-weight: 600; }
@@ -296,11 +309,19 @@
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; accent-color: var(--akzent); }
   .dialog::backdrop { background: rgba(0,0,0,0.4); }
   .dialog .dialog-meldung, .meldung.ladefehler { margin: 8px 0; }
-  /* Reiter: eine Zeile, auf dem Handy waagrecht wischbar (statt mehrzeilig umzubrechen) */
+  /* Reiter: auf dem Handy eine Zeile, waagrecht wischbar; ab 720 px umbrechen, damit kein Reiter abgeschnitten ist */
   .reiter { display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; border-bottom: 1px solid var(--rand); margin: 0 0 12px; }
   .reiter button { min-height: 44px; white-space: nowrap; flex: 0 0 auto; padding: 6px 12px; border: 1px solid transparent; border-bottom: 0; background: none; font: inherit; cursor: pointer; border-radius: var(--radius) var(--radius) 0 0; }
   .reiter button:hover { color: var(--akzent-dunkel); }
   .reiter button[aria-selected="true"] { font-weight: 600; color: var(--akzent-dunkel); box-shadow: inset 0 -3px 0 var(--akzent); }
+  /* Läuft ein Server-Aufruf, zeigt der gewählte Navigationspunkt bzw. Reiter einen Drehkreis (Klasse setzt App.rufe) */
+  html.arbeitet .navigation button[aria-current="page"] .nav-text::after,
+  html.arbeitet .unterreiter button[aria-current="page"]::after,
+  html.arbeitet .reiter button[aria-selected="true"]::after {
+    content: ''; display: inline-block; width: 0.8em; height: 0.8em; margin-left: 0.4em; vertical-align: -0.05em;
+    border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+    animation: lade-drehen 0.7s linear infinite;
+  }
   /* Tabellen mit { karten: true }: unter 600 px jede Zeile als Karte, Spaltentitel aus data-titel */
   .kartensortierung { display: none; }
   @media (max-width: 599.98px) {
@@ -321,10 +342,14 @@
   @media print { .kopf, .navigation, .mehr-liste, .unterreiter, .fuss, .knopfleiste, .filterleiste, .meldung { display: none !important; } }
 
   @media (min-width: 720px) {
+    /* Navigation bleibt beim Scrollen oben stehen; Meldungen und Sprungziele liegen darunter */
+    html { scroll-padding-top: 72px; }
     .navigation {
-      position: static; gap: 4px; padding: 8px var(--abstand); overflow-x: auto;
+      position: sticky; top: 0; bottom: auto; gap: 4px; padding: 8px var(--abstand); overflow-x: auto;
       border-top: 0; border-bottom: 1px solid var(--rand);
     }
+    #meldung { top: 69px; }
+    .reiter { flex-wrap: wrap; overflow: visible; }
     .navigation button {
       flex: 0 0 auto; min-height: 44px; padding: 8px 14px; display: block; font-size: 1rem; line-height: inherit;
       white-space: nowrap; border: 1px solid transparent; border-radius: var(--radius);

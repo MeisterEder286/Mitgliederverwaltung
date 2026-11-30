@@ -21,7 +21,7 @@ test('Mitgliederverwalter: Wiedervorlage anlegen, auf der Startseite sehen, erle
     const heute = await p.evaluate(() => App.startdaten.heute || App.heute());
     await p.evaluate(id => App.zeige('mitglied', { id }), m.mitglied_id);
     await p.locator('.reiter button', { hasText: 'Notizen' }).click();
-    await p.locator('button', { hasText: 'Notiz hinzufügen' }).click();
+    await p.locator('button', { hasText: 'Notiz anlegen' }).click();
     await p.waitForSelector('text=Art. 9 DSGVO');
     await p.getByLabel('Art *').selectOption('Wiedervorlage');
     await p.getByLabel('Text *').fill('Beitragsfrage klären');
@@ -54,7 +54,7 @@ test('Abteilungsleiter: nur Leserkreis Abteilung wählbar, Notiz wird angelegt',
     const p = ui.page;
     const id = await p.evaluate(() => App.daten.liste('mitglieder')[0].mitglied_id);
     await p.evaluate(x => App.zeige('mitglied', { id: x, reiter: 'notizen' }), id);
-    await p.locator('button', { hasText: 'Notiz hinzufügen' }).click();
+    await p.locator('button', { hasText: 'Notiz anlegen' }).click();
     const kreise = await p.getByLabel('Sichtbar für *').locator('option').allTextContents();
     assert.deepStrictEqual(kreise.filter(x => x && x !== '–'), ['Abteilung']);
     await p.getByLabel('Text *').fill('Trainingszeit besprochen');
@@ -76,7 +76,7 @@ test('F-1003: Abteilung im Notizdialog ist mit der Abteilung der Person vorbeleg
       return { id: m.mitglied_id, text: abt.find(a => a.abteilung_id === m.abteilungen[0]).bezeichnung };
     });
     await p.evaluate(id => App.zeige('mitglied', { id, reiter: 'notizen' }), r.id);
-    await p.locator('button', { hasText: 'Notiz hinzufügen' }).click();
+    await p.locator('button', { hasText: 'Notiz anlegen' }).click();
     const gewaehlt = await p.getByLabel(/Abteilung \(nur bei/).evaluate(s => s.options[s.selectedIndex].text);
     assert.strictEqual(gewaehlt, r.text);
     assert.deepStrictEqual(ui.fehler, []);

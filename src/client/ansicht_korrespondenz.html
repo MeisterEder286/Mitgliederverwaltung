@@ -4,7 +4,7 @@
   Zweck:      Briefe aus Vorlagen erstellen und drucken (einzeln oder als Serienbrief: Aufnahme- und Austritts-
               bestätigung, Rechnung, Mahnung, SEPA-Vorabinformation, Umstellung auf Einzelbeitrag …), erstellte Schreiben
               ansehen/nachdrucken, Vorlagen pflegen, Serienbrief-Export für Word. Dazu Links auf Aufnahmeantrag und
-              SEPA-Mandat: als Teil „Dokumente & Schreiben“ (Reiter „Dokumente & Notizen“) im Mitglied-Detail und als Abschnitt im Konto-Detail
+              SEPA-Mandat: als Teil „Dokumente & Schreiben“ (Reiter „Dokumente, Schreiben & Notizen“) im Mitglied-Detail und als Abschnitt im Konto-Detail
               (über die Erweiterungspunkte App.erweitere, ohne die anderen Ansichtsdateien zu ändern).
   Datenquelle: App.daten (Kern: vorlagen ohne Text; Bereich „korrespondenz“: dokumente, anschreiben ohne Inhalt) und
               apiKorrespondenz…-Funktionen (src/api/Korrespondenz.js).
@@ -42,6 +42,8 @@
   .ko-gruppe { margin: 0 0 12px; }
   .ko-gruppe ul { margin: 4px 0 8px; padding-left: 20px; }
   .ko-gruppe li { overflow-wrap: anywhere; }
+  .ko-aktionen { align-items: center; margin: 8px 0; }
+  .ko-zaehler { margin-right: 8px; }
 </style>
 <script>
 (function () {
@@ -176,7 +178,8 @@
 
   /**
    * Auswahl aus der Mitgliederliste (Suche/Filter, Kontrollkästchen). vorgabe: { mitglied_ids|beitragskonto_ids|sollstellung_ids }.
-   * Liefert { element, auswahl() }.
+   * Zähler, Auswahlknöpfe und die Aktionen der Ansicht stehen als Leiste ÜBER der Liste: aktionen (Node-Liste) kommt in
+   * dieselbe Zeile, darunter ergebnis (z. B. Vorschau). Liefert { element, auswahl(), leiste(aktionen, ergebnis) }.
    */
   function empfaengerWahl(vorgabe) {
     vorgabe = vorgabe || {};
@@ -185,11 +188,15 @@
     if (feste) {
       var n = vorgabe[feste].length;
       huelle.appendChild(A.el('p', n + (feste === 'sollstellung_ids' ? ' Sollstellung(en)' : ' Konto/Konten') + ' aus der vorherigen Ansicht ausgewählt.', { className: 'karte' }));
-      return { element: huelle, auswahl: function () { var o = {}; o[feste] = vorgabe[feste].slice(); return o; } };
+      return { element: huelle, auswahl: function () { var o = {}; o[feste] = vorgabe[feste].slice(); return o; },
+        leiste: function (aktionen, ergebnis) {
+          huelle.appendChild(A.el('div', null, { className: 'knopfleiste ko-aktionen' }, aktionen));
+          if (ergebnis) huelle.appendChild(ergebnis);
+        } };
     }
     var gewaehlt = {};
     (vorgabe.mitglied_ids || []).forEach(function (id) { gewaehlt[id] = true; });
-    var info = A.el('p', '', { className: 'leise' });
+    var info = A.el('strong', '', { className: 'ko-zaehler' });
     function zaehle() { info.textContent = Object.keys(gewaehlt).length + ' Empfänger ausgewählt'; }
     var liste = A.daten.liste('mitglieder');
     var abt = A.daten.liste('abteilungen').map(function (a) { return { wert: a.abteilung_id, text: a.bezeichnung }; });
@@ -219,18 +226,29 @@
       } },
       { feld: 'nachname', titel: 'Name', wert: function (m) { return A.name(m); }, sort: function (m) { return A.name(m); } },
       { feld: 'mitgliedsnummer', titel: 'Nr.' },
+      // Geburtsjahr unterscheidet gleichnamige Personen (nur, wenn die Rolle Geburtsdaten sieht)
+      A.sieht('kontakt') ? { feld: 'geburtsdatum', titel: 'Jg.', wert: function (m) { return m.geburtsdatum ? String(m.geburtsdatum).slice(0, 4) : null; } } : null,
       { feld: 'ort', titel: 'Ort' }
-    ], gefiltert(), { sortiere: 'nachname', block: 30, leer: 'Keine Mitglieder für diese Auswahl.' });
+    ].filter(Boolean), gefiltert(), { sortiere: 'nachname', block: 30, leer: 'Keine Mitglieder für diese Auswahl.' });
     var knoepfe = A.el('div', null, { className: 'knopfleiste' }, [
       A.knopf('Alle angezeigten auswählen', function () { gefiltert().forEach(function (m) { gewaehlt[m.mitglied_id] = true; }); zaehle(); tab.aktualisiere(gefiltert()); }, 'zweit klein'),
       A.knopf('Auswahl leeren', function () { gewaehlt = {}; zaehle(); tab.aktualisiere(gefiltert()); }, 'zweit klein')
     ]);
-    huelle.appendChild(leiste); huelle.appendChild(knoepfe); huelle.appendChild(info); huelle.appendChild(tab);
+    knoepfe.insertBefore(info, knoepfe.firstChild);
+    knoepfe.classList.add('ko-aktionen');
+    huelle.appendChild(leiste); huelle.appendChild(knoepfe); huelle.appendChild(tab);
     zaehle();
-    return { element: huelle, auswahl: function () { return { mitglied_ids: Object.keys(gewaehlt).map(Number) }; } };
+    return { element: huelle, auswahl: function () { return { mitglied_ids: Object.keys(gewaehlt).map(Number) }; },
+      leiste: function (aktionen, ergebnis) {
+        aktionen.forEach(function (a) { knoepfe.appendChild(a); });
+        if (ergebnis) huelle.insertBefore(ergebnis, tab);
+      } };
   }
 
   // ------------------------------------------------------------------ Reiter: Neues Schreiben
+
+  /** Anlässe, bei denen das Beitragsjahr zählt, auch wenn die Vorlage keinen Jahres-Platzhalter nutzt. */
+  var ANLASS_MIT_JAHR = ['Rechnung', 'Mahnung', 'SEPA-Vorabinformation', 'Beitragsänderung', 'Umstellung Einzelbeitrag', 'Ausbildungsnachweis anfordern'];
 
   function reiterNeu(z, param) {
     param = param || {};
@@ -252,6 +270,22 @@
         wirksam: zusatz0.wirksam || null });
       if (param.anlass && !start) z.appendChild(A.el('p', 'Es gibt keine aktive Vorlage mit dem Anlass „' + param.anlass + '“ – bitte die passende Vorlage wählen (oder unter „Vorlagen“ anlegen).', { className: 'ko-warnung' }));
       z.appendChild(f.element);
+      // Felder nur zeigen, wenn Anlass oder Text der gewählten Vorlage sie brauchen
+      var gebraucht = {};
+      function passeFelderAn() {
+        var v = aktiv.filter(function (x) { return x.vorlage_id === Number(f.feld('vorlage_id').value); })[0];
+        var text = v ? [v.betreff, v.text].join(' ') : '';
+        function nutzt(namen) { return new RegExp('\\{\\{(#wenn)?\\s*(' + namen + ')\\s*\\}\\}').test(text); }
+        var anlass = v ? v.anlass : '';
+        gebraucht = {
+          jahr: ANLASS_MIT_JAHR.indexOf(anlass) >= 0 || nutzt('jahr|alter|betrag|offen|gebuehr|mahnstufe|beitrag|beitrag_bisher|beitrag_neu|neuer_beitrag|einzugsdatum'),
+          faellig_am: anlass === 'Rechnung' || anlass === 'Mahnung' || nutzt('faellig_am'),
+          wirksam: nutzt('wirksam')
+        };
+        Object.keys(gebraucht).forEach(function (n) { f.feld(n).parentNode.hidden = !gebraucht[n]; });
+      }
+      f.feld('vorlage_id').addEventListener('change', passeFelderAn);
+      passeFelderAn();
       if (mailMoeglich(st) && st.testmodus) z.appendChild(A.el('p', 'Testmodus: Alle E-Mails gehen nur an die Testadresse ' + (st.test_an || '') + ' (Betreff mit [TEST]).', { className: 'ko-warnung' }));
       z.appendChild(A.el('h2', 'Empfänger'));
       var wahl = empfaengerWahl(param);
@@ -261,7 +295,9 @@
       function eingaben() {
         var w = f.werte();
         if (!w.vorlage_id) { f.setzeFehler([{ feld: 'vorlage_id', meldung: 'Bitte eine Vorlage wählen.' }]); return null; }
-        return { vorlage: w.vorlage_id, auswahl: wahl.auswahl(), zusatz: { jahr: w.jahr, faellig_am: w.faellig_am, wirksam: w.wirksam } };
+        // ausgeblendete Datumsfelder gelten nicht mit
+        return { vorlage: w.vorlage_id, auswahl: wahl.auswahl(),
+          zusatz: { jahr: w.jahr, faellig_am: gebraucht.faellig_am ? w.faellig_am : null, wirksam: gebraucht.wirksam ? w.wirksam : null } };
       }
       function briefeMit(kanal) { return kanaele ? kanaele.briefe.filter(function (b, i) { return kanaele.kanal[i] === kanal; }) : []; }
       function zaehle() {
@@ -346,9 +382,8 @@
       var knoepfe = [vorschauKnopf, erstellenKnopf];
       if (mailMoeglich(st)) knoepfe.push(mailKnopf);
       zaehle();
-      z.appendChild(A.el('div', null, { className: 'knopfleiste' }, knoepfe));
-      if (st.darf_senden && !mailMoeglich(st)) z.appendChild(A.el('p', 'E-Mail-Versand ist ausgeschaltet (Verwaltung → Einstellungen: mail_aktiv bzw. mail_test_an).', { className: 'leise' }));
-      z.appendChild(ergebnis);
+      wahl.leiste(knoepfe, ergebnis);
+      if (st.darf_senden && !mailMoeglich(st)) z.insertBefore(A.el('p', 'E-Mail-Versand ist ausgeschaltet (Verwaltung → Einstellungen: mail_aktiv bzw. mail_test_an).', { className: 'leise' }), wahl.element);
     }, function () {
       p.remove();
       A.ladefehler(z, 'Die Vorlagen konnten nicht geladen werden.', function () { A.leere(z); reiterNeu(z, param); });
@@ -530,7 +565,7 @@
     ta.addEventListener('input', A.verzoegert(zeigeVorschau, 200));
     var inhalt = A.el('div', null, null, [f.element, A.el('p', 'Platzhalter einfügen:', { className: 'leise' }), hilfe, vorschau]);
     zeigeVorschau();
-    A.dialog(neu ? 'Neue Vorlage' : 'Vorlage bearbeiten', inhalt, [
+    A.dialog(neu ? 'Vorlage anlegen' : 'Vorlage bearbeiten', inhalt, [
       { text: 'Abbrechen' },
       { text: 'Speichern', art: '', aktion: function (s) {
         var w = f.werte();
@@ -550,7 +585,7 @@
     ladeVorlagen().then(function (d) {
       p.remove();
       var darf = A.darf('stammdaten_bearbeiten');
-      if (darf) z.appendChild(A.el('div', null, { className: 'knopfleiste' }, [A.knopf('Neue Vorlage', function () { vorlageFormular(d, null); })]));
+      if (darf) z.appendChild(A.el('div', null, { className: 'knopfleiste' }, [A.knopf('Vorlage anlegen', function () { vorlageFormular(d, null); })]));
       z.appendChild(A.tabelle([
         { feld: 'bezeichnung', titel: 'Vorlage' }, { feld: 'anlass', titel: 'Anlass' },
         { feld: 'aktiv', titel: 'Aktiv', wert: function (v) { return A.janein(v.aktiv); } }
@@ -580,7 +615,7 @@
         A.csv('serienbrief_' + A.heute() + '.csv', felder.map(function (x) { return { feld: x, titel: x }; }), d.zeilen);
       }, function () {}).then(function () { knopf.disabled = false; });
     });
-    z.appendChild(A.el('div', null, { className: 'knopfleiste' }, [knopf]));
+    wahl.leiste([knopf]);
   }
 
   // ------------------------------------------------------------------ Ansicht „Schreiben“
@@ -687,7 +722,7 @@
         }, function () {});
         var briefe = A.daten.liste('anschreiben').filter(function (a) { return a.mitglied_id === m.mitglied_id; });
         var k2 = [];
-        if (A.darf('anschreiben_erstellen')) k2.push(A.knopf('Neues Schreiben', function () { A.zeige('korrespondenz', { mitglied_ids: [m.mitglied_id], anlass: anlassVorschlag(m) }); }, 'zweit klein'));
+        if (A.darf('anschreiben_erstellen')) k2.push(A.knopf('Schreiben erstellen', function () { A.zeige('korrespondenz', { mitglied_ids: [m.mitglied_id], anlass: anlassVorschlag(m) }); }, 'zweit klein'));
         z.appendChild(A.abschnitt('Anschreiben', k2, 'h3'));
         z.appendChild(anschreibenTabelle(briefe, true));
       });

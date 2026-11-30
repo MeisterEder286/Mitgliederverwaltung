@@ -15,9 +15,9 @@ function apiFamilieUebersicht(jahr) {
   return Api.ausfuehren('apiFamilieUebersicht', 'konto_lesen', function (ktx) { return FamilieModul.uebersicht(ktx, familieZahl_(jahr)); });
 }
 
-/** Abweichungen von den Beitragsregeln (Familien-/Ehegattenbeitrag, Altersgrenzen) zum heutigen Tag. */
-function apiFamilieAbweichungen() {
-  return Api.ausfuehren('apiFamilieAbweichungen', 'konto_lesen', function (ktx) { return FamilieModul.abweichungen(ktx); });
+/** Abweichungen von den Beitragsregeln (Familien-/Ehegattenbeitrag, Altersgrenzen), Alter zum Stichtag des Jahres. */
+function apiFamilieAbweichungen(jahr) {
+  return Api.ausfuehren('apiFamilieAbweichungen', 'konto_lesen', function (ktx) { return FamilieModul.abweichungen(ktx, familieZahl_(jahr)); });
 }
 
 /** Sammelzuordnung der Regeln: Vorschläge für Gemeinschaften ohne Familien-/Ehegattenbeitrag. */

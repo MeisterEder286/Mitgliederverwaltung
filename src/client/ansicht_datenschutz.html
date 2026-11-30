@@ -294,7 +294,7 @@
 
   function reiterAnfragen(ziel) {
     var neu = function () { A.leere(ziel); reiterAnfragen(ziel); };
-    ziel.appendChild(A.abschnitt('Betroffenenanfragen', [A.knopf('Neue Anfrage', function () { anfrageDialog(null, neu); })]));
+    ziel.appendChild(A.abschnitt('Betroffenenanfragen', [A.knopf('Anfrage anlegen', function () { anfrageDialog(null, neu); })]));
     ziel.appendChild(A.el('p', 'Auskunft, Berichtigung, Löschung, Einschränkung, Widerspruch, Datenübertragbarkeit – Antwort binnen eines Monats ab Eingang.', { className: 'leise' }));
     var bereich = A.el('div');
     ziel.appendChild(bereich);

@@ -3,7 +3,7 @@
 
   Zweck:      Mitglieder suchen, filtern und sortieren (alles im Browser auf App.daten), Detail mit Reitern
               (Stammdaten · Mitgliedschaft & Abteilungen · Beitrag & Zahlungen · Nachweise & Ehrungen · Einwilligungen ·
-              Dokumente & Notizen), Bearbeiten, Neuaufnahme einzeln oder als Familie mit Zahler (IBAN-Abgleich, Konto
+              Dokumente, Schreiben & Notizen), Bearbeiten, Neuaufnahme einzeln oder als Familie mit Zahler (IBAN-Abgleich, Konto
               einer anderen Person, Beitragsgemeinschaft, Vertretung nur unter 18, Dublettenprüfung), Austritt (mit Konto-Guard), Wiedereintritt, Sterbefall,
               Abteilungszugehörigkeiten, Exaktsuche „Mitglied der Abteilung zuordnen“ für Abteilungsleiter,
               Listen (Kontakt, Jahrgang, Geburtstage, Passive) als CSV/Druck, E-Mail-Verteiler (Schnellknöpfe „Alle
@@ -167,6 +167,22 @@
   }
   var AMPEL_TEXT = { gruen: 'vollständig', gelb: 'läuft bald ab', rot: 'fehlt etwas' };
   function ampelText(stufe) { return AMPEL_TEXT[stufe] ? A.ampel(stufe, AMPEL_TEXT[stufe]) : null; }
+  /** Ampel im Mitglied-Detail: sagt konkret, was mit dem Führungszeugnis ist (die Ampel bewertet nur dieses). */
+  function fzAnzeige(m) {
+    if (!AMPEL_TEXT[m.fz_ampel]) return null;
+    var vorhanden = A.daten.liste('qualifikationen').some(function (q) {
+      var art = A.daten.hole('qualifikationsarten', q.qualifikationsart_id);
+      return q.mitglied_id === m.mitglied_id && !q.geloescht_am && q.eingesehen_am && art && art.kategorie === 'Führungszeugnis';
+    });
+    var text = { gruen: 'gültig', gelb: 'läuft bald ab', rot: vorhanden ? 'abgelaufen' : 'fehlt' }[m.fz_ampel];
+    return A.ampel(m.fz_ampel, 'Führungszeugnis ' + text);
+  }
+  function ablaufdatum(q) { return q.gueltig_bis || q.wiedervorlage_am || null; }
+  /** Abgelaufen und nicht durch einen noch gültigen Nachweis derselben Art ersetzt. */
+  function istAbgelaufen(q, alle) {
+    var h = heute(), bis = ablaufdatum(q);
+    return !!bis && bis < h && !alle.some(function (x) { return x.qualifikationsart_id === q.qualifikationsart_id && ablaufdatum(x) >= h; });
+  }
   function jahreSeit(iso) {
     if (!iso) return null;
     var a = String(iso).split('-').map(Number), h = String(heute()).split('-').map(Number);
@@ -305,7 +321,7 @@
   function zeichneListe(ziel) {
     var titelText = istAL() ? 'Meine Abteilung' : 'Mitglieder';
     var knoepfe = [];
-    if (A.darf('mitglied_anlegen')) knoepfe.push(A.knopf('Neues Mitglied', function () { A.zeige('mitglied_neu'); }));
+    if (A.darf('mitglied_anlegen')) knoepfe.push(A.knopf('Mitglied anlegen', function () { A.zeige('mitglied_neu'); }));
     if (A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten')) knoepfe.push(A.knopf('Beitritte aus XML importieren', function () { A.zeige('beitritt'); }, 'zweit'));
     ziel.appendChild(A.abschnitt(titelText, knoepfe, 'h1'));
     var suchzeile = A.el('div', null, { className: 'mv-suchzeile' });
@@ -676,7 +692,7 @@
     { id: 'beitrag', titel: 'Beitrag & Zahlungen', teile: ['beitrag', 'zahlungen'] },
     { id: 'nachweise', titel: 'Nachweise & Ehrungen', teile: ['nachweise', 'ehrungen'] },
     { id: 'einwilligungen', titel: 'Einwilligungen', teile: ['einwilligungen'] },
-    { id: 'dokumente', titel: 'Dokumente & Notizen', teile: ['dokumente', 'notizen'] }
+    { id: 'dokumente', titel: 'Dokumente, Schreiben & Notizen', teile: ['dokumente', 'notizen'] }
   ];
 
   function zeichneDetail(ziel, param) {
@@ -704,7 +720,9 @@
     if (m.ehrenmitglied === true) kopf.appendChild(A.el('span', 'Ehrenmitglied', { className: 'marke' }));
     if (m.adresse_ungueltig === true) kopf.appendChild(A.el('span', 'Adresse ungültig', { className: 'marke' }));
     if (m.verarbeitung_eingeschraenkt === true) kopf.appendChild(A.ampel('rot', 'gesperrt (Art. 18)' + (m.sperre_grund ? ': ' + m.sperre_grund : '')));
-    if (m.fz_ampel) kopf.appendChild(ampelText(m.fz_ampel));
+    var fz = fzAnzeige(m);
+    if (fz) kopf.appendChild(A.el('button', null, { type: 'button', className: 'mv-link mv-ampel', title: 'Zu den Nachweisen',
+      onclick: function () { A.zeige('mitglied', Object.assign({}, param, { reiter: 'nachweise' }), true); } }, [fz]));
     // Kam der Benutzer über die Familienleiste eines anderen Mitglieds, nennt „Zurück“ diese Person
     var herkunft = param && param.von ? mitglied(param.von) : null;
     ziel.appendChild(A.knopf(herkunft ? '← Zurück zu ' + A.name(herkunft) : '← Zurück', function () { A.zurueck(); }, 'zweit klein'));
@@ -918,7 +936,7 @@
         { feld: 'bis', titel: 'bis', wert: function (x) { return x.bis ? A.datum(x.bis) : 'laufend'; } },
         { feld: 'beendigungsgrund', titel: 'Ende' }
       ], f, { leer: 'Keine Funktionen.' }));
-      if (A.darf('funktion_bearbeiten') && A.MitgliederHilfe.funktionDialog) z.appendChild(A.knopf('Funktion eintragen', function () { A.MitgliederHilfe.funktionDialog(m.mitglied_id); }, 'zweit'));
+      if (A.darf('funktion_bearbeiten') && A.MitgliederHilfe.funktionDialog) z.appendChild(A.knopf('Funktion anlegen', function () { A.MitgliederHilfe.funktionDialog(m.mitglied_id); }, 'zweit'));
     },
     beitrag: function (z, m) {
       laedt(z, 'finanzen', function () {
@@ -928,7 +946,7 @@
         var kontoLink = konto ? A.el('a', 'Konto ' + konto.beitragskonto_id + ' – ' + (konto.kontoinhaber_name || ''), { href: '#', onclick: function (e) { e.preventDefault(); A.zeige('konto', { id: konto.beitragskonto_id }); } }) : null;
         z.appendChild(A.details([
           ['Beitragskonto', kontoLink || 'kein Konto zugeordnet'],
-          ['Zahlweg', konto ? konto.zahlweg : null],
+          ['Zahlweg', konto ? A.zahlweg(konto.zahlweg) : null],
           ['IBAN', konto ? konto.iban_maskiert : null],
           ['Mandat', konto && konto.mandatsreferenz ? konto.mandatsreferenz + (konto.mandatsdatum ? ' vom ' + A.datum(konto.mandatsdatum) : '') : null],
           ['Beitragsgemeinschaft', gem ? gem.bezeichnung + (gem.festbetrag ? ' – Pauschale ' + A.betrag(gem.festbetrag) : '') : null],
@@ -941,6 +959,9 @@
             mitzahler.forEach(function (x, i) { if (i) zeile.appendChild(document.createTextNode(', ')); zeile.appendChild(mitgliedLink(x, m.mitglied_id)); });
             z.appendChild(zeile);
           }
+        }
+        // Sollstellungen zeigt der Teil „Zahlungen“ darunter; nur ohne dessen Recht hier eine knappe Liste
+        if (konto && !A.darf('konto_lesen')) {
           var soll = A.daten.liste('sollstellungen').filter(function (s) { return s.beitragskonto_id === konto.beitragskonto_id; })
             .sort(function (a, b) { return b.jahr - a.jahr; });
           z.appendChild(A.el('h3', 'Sollstellungen des Kontos'));
@@ -952,17 +973,18 @@
             { feld: 'mahnstufe', titel: 'Mahnstufe', zahl: true }
           ], soll, { leer: 'Keine Sollstellungen.' }));
         }
+        A.rufeErweiterungen('mitglied.beitrag', z, m);
       });
     },
     nachweise: function (z, m) {
       var q = A.daten.liste('qualifikationen').filter(function (x) { return x.mitglied_id === m.mitglied_id && !x.geloescht_am; });
-      if (m.fz_ampel) z.appendChild(A.el('p', null, null, [ampelText(m.fz_ampel)]));
+      if (m.fz_ampel) z.appendChild(A.el('p', null, null, [fzAnzeige(m)]));
       z.appendChild(A.tabelle([
         { feld: 'qualifikationsart_id', titel: 'Nachweis', wert: function (x) { var a = A.daten.hole('qualifikationsarten', x.qualifikationsart_id); return a ? a.bezeichnung : ''; } },
         { feld: 'ausgestellt_am', titel: 'ausgestellt', wert: function (x) { return x.ausgestellt_am ? A.datum(x.ausgestellt_am) : null; } },
         { feld: 'eingesehen_am', titel: 'eingesehen', wert: function (x) { return x.eingesehen_am ? A.datum(x.eingesehen_am) : null; } },
-        { feld: 'gueltig_bis', titel: 'gültig bis / Wiedervorlage', wert: function (x) { var d = x.gueltig_bis || x.wiedervorlage_am; return d ? A.datum(d) : null; } }
-      ], q, { leer: 'Keine Nachweise erfasst.' }));
+        { feld: 'gueltig_bis', titel: 'gültig bis / Wiedervorlage', wert: function (x) { var d = ablaufdatum(x); return d ? A.datum(d) + (istAbgelaufen(x, q) ? ' – abgelaufen' : '') : null; } }
+      ], q, { leer: 'Keine Nachweise erfasst.', zeilenKlasse: function (x) { return istAbgelaufen(x, q) ? 'abgelaufen' : ''; } }));
       if (A.ansichten.nachweise) z.appendChild(A.knopf('Zu den Nachweisen', function () { A.zeige('nachweise', { mitglied_id: m.mitglied_id }); }, 'zweit'));
     },
     ehrungen: function (z, m) {
@@ -982,7 +1004,7 @@
           { feld: 'art', titel: 'Einwilligung' },
           { feld: 'umfang', titel: 'Umfang' },
           { feld: 'erteilt_am', titel: 'erteilt', wert: function (x) { return x.erteilt_am ? A.datum(x.erteilt_am) : null; } },
-          { feld: 'widerrufen_am', titel: 'widerrufen', wert: function (x) { return x.widerrufen_am ? A.datum(x.widerrufen_am) : 'gültig'; } },
+          { feld: 'widerrufen_am', titel: 'Status', wert: function (x) { return x.widerrufen_am ? A.ampel('rot', 'widerrufen am ' + A.datum(x.widerrufen_am)) : A.ampel('gruen', 'gültig'); } },
           { feld: 'erteilt_durch', titel: 'durch' }
         ], e, { leer: 'Keine Einwilligungen erfasst.' }));
         if (A.ansichten.datenschutz && A.darf('datenschutz_bearbeiten')) z.appendChild(A.knopf('Einwilligungen pflegen', function () { A.zeige('datenschutz', { mitglied_id: m.mitglied_id }); }, 'zweit'));

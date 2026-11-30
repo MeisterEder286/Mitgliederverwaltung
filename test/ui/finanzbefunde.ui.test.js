@@ -216,7 +216,7 @@ test('F-0710/F-0711/F-0712: Sprung zum Tarifwechsel, Kacheln mobil, Festbetrag f
     await ui.oeffne('familien');
     await p.getByRole('tab', { name: 'Abweichungen' }).click();
     await ui.ruhig();
-    await p.locator('.kachel', { hasText: 'ohne zugeordnete Regel' }).first().waitFor();
+    await p.getByText(/Gemeinschaften haben noch keine Regel/).waitFor();
     const breite = await p.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(breite <= 360, 'waagrechtes Scrollen: ' + breite);
     // F-0710

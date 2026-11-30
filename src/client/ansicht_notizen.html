@@ -3,7 +3,7 @@
 
   Zweck:      Notizen je Person/Konto mit Leserkreis anlegen, bearbeiten, erledigen; offene Rückfragen (z. B. „Von
               welchem Konto soll künftig abgebucht werden?“) beantworten; fällige Wiedervorlagen abarbeiten.
-              Hängt sich außerdem als Teil „Notizen“ (Reiter „Dokumente & Notizen“) ins Mitglied-Detail, als Knopf „Notizen (n)“ in dessen Kopf
+              Hängt sich außerdem als Teil „Notizen“ (Reiter „Dokumente, Schreiben & Notizen“) ins Mitglied-Detail, als Knopf „Notizen (n)“ in dessen Kopf
               und als Abschnitt ins Konto-Detail (Erweiterungspunkte aus client/kern).
   Datenquelle: App.daten.liste('notizen') (Snapshot, Bereich Kern – der Server liefert nur Notizen, deren
               Leserkreis die Rolle umfasst und deren Person/Konto sie sieht); Schreiben über apiNotiz….
@@ -121,7 +121,7 @@
     ];
     var f = A.formular(felder, werte);
     var huelle = A.el('div', null, null, [A.el('p', HINWEIS, { className: 'nz-hinweis' }), f.element]);
-    A.dialog(bestand ? 'Notiz bearbeiten' : 'Notiz hinzufügen', huelle, [
+    A.dialog(bestand ? 'Notiz bearbeiten' : 'Notiz anlegen', huelle, [
       { text: 'Abbrechen' },
       { text: 'Speichern', art: '', aktion: function (schliessen) {
         var w = f.werte();
@@ -223,8 +223,8 @@
     id: 'notizen', titel: 'Notizen', aktion: 'notiz_lesen',
     zeichne: function (z, m) {
       var knoepfe = [];
-      if (A.darf('notiz_schreiben') && kreise().length) knoepfe.push(A.knopf('Notiz hinzufügen', function () { formularDialog({ mitglied_id: m.mitglied_id }); }, 'zweit klein'));
-      if (knoepfe.length) z.appendChild(A.el('div', null, { className: 'knopfleiste' }, knoepfe));   // Überschrift 
+      if (A.darf('notiz_schreiben') && kreise().length) knoepfe.push(A.knopf('Notiz anlegen', function () { formularDialog({ mitglied_id: m.mitglied_id }); }, 'zweit klein'));
+      z.appendChild(A.abschnitt('Zu dieser Person', knoepfe, 'h3'));   // Knöpfe rechts, wie bei den Dokumenten darüber
       liste(z, notizenZu(function (n) { return n.mitglied_id === m.mitglied_id; }), false, 'Keine Notizen zu dieser Person.');
     }
   });
@@ -238,7 +238,7 @@
   A.erweitere('konto.abschnitt', function (ziel, k) {
     if (!A.darf('notiz_lesen')) return null;
     var knoepfe = [];
-    if (A.darf('notiz_schreiben') && kreise().length) knoepfe.push(A.knopf('Notiz hinzufügen', function () { formularDialog({ beitragskonto_id: k.beitragskonto_id }); }, 'zweit klein'));
+    if (A.darf('notiz_schreiben') && kreise().length) knoepfe.push(A.knopf('Notiz anlegen', function () { formularDialog({ beitragskonto_id: k.beitragskonto_id }); }, 'zweit klein'));
     ziel.appendChild(A.abschnitt('Notizen zum Konto', knoepfe));
     liste(ziel, notizenZu(function (n) { return n.beitragskonto_id === k.beitragskonto_id; }), true, 'Keine Notizen zu diesem Konto.');
   });

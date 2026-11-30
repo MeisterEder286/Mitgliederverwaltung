@@ -86,17 +86,19 @@ var FamilieModul = (function () {
 
   /**
    * Abweichungen von den Beitragsregeln (Beitragsarten „als Gemeinschaft“: Familien-/Ehegattenbeitrag; Altersgrenzen der
-   * Beitragsarten) zum heutigen Tag, dazu die Regeln selbst zur Anzeige.
+   * Beitragsarten) für die heutigen Mitglieder, Alter zum Stichtag des Jahres (ohne Angabe: laufendes Jahr), dazu die
+   * Regeln selbst zur Anzeige.
    */
-  function abweichungen(ktx) {
+  function abweichungen(ktx, jahr) {
     var x = daten();
     var h = heute();
+    var j = jahr ? jahrPruefen(jahr, x.konfig) : Number(h.slice(0, 4));
     return {
-      stand: h, stichtag: Familie.stichtag(x.konfig, Number(h.slice(0, 4))),
+      stand: h, stichtag: Familie.stichtag(x.konfig, j),
       regeln: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && a.als_gemeinschaft; }).map(function (a) {
         return { beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, betrag: a.betrag, text: Familie.regelText(a, x.konfig) };
       }),
-      abweichungen: Familie.abweichungen(x.daten, x.konfig, h)
+      abweichungen: Familie.abweichungen(x.daten, x.konfig, h, j)
     };
   }
 
