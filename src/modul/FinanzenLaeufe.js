@@ -30,11 +30,11 @@ var FinanzenLaeufe = (function () {
     var p = Sollstellungslauf.plane(x.daten, jahr, heute(), x.konfig);
     var konten = nachId(x.daten.Beitragskonto, 'beitragskonto_id');
     return {
-      jahr: jahr, anzahl: p.neu.length, summe: p.summe, vorhanden: p.vorhanden.length,
-      einzugsdatum: p.einzugsdatum, uebersprungen: p.uebersprungen,
-      posten: p.neu.map(function (s) {
+      jahr: jahr, anzahl: p.neu.length, summe: p.summe, einzugsdatum: p.einzugsdatum, vorhanden: p.vorhanden.length,
+      uebersprungen: p.uebersprungen,
+      neu: p.neu.map(function (s) {
         var kt = konten[s.beitragskonto_id] || {};
-        return { beitragskonto_id: s.beitragskonto_id, name: kt.kontoinhaber_name || '?', zahlweg: kt.zahlweg || null, soll_betrag: s.soll_betrag, bemerkung: s.bemerkung };
+        return { konto_id: s.beitragskonto_id, name: kt.kontoinhaber_name || '?', zahlweg: kt.zahlweg || null, betrag: s.soll_betrag, zusammensetzung: s.bemerkung };
       })
     };
   }
@@ -199,26 +199,36 @@ var FinanzenLaeufe = (function () {
     var s = sepaDaten(x, jahr, einzugsdatum, modus);
     var l = s.lauf;
     var kennung = laufKennung(l);
-    var glFehler = Sepa.pruefeFuerDatei(l, s.glaeubiger, heute());
-    var nachzuegler = Sollstellungslauf.plane(x.daten, jahr, heute(), x.konfig).neu.length;
+    var jeSeq = {};
+    l.posten.forEach(function (p) {
+      var sq = jeSeq[p.sequenz] = jeSeq[p.sequenz] || { anzahl: 0, summe: 0 };
+      sq.anzahl++; sq.summe = Beitrag.runde(sq.summe + p.betrag);
+    });
+    var warnungen = [];
+    var ohneAdresse = l.posten.filter(function (p) { return !Sepa.adresseVollstaendig(p.adresse); }).length;
+    if (ohneAdresse) warnungen.push(ohneAdresse + ' Zahler ohne vollständige Anschrift – die Adresse wird in der Datei weggelassen (mit der Hausbank klären, ob das zulässig ist).');
+    var h = heute();
+    var vergangen = l.posten.filter(function (p) { return p.einzugsdatum && p.einzugsdatum < h; }).length;
+    if (vergangen) warnungen.push(vergangen + ' Lastschrift(en) mit Einzugsdatum in der Vergangenheit – für die Datei bitte ein neues Einzugsdatum angeben.');
+    var mitAenderung = l.posten.filter(function (p) { return p.aenderung; }).length;
+    if (mitAenderung) warnungen.push(mitAenderung + ' Lastschrift(en) mit Mandatsänderung (Konto- oder Bankwechsel seit dem letzten Einzug) – wird in der Datei gemeldet.');
+    var glFehler = Sepa.pruefeFuerDatei(l.posten.length ? l : { posten: [{ betrag: 1, einzugsdatum: '2000-01-01', mandatsreferenz: 'X', konto: 0 }] }, s.glaeubiger)
+      .filter(function (t) { return !/^Konto /.test(t); });
+    var nachzuegler = Sollstellungslauf.plane(x.daten, jahr, h, x.konfig).neu.length;
     var va = vierAugenAn(x.konfig);
     var fr = va ? letzteFreigabe(jahr, kennung) : { freigegeben: false, passt: false, von: null, am: null, kennung: null };
     fr.erforderlich = va;
     return {
       jahr: jahr, anzahl: l.anzahl, summe: l.summe, kennung: kennung,
+      je_sequenz: jeSeq,
+      warnungen: warnungen,
       vier_augen: va,
       glaeubiger_fehler: glFehler,
       nachzuegler_ohne_sollstellung: nachzuegler,
+      modus: modus === 'erneut' ? 'erneut' : 'neu',
       ausgeschlossen: l.ausgeschlossen,
       freigabe: fr,
-      posten: l.posten.map(function (p) {
-        return {
-          sollstellung_id: p.sollstellung_id, konto: p.konto, name: p.name, betrag: p.betrag,
-          sequenz: p.sequenz, mandatsreferenz: p.mandatsreferenz, mandatsdatum: p.mandatsdatum,
-          einzugsdatum: p.einzugsdatum, verwendungszweck: p.verwendungszweck,
-          iban_maskiert: Iban.maskiere(p.iban), aenderung: p.aenderung ? p.aenderung.art : null
-        };
-      })
+      posten: Sepa.kontrollliste(l)
     };
   }
 
@@ -348,6 +358,7 @@ var FinanzenLaeufe = (function () {
       });
       Protokoll.schreibe(ktx, prot);
       var a = Snapshot.schreibe(ktx, erg.map(function (e) { return { tab: 'Beitragsart', neu: e.neu }; }));
+      a.jahr = jahr;
       a.anzahl = erg.length;
       a.arten = r.arten;
       a.konten = r.konten;

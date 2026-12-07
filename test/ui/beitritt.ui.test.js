@@ -94,7 +94,7 @@ test('Online-Antrag als JSON-Datei (Rückfall per Mail): Tarif aus den Stammdate
       { name: 'online-familie.json', mimeType: 'application/json', buffer: fs.readFileSync(path.join(DATEN, 'online-familie.json')) },
       { name: 'online-kind.json', mimeType: 'application/json', buffer: fs.readFileSync(path.join(DATEN, 'online-kind.json')) }]);
     await p.waitForSelector('text=online-familie.json – 3 Person(en)');
-    await p.getByText(/Familienbeitrag – Familie Onlinebeispiel \(180,00\s€\)/).waitFor();
+    await p.getByText(/Familienbeitrag \[Familie\] – Familie Onlinebeispiel \(180,00\s€\)/).waitFor();
     await p.getByText('Fotos und Videos, Ehrungen und Geburtstage in Vereinsmedien').waitFor();
     await p.getByText('Konto (Inhaber ist kein Mitglied)').waitFor();
     assert.ok(!(await p.content()).includes('0532013000'), 'IBAN im Klartext auf der Seite');

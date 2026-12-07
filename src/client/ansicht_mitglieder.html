@@ -1565,14 +1565,107 @@
   // Navigationstitel für Abteilungsleiter: „Meine Abteilung“ (dynamischer Titel, ausgewertet von client/kern)
   A.ansichten.mitglieder.titel = function () { return istAL() ? 'Meine Abteilung' : 'Mitglieder'; };
 
-  /** Für client/ansicht_funktionen. */
+  /** Suchfeld für eine Person aus dem Bestand; beiWahl(m). */
+  function personSuche(beschriftung, beiWahl) {
+    var id = 'mv-ps-' + Math.random().toString(36).slice(2, 7);
+    var feld = A.el('input', null, { type: 'search', id: id, placeholder: 'Name oder Mitgliedsnummer …', autocomplete: 'off' });
+    var ul = A.el('ul', null, { className: 'mv-treffer', hidden: true });
+    feld.addEventListener('input', A.verzoegert(function () {
+      var t = A.falte(feld.value).trim();
+      A.leere(ul);
+      if (!t) { ul.hidden = true; return; }
+      var l = A.daten.liste('mitglieder').filter(function (m) {
+        return statusVon(m) === 'aktiv' && (String(m.mitgliedsnummer || '') === feld.value.trim() ||
+          A.falte([m.nachname, m.vorname].join(' ')).indexOf(t) >= 0 || A.falte([m.vorname, m.nachname].join(' ')).indexOf(t) >= 0);
+      }).slice(0, 8);
+      ul.hidden = !l.length;
+      l.forEach(function (m) {
+        var b = A.el('button', A.name(m) + ' · ' + (m.mitgliedsnummer || '') + (m.ort ? ' · ' + m.ort : ''), { type: 'button' });
+        b.addEventListener('click', function () { ul.hidden = true; feld.value = A.name(m); beiWahl(m); });
+        ul.appendChild(A.el('li', null, null, [b]));
+      });
+    }, 120));
+    return A.el('div', null, { className: 'feld breit mv-personsuche' }, [A.el('label', beschriftung, { htmlFor: id }), feld, ul]);
+  }
+
+  /** Auswahl aus Radioknöpfen; optionen = [{ wert, text }]. Liefert { element, wert(), setze(w), beiAenderung(fn) }. */
+  function radios(name, optionen, start) {
+    var box = A.el('div', null, { className: 'mv-optionen', role: 'radiogroup' }), knoepfe = {}, hoerer = [];
+    optionen.forEach(function (o) {
+      var r = A.el('input', null, { type: 'radio', name: name, value: o.wert, checked: o.wert === start });
+      r.addEventListener('change', function () { hoerer.forEach(function (fn) { fn(o.wert); }); });
+      knoepfe[o.wert] = r;
+      box.appendChild(A.el('label', null, null, [r, A.el('span', o.text)]));
+    });
+    return {
+      element: box,
+      wert: function () { var w = null; Object.keys(knoepfe).forEach(function (k) { if (knoepfe[k].checked) w = k; }); return w; },
+      /** still: ohne die Hörer zu benachrichtigen (Vorbelegung durch die Ansicht, nicht durch den Benutzer). */
+      setze: function (w, still) { if (knoepfe[w]) { knoepfe[w].checked = true; if (!still) hoerer.forEach(function (fn) { fn(w); }); } },
+      zeige: function (w, sichtbar) { if (knoepfe[w]) knoepfe[w].parentNode.hidden = !sichtbar; },
+      beiAenderung: function (fn) { hoerer.push(fn); }
+    };
+  }
+
+  function waehleOptionen(select, optionen, wert) {
+    A.leere(select);
+    optionen.forEach(function (o) { select.appendChild(A.el('option', o.text, { value: o.wert })); });
+    if (optionen.some(function (o) { return o.wert === wert; })) select.value = wert;
+    return select.value;
+  }
+
+  /**
+   * IBAN beim Verlassen des Feldes prüfen (Server: apiFinanzenIbanSuchen, Treffer nur maskiert). z = { form, ibanInfo,
+   * trotz, geprueft }. Gibt es die IBAN schon, erscheint „Dieses Konto verwenden“ (beiVerwenden(treffer)) und der Haken
+   * „Trotzdem ein eigenes, neues Konto anlegen“.
+   */
+  function ibanPruefen(z, beiVerwenden) {
+    var wert = z.form.feld('iban').value.trim();
+    if (wert === z.geprueft) return;   // z. B. erneutes „change“ beim Verlassen des Feldes – Hinweis stehen lassen
+    z.geprueft = wert;
+    A.leere(z.ibanInfo);
+    z.ibanInfo.hidden = true;
+    z.trotz.checked = false;
+    if (!wert) return;
+    A.rufe('apiFinanzenIbanSuchen', wert, A.still).then(function (r) {
+      if (z.form.feld('iban').value.trim() !== wert) return;   // inzwischen geändert
+      A.leere(z.ibanInfo);
+      z.ibanInfo.hidden = false;
+      if (!r.gueltig) { z.ibanInfo.className = 'feldfehler'; z.ibanInfo.textContent = r.fehler || 'Die IBAN ist ungültig.'; return; }
+      var treffer = r.treffer.filter(function (t) { return t.aktiv; });
+      if (!treffer.length) {
+        var still = r.treffer.filter(function (t) { return !t.aktiv; });
+        z.ibanInfo.className = 'leise';
+        z.ibanInfo.textContent = still.length ? 'IBAN gültig. Sie gehörte zu einem stillgelegten Konto (' + still.map(function (t) { return 'Konto ' + t.beitragskonto_id + ' – ' + t.kontoinhaber_name; }).join('; ') + ') – es wird ein neues Konto angelegt.'
+          : 'IBAN gültig – noch kein Konto damit vorhanden.';
+        return;
+      }
+      z.ibanInfo.className = 'mv-warnung mv-ibantreffer';
+      z.ibanInfo.appendChild(A.el('strong', 'Diese IBAN gibt es schon.'));
+      treffer.forEach(function (t) {
+        var kombis = (t.verhaeltnisse || []).filter(function (v) { return v.typ && v.typ !== 'einzel'; });
+        var text = kontoText(t) + (t.zahler.length ? ' · zahlt für: ' + t.zahler.map(function (x) { return x.name; }).join('; ') : '') +
+          (kombis.length ? ' · Beitragsverhältnis „' + kombis.map(function (v) { return v.bezeichnung || v.tarif_name; }).join('“, „') + '“' : '');
+        z.ibanInfo.appendChild(A.el('p', text));
+        z.ibanInfo.appendChild(A.knopf('Dieses Konto verwenden', function () { beiVerwenden(t); }, 'klein'));
+      });
+      z.ibanInfo.appendChild(A.el('label', null, null, [z.trotz, A.el('span', ' Trotzdem ein eigenes, neues Konto anlegen')]));
+    }).catch(function () {});
+  }
+
+  function kontoText(k) {
+    return 'Konto ' + k.beitragskonto_id + ' – ' + (k.kontoinhaber_name || '–') + ' (' + (k.zahlweg || '–') + (k.iban_maskiert ? ', ' + k.iban_maskiert : '') + ')';
+  }
+
+  /** Für client/ansicht_funktionen und client/ansicht_mitglied_neu. */
   A.MitgliederHilfe = {
     titel: titel, liste: liste, feldDef: feldDef, fkOptionen: fkOptionen, statusVon: statusVon, laeuft: laeuft,
     abteilungsname: abteilungsname, funktionsart: funktionsart, mitglied: mitglied, alleZeilen: alleZeilen,
     darfAbteilung: darfAbteilung, jahreSeit: jahreSeit, ampelText: ampelText, heute: heute, hinweiseZeigen: hinweiseZeigen,
     istKombiArt: istKombiArt, istVerhBeendet: istVerhBeendet, bearbeitbar: bearbeitbar, sichtbar: sichtbar,
     briefanredeVorschlag: briefanredeVorschlag, beitragsartVorschlag: beitragsartVorschlag, zahlenFK: zahlenFK,
-    laedt: laedt, mitGruppen: mitGruppen, briefanredeKnopf: briefanredeKnopf
+    laedt: laedt, mitGruppen: mitGruppen, briefanredeKnopf: briefanredeKnopf,
+    personSuche: personSuche, radios: radios, waehleOptionen: waehleOptionen, ibanPruefen: ibanPruefen, kontoText: kontoText
   };
 })();
 </script>

@@ -133,12 +133,21 @@ test('F-1304/F-0211: direkter Link auf eine Ansicht ohne Recht zeigt „Kein Zug
   try {
     const p = ui.page;
     const id = await p.evaluate(() => App.daten.liste('mitglieder')[0].mitglied_id);
-    for (const [k, prm] of [['verwaltung', null], ['dashboard', null], ['messwerte', null], ['mitglied_bearbeiten', { id }]]) {
+    // Rollenabhängig gar nicht erst ausgelieferte Ansichten sind nicht registriert und bleiben ohne Effekt
+    for (const k of ['verwaltung', 'dashboard', 'messwerte']) {
       const vorher = ui.aufrufe.length;
-      await ui.oeffne(k, prm);
-      await p.locator('#inhalt', { hasText: 'Kein Zugriff: Für diese Ansicht fehlt Ihnen die Berechtigung.' }).waitFor();
-      assert.strictEqual(await p.locator('#inhalt form, #inhalt table').count(), 0, k + ': kein Formular, keine Tabelle');
+      const registriert = await p.evaluate(s => !!App.ansichten[s], k);
+      assert.strictEqual(registriert, false, k + ': nicht für Abteilungsleiter geladen');
+      await p.evaluate(s => App.zeige(s), k);
       assert.strictEqual(ui.aufrufe.length, vorher, k + ': kein Serveraufruf');
+    }
+    // Geladene, aber nicht erlaubte Ansicht zeigt „Kein Zugriff“ statt Formular
+    {
+      const vorher = ui.aufrufe.length;
+      await ui.oeffne('mitglied_bearbeiten', { id });
+      await p.locator('#inhalt', { hasText: 'Kein Zugriff: Für diese Ansicht fehlt Ihnen die Berechtigung.' }).waitFor();
+      assert.strictEqual(await p.locator('#inhalt form, #inhalt table').count(), 0, 'mitglied_bearbeiten: kein Formular, keine Tabelle');
+      assert.strictEqual(ui.aufrufe.length, vorher, 'mitglied_bearbeiten: kein Serveraufruf');
     }
     await p.getByRole('button', { name: 'Zur Startseite' }).click();
     await p.waitForFunction(() => App.aktuell().schluessel === 'start');

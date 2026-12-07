@@ -35,7 +35,7 @@ test('App.fehler zeigt die Servermeldung auch für abgelehnte stille Aufrufe', a
 });
 
 test('Doppelklick löst nur einen Serveraufruf aus', async () => {
-  const ui = await starteOberflaeche({ breite: 1000, verzoegerungMs: 300 });
+  const ui = await starteOberflaeche({ breite: 1000, verzoegerungMs: 600 });
   try {
     await ui.page.evaluate(() => {
       document.getElementById('inhalt').appendChild(App.knopf('Ping', function () { App.rufe('apiPing'); }));

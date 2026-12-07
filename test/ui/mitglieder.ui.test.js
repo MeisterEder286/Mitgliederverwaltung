@@ -487,6 +487,9 @@ test('E-Mail-Verteiler: alle aktiven / Abteilung als Adressliste (BCC), Minderj�
     // eigene Adresse eines Minderjährigen taucht nur auf, wenn sie zugleich die eines anderen (erwachsenen) Empfängers ist
     const erwachsene = await ui.page.evaluate(() => App.daten.liste('mitglieder').filter(m => !(m.alter < 18)).map(m => String(m.email || '').trim().toLowerCase()));
     erwartet.minderEigene.filter(a => !erwachsene.includes(a)).forEach(a => assert.ok(!klein.has(a), 'Minderjährigen-Adresse nicht direkt: ' + a));
+    const bis = Date.now() + 2000;
+    while (!ui.aufrufe.includes('apiNachlauf') && Date.now() < bis) await new Promise(r => setTimeout(r, 50));
+    await ui.ruhig();
     assert.ok(ui.objekte('_Protokoll').some(x => x.aktion === 'exportiert' && /^mailverteiler: \d+/.test(x.kommentar || '')), 'protokolliert');
     // Trennzeichen umschalten
     await ui.page.locator('dialog').getByLabel('Trennzeichen').selectOption(', ');

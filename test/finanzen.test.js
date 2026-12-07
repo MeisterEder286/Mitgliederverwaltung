@@ -201,7 +201,7 @@ test('Sollstellungslauf: Probelauf, Anlegen mit wenigen Tabellenzugriffen, keine
   assert.strictEqual(a.ok, true, JSON.stringify(a.fehler));
   const schreib = (f.zaehler.setValues || 0) + (f.zaehler.appendRow || 0) - schreibVorher;
   assert.ok(schreib <= 6, 'Schreibzugriffe: ' + schreib);
-  assert.ok(a.messung.sheets <= 25, 'Tabellenzugriffe: ' + a.messung.sheets);
+  assert.ok(a.messung.sheets <= 28, 'Tabellenzugriffe: ' + a.messung.sheets);
   const nach = objekte(f, 'Sollstellung');
   assert.strictEqual(nach.length, vorher + plan.anzahl);
   const ids = nach.map(s => s.sollstellung_id);

@@ -210,7 +210,10 @@ test('Abschluss: Snapshot wird vor den Zählern neu gebaut – Daten sichtbar, a
     for (let v = 0; v < z.length; v += s.block) ok(g.apiTestdatenBlock(t, v, z.slice(v, v + s.block)));
   });
   const original = g.DB.zaehlerSetzen;
-  g.DB.zaehlerSetzen = function () { throw new Error('Zelle geschützt'); };
+  g.DB.zaehlerSetzen = function (schluessel) {
+    if (schluessel === 'protokoll_id_naechste') return original.apply(this, arguments);
+    throw new Error('Zelle geschützt');
+  };
   try {
     fachlich(g.apiTestdatenEnde(), /Zähler in _Konfig \(Daten sind trotzdem vollständig eingespielt\): Zelle geschützt/);
   } finally { g.DB.zaehlerSetzen = original; }

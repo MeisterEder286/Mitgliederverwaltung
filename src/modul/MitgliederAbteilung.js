@@ -26,7 +26,7 @@ var MitgliederAbteilung = (function () {
   function feldfehler(liste) { return K().feldfehler(liste); }
   function pruefeSchema(tab, obj, teil) { return K().pruefeSchema(tab, obj, teil); }
   function pruefeAbteilung(ktx, abteilungId, aktion) { return K().pruefeAbteilung(ktx, abteilungId, aktion); }
-  function antwort(ktx, aenderungen, protokoll) { return K().antwort(ktx, aenderungen, protokoll); }
+  function antwort(ktx, aenderungen, protokoll, zusatz) { return K().antwort(ktx, aenderungen, protokoll, zusatz); }
 
   // ================================================================== Abteilungszugehörigkeit
 
