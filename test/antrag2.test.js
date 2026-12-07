@@ -20,9 +20,8 @@ const objekt = n => JSON.parse(json(n));
 
 function umgebung() {
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const z = v.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const f = erzeugeFakes({ tabs: v.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, 'Mitgliederverwalter') });
   return { f, g: ladeProjekt(f.globale) };
 }
 function ok(a) { a = rein(a); assert.strictEqual(a.ok, true, JSON.stringify(a.fehler)); return a.daten; }
@@ -52,13 +51,13 @@ test('Umwandlung: Felder wie Daten16, IBAN nur bei Person 1, Schlüssel vereinhe
   assert.ok(!JSON.stringify(k).includes('999'), 'kein Betrag aus dem Antrag');
 });
 
-test('Familie: Gemeinschaft mit Betrag aus den Stammdaten (nicht aus dem Antrag), Abteilungen über Schlüssel, Einwilligungen', () => {
+test('Familie: Kombi-Verhältnis mit Betrag aus den Stammdaten (nicht aus dem Antrag), Abteilungen über Schlüssel, Einwilligungen', () => {
   const { g } = umgebung();
   const v = ok(g.apiBeitrittVorschau([{ datei: 'online-familie.json', json: json('online-familie.json') }]));
   const a = v.antraege[0];
-  assert.deepStrictEqual(rein(a.tarif), { schluessel: 'familienbeitrag', beitragsart: 'Familienbeitrag', gemeinschaft: 'Familie Onlinebeispiel', betrag: 180 });
-  assert.deepStrictEqual(rein(a.gemeinschaft), { bezeichnung: 'Familie Onlinebeispiel', festbetrag: 180 });
-  assert.ok(a.personen.every(p => p.in_gemeinschaft && p.beitragsart_id === null));
+  assert.deepStrictEqual(rein(a.tarif), { schluessel: 'familienbeitrag', beitragsart: 'Familienbeitrag', verhaeltnis: 'Familie Onlinebeispiel', typ: 'familie', betrag: 180 });
+  assert.deepStrictEqual(rein(a.verhaeltnis), { bezeichnung: 'Familie Onlinebeispiel', beitragsart_id: 4, betrag: 180 });
+  assert.ok(a.personen.every(p => p.in_kombi && p.beitragsart_id === 4));
   assert.ok(a.personen.every(p => p.abteilungen.length === 2), 'Fußball und Turnen');
   assert.ok(a.warnungen.some(w => /„leichtathletik“ .* keiner Abteilung zugeordnet/.test(w)));
   assert.strictEqual(a.konto.mandatsdatum, '2026-10-25');
@@ -67,12 +66,20 @@ test('Familie: Gemeinschaft mit Betrag aus den Stammdaten (nicht aus dem Antrag)
 
   const r = ok(g.apiBeitrittImportieren([{ datei: 'online-familie.json', json: json('online-familie.json') }], [{ index: 0 }]));
   const ids = r.ergebnisse[0].personen.map(p => p.mitglied_id);
-  const db = g.DB.lese(['Mitglied', 'Beitragsgemeinschaft', 'Einwilligung', 'Abteilungszugehoerigkeit', 'Beitragskonto']);
+  const db = g.DB.lese(['Mitglied', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragsart', 'Einwilligung', 'Abteilungszugehoerigkeit', 'Beitragskonto']);
   const neu = db.Mitglied.filter(m => ids.includes(m.mitglied_id));
-  const gem = db.Beitragsgemeinschaft.find(x => x.beitragsgemeinschaft_id === neu[0].beitragsgemeinschaft_id);
-  assert.strictEqual(gem.festbetrag, 180);
+  const zuords = db.Beitragszuordnung.filter(z => ids.includes(z.mitglied_id));
+  assert.strictEqual(zuords.length, 3);
+  const verhIds = [...new Set(zuords.map(z => z.verhaeltnis_id))];
+  assert.strictEqual(verhIds.length, 1);
+  const verh = db.Beitragsverhaeltnis.find(x => x.verhaeltnis_id === verhIds[0]);
+  const art = db.Beitragsart.find(x => x.beitragsart_id === verh.beitragsart_id);
+  assert.strictEqual(art.typ, 'familie');
+  assert.strictEqual(g.Beitrag.verhaeltnisBetrag(verh, art, '2026-11-01'), 180);
+  assert.strictEqual(verh.beitragskonto_id, r.ergebnisse[0].konto_id);
   assert.strictEqual(db.Einwilligung.filter(e => ids.includes(e.mitglied_id)).length, 6, '3 Personen × 2 Einwilligungen');
   const lukas = neu.find(m => m.vorname === 'Lukas');
+  assert.strictEqual(zuords.find(z => z.mitglied_id === lukas.mitglied_id).rolle, 'kind');
   const ewLukas = db.Einwilligung.find(e => e.mitglied_id === lukas.mitglied_id);
   assert.deepStrictEqual([ewLukas.erteilt_am, ewLukas.erteilt_form, ewLukas.erteilt_durch], ['2026-10-25', 'Aufnahmeantrag', 'Hans Onlinebeispiel']);
   assert.strictEqual(lukas.vertreter_mitglied_id, ids[0], 'Kind: Vertretung durch Person 1');
@@ -86,9 +93,12 @@ test('Kind: Einzeltarif über Schlüssel, Unterschrift durch Erziehungsberechtig
   const e = r.ergebnisse[0];
   assert.ok(e.ok, JSON.stringify(e));
   assert.ok(e.warnungen.some(w => /keine Person des Antrags/.test(w)));
-  const db = g.DB.lese(['Mitglied', 'Beitragskonto', 'Einwilligung']);
+  const db = g.DB.lese(['Mitglied', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Einwilligung']);
   const mia = db.Mitglied.find(m => m.mitglied_id === e.personen[0].mitglied_id);
-  assert.deepStrictEqual([mia.beitragsart_id, mia.vertreter_name, mia.beitragsgemeinschaft_id], [2, 'Petra Onlinekind', null]);
+  const zuord = db.Beitragszuordnung.find(z => z.mitglied_id === mia.mitglied_id);
+  const verh = db.Beitragsverhaeltnis.find(v => v.verhaeltnis_id === zuord.verhaeltnis_id);
+  assert.deepStrictEqual([verh.beitragsart_id, mia.vertreter_name, zuord.rolle], [2, 'Petra Onlinekind', 'einzel']);
+  assert.strictEqual(verh.beitragskonto_id, e.konto_id);
   const konto = db.Beitragskonto.find(k => k.beitragskonto_id === e.konto_id);
   assert.deepStrictEqual([konto.kontoinhaber_name, konto.kontoinhaber_mitglied_id, konto.mandatsdatum], ['Petra Onlinekind', null, '2026-10-24']);
   assert.strictEqual(db.Einwilligung.find(x => x.mitglied_id === mia.mitglied_id).erteilt_durch, 'Petra Onlinekind');
@@ -101,18 +111,17 @@ test('Tarif ohne Zuordnung bzw. mehrdeutig: Warnung, kein Raten über Beträge; 
   o.tarif = 'schueler';
   const a = vorschau(o);
   assert.ok(a.warnungen.some(w => /Tarif „schueler“ ist keiner Beitragsart zugeordnet/.test(w)));
-  assert.strictEqual(a.gemeinschaft, null);
+  assert.strictEqual(a.verhaeltnis, null);
   o.tarif = 'erwachsene';
   const b = vorschau(o);
   assert.ok(b.warnungen.some(w => /Lukas: Alter \d+ passt nicht zu „Erwachsene“/.test(w)));
   assert.ok(b.personen.every(p => p.beitragsart_id === 1));
 });
 
-test('Beitragsänderung: neuer Familientarif zieht bestehende Familienpauschalen mit', () => {
+test('Beitragsänderung: neuer Familientarif zieht bestehende Familienverhältnisse mit', () => {
   const { g, d } = beitragsdaten();
-  d.Beitragsart.push({ beitragsart_id: 9, bezeichnung: 'Familienbeitrag', betrag: 180, aktiv: true, als_gemeinschaft: 'Familie', online_schluessel: 'familienbeitrag' });
-  const r = rein(g.Beitrag.beitragsaenderung(d, 2027, { arten: [{ beitragsart_id: 9, betrag: 200 }], festbetraege: [{ alt: 180, neu: 180 }] }));
+  const r = rein(g.Beitrag.beitragsaenderung(d, 2027, { arten: [{ beitragsart_id: 4, betrag: 200 }] }));
   assert.deepStrictEqual(r.fehler, []);
-  assert.deepStrictEqual(r.gemeinschaften.map(x => [x.alt, x.neu]), [[180, 200]], 'Familie Wagner zieht mit');
+  assert.deepStrictEqual(r.arten.map(x => [x.beitragsart_id, x.alt, x.neu]), [[4, 180, 200]], 'Familienbeitrag zentral angepasst');
   assert.strictEqual(r.konten.find(k => k.beitragskonto_id === 1).neu, 300);
 });

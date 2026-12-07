@@ -12,8 +12,8 @@ const { erzeugeFakes, beispielTabs } = require('./hilfe/gas-fakes');
 
 const HEUTE = '2026-10-25';
 const TABS = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilung', 'Abteilungszugehoerigkeit', 'Funktionsart', 'Funktion',
-  'Beitragsart', 'Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
-  'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Vorlage', 'Dokument', 'Anschreiben', 'Notiz', '_Konfig', 'Benutzer', '_Protokoll', '_Messung'];
+  'Beitragsart', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
+  'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Vorlage', 'Dokument', 'Anschreiben', 'Notiz', '_Konfig', 'Benutzer', 'Benutzerrolle', '_Protokoll', '_Messung'];
 
 function aufbau(email) {
   const f = erzeugeFakes({ tabs: beispielTabs(TABS), email: email || 'verwaltung@tsv-ergoldsbach.de' });
@@ -42,14 +42,14 @@ test('Mitgliederverwalter: alle Personen inkl. anonymisierter, Finanzlisten ohne
   assert.ok(!json.includes('COBADEFFXXX'), 'BIC im Snapshot');
   s.konten.forEach(k => { assert.ok(!('iban' in k) && !('bic' in k)); });
   const wagner = s.konten.find(k => k.beitragskonto_id === 1);
-  assert.strictEqual(wagner.iban_maskiert, 'DE89 •••• 3000');
+  assert.strictEqual(wagner.iban_maskiert, 'DE89 •••• •••• 3000');
   assert.strictEqual(wagner.iban_ok, true);
 });
 
 test('Abteilungsleiter Fußball: nur Personen mit Fußball-Bezug, nur Fußball-Zeilen, keine Finanzen', () => {
   const s = sicht(ktx('Abteilungsleiter', [1]));
   assert.deepStrictEqual(ids(s), [1, 3, 4, 8, 10, 11, 12, 13]);
-  ['konten', 'sollstellungen', 'gemeinschaften'].forEach(l => assert.ok(!(l in s), l + ' sichtbar'));
+  ['konten', 'sollstellungen', 'verhaeltnisse', 'zuordnungen'].forEach(l => assert.ok(!(l in s), l + ' sichtbar'));
   s.zugehoerigkeiten.forEach(z => assert.strictEqual(z.abteilung_id, 1));
   s.funktionen.forEach(f => assert.strictEqual(f.abteilung_id, 1));
   const michael = s.mitglieder.find(m => m.mitglied_id === 1);
@@ -72,7 +72,7 @@ test('F-0205: Abteilungsleitung bekommt keine FZ-Ampel für ein Amt in einer fre
   const b2 = g.SnapshotKern.basisAusTabs(roh2, konfig);
   const amp = (k) => rein(g.SnapshotKern.fuer(b2, k, HEUTE)).mitglieder.find(m => m.mitglied_id === 1).fz_ampel;
   assert.strictEqual(amp(ktx('Mitgliederverwalter')), 'rot');
-  assert.strictEqual(amp(ktx('Abteilungsleiter', [1])), null, 'Amt in Abteilung 2 ist nicht Sache der Fußball-Leitung');
+  assert.strictEqual(amp(ktx('Abteilungsleiter', [1])) ?? null, null, 'Amt in Abteilung 2 ist nicht Sache der Fußball-Leitung');
   assert.strictEqual(amp(ktx('Abteilungsleiter', [2])), 'rot');
   assert.strictEqual(amp(ktx('Jugendleiter')), 'rot', 'Jugendleitung sieht alle Nachweispflichtigen');
 });
@@ -154,7 +154,8 @@ test('antwortFuer leitet nur Betroffene ab und liefert dasselbe wie die vollstä
     const merke = (l, z) => (erwartet.aktualisiert[l] = erwartet.aktualisiert[l] || []).push(z);
     const weg = (l, id) => (erwartet.entfernt[l] = erwartet.entfernt[l] || []).push(id);
     const betroffen = new Set([4, zug.mitglied_id]);
-    b2.tabs.Mitglied.forEach(m => { if (m.beitragskonto_id === konto.beitragskonto_id) betroffen.add(m.mitglied_id); });
+    const vIdsKonto = new Set(b2.tabs.Beitragsverhaeltnis.filter(v => v.beitragskonto_id === konto.beitragskonto_id).map(v => v.verhaeltnis_id));
+    b2.tabs.Beitragszuordnung.forEach(z => { if (vIdsKonto.has(z.verhaeltnis_id)) betroffen.add(z.mitglied_id); });
     aenderungen.filter(a => L[a.tab] && a.tab !== 'Mitglied').forEach(a => {
       const feld = g.Schema.TABELLEN[a.tab].idSpalte;
       if (!voll[L[a.tab]]) return;
@@ -174,9 +175,9 @@ test('antwortFuer leitet nur Betroffene ab und liefert dasselbe wie die vollstä
 });
 
 test('Rechte.erlaubteSchreibfelder: keine ID, keine technischen/auto-Felder, nur sichtbare Klassen', () => {
-  const w = { mitglied_id: 99, version: 7, status: 'aktiv', loeschbar_ab: '2030-01-01', ort: 'X', beitragskonto_id: 3, vorname: 'Y' };
+  const w = { mitglied_id: 99, version: 7, status: 'aktiv', loeschbar_ab: '2030-01-01', ort: 'X', ausbildung_art: 'Studium', vorname: 'Y' };
   assert.deepStrictEqual(rein(g.Rechte.erlaubteSchreibfelder(ktx('Abteilungsleiter', [1]), 'Mitglied', w)), { vorname: 'Y', ort: 'X' });
-  assert.deepStrictEqual(rein(g.Rechte.erlaubteSchreibfelder(ktx('Mitgliederverwalter'), 'Mitglied', w)), { vorname: 'Y', ort: 'X', beitragskonto_id: 3 });
+  assert.deepStrictEqual(rein(g.Rechte.erlaubteSchreibfelder(ktx('Mitgliederverwalter'), 'Mitglied', w)), { vorname: 'Y', ort: 'X', ausbildung_art: 'Studium' });
 });
 
 // ---------------------------------------------------------------- Server-Modul mit Fakes

@@ -22,19 +22,28 @@ const KONFIG = { familie_kinder_bis_alter: '17', familie_ausbildung_bis_alter: '
 function familie(kinder) {
   const d = {
     Beitragsart: [
-      { beitragsart_id: 1, bezeichnung: 'Erwachsene', betrag: 100, alter_von: 18, alter_bis: null, aktiv: true },
-      { beitragsart_id: 2, bezeichnung: 'Jugendliche bis 18', betrag: 45, alter_von: 0, alter_bis: 17, aktiv: true },
-      { beitragsart_id: 3, bezeichnung: 'Fördermitglied', betrag: 50, alter_von: null, alter_bis: null, aktiv: true }
+      { beitragsart_id: 1, typ: 'einzel', bezeichnung: 'Erwachsene', betrag: 100, alter_von: 18, alter_bis: null, aktiv: true },
+      { beitragsart_id: 2, typ: 'einzel', bezeichnung: 'Jugendliche bis 18', betrag: 45, alter_von: 0, alter_bis: 17, aktiv: true },
+      { beitragsart_id: 3, typ: 'einzel', bezeichnung: 'Fördermitglied', betrag: 50, alter_von: null, alter_bis: null, aktiv: true },
+      { beitragsart_id: 4, typ: 'familie', bezeichnung: 'Familienbeitrag', betrag: 180, max_erwachsene: 2, max_kinder: null, kinder_bis_alter: 17, ausbildung_bis_alter: 25, aktiv: true }
     ],
-    Beitragsgemeinschaft: [{ beitragsgemeinschaft_id: 1, bezeichnung: 'Familie Huber', festbetrag: 180, aktiv: true }],
+    Beitragsverhaeltnis: [{ verhaeltnis_id: 1, beitragsart_id: 4, beitragskonto_id: 1, bezeichnung: 'Familie Huber', gueltig_von: '2010-01-01', version: 1 }],
+    Beitragszuordnung: [
+      { zuordnung_id: 1, verhaeltnis_id: 1, mitglied_id: 1, rolle: 'erwachsener', gueltig_von: '2010-01-01', version: 1 },
+      { zuordnung_id: 2, verhaeltnis_id: 1, mitglied_id: 2, rolle: 'erwachsener', gueltig_von: '2010-01-01', version: 1 }
+    ],
     Beitragskonto: [{ beitragskonto_id: 1, kontoinhaber_name: 'Huber, Max', kontoinhaber_mitglied_id: 1, zahlweg: 'Lastschrift', aktiv: true }],
     Mitglied: [
-      { mitglied_id: 1, vorname: 'Max', nachname: 'Huber', geburtsdatum: '1975-03-01', beitragskonto_id: 1, beitragsgemeinschaft_id: 1, version: 1 },
-      { mitglied_id: 2, vorname: 'Eva', nachname: 'Huber', geburtsdatum: '1977-06-01', beitragskonto_id: 1, beitragsgemeinschaft_id: 1, version: 1 }
+      { mitglied_id: 1, vorname: 'Max', nachname: 'Huber', geburtsdatum: '1975-03-01', version: 1 },
+      { mitglied_id: 2, vorname: 'Eva', nachname: 'Huber', geburtsdatum: '1977-06-01', version: 1 }
     ],
     Mitgliedschaftszeitraum: [], Sollstellung: []
   };
-  kinder.forEach((k, i) => d.Mitglied.push(Object.assign({ mitglied_id: 10 + i, vorname: 'Kind' + i, nachname: 'Huber', beitragskonto_id: 1, beitragsgemeinschaft_id: 1, version: 1 }, k)));
+  kinder.forEach((k, i) => {
+    const id = 10 + i;
+    d.Mitglied.push(Object.assign({ mitglied_id: id, vorname: 'Kind' + i, nachname: 'Huber', version: 1 }, k));
+    d.Beitragszuordnung.push({ zuordnung_id: id, verhaeltnis_id: 1, mitglied_id: id, rolle: 'kind', gueltig_von: '2010-01-01', version: 1 });
+  });
   d.Mitglied.forEach(m => d.Mitgliedschaftszeitraum.push({ zeitraum_id: m.mitglied_id, mitglied_id: m.mitglied_id, eintrittsdatum: '2010-01-01' }));
   return d;
 }
@@ -51,8 +60,8 @@ test('Kind 17 → 18 fällt zum 01.01. heraus, Vorschlag Erwachsenenbeitrag, gle
   assert.strictEqual(e.vorschlag.beitragsart_id, 1);
   assert.strictEqual(e.konto_id, 1);
   assert.strictEqual(eintrag(r, 11).ergebnis, 'bleibt');
-  assert.strictEqual(eintrag(r, 1).rolle, 'erwachsen');
-  assert.strictEqual(eintrag(r, 2).rolle, 'erwachsen');
+  assert.strictEqual(eintrag(r, 1).rolle, 'erwachsener');
+  assert.strictEqual(eintrag(r, 2).rolle, 'erwachsener');
   assert.strictEqual(eintrag(r, 10).rolle, 'kind');
 });
 
@@ -100,15 +109,18 @@ test('Prognose: erstes Ausscheidejahr je Person, Mehreinnahmen; Hinweis bei Rest
   // Ehepaar ohne Kinder, einer fällt heraus? → nicht möglich (Erwachsene). Familie mit 1 Elternteil + 1 Kind:
   const klein = familie([{ geburtsdatum: '2008-05-10' }]);
   klein.Mitglied = klein.Mitglied.filter(m => m.mitglied_id !== 2);
+  klein.Beitragszuordnung = klein.Beitragszuordnung.filter(z => z.mitglied_id !== 2);
   const r = g0.Familie.ausscheider(klein, 2027, KONFIG, HEUTE);
-  assert.ok(rein(r).gemeinschaften[0].hinweis.includes('nur noch 1 Person'));
+  assert.ok(rein(r).verhaeltnisse[0].hinweis.includes('nur noch 1 Person'));
 });
 
-test('umstellungPlan: Gemeinschaft weg, Beitragsart gesetzt, Hinweis bei bereits gestellter Sollstellung', () => {
+test('umstellungPlan: Zuordnung zum Vortag beenden, neues Einzelverhältnis ab Stichtag, Hinweis bei gestellter Sollstellung', () => {
   const d = familie([{ geburtsdatum: '2008-05-10' }]);
   d.Sollstellung.push({ sollstellung_id: 1, beitragskonto_id: 1, jahr: 2027, soll_betrag: 180, status: 'offen' });
   const p = rein(g0.Familie.umstellungPlan(d, [{ mitglied_id: 10 }], 2027, KONFIG));
-  assert.deepStrictEqual(p.aenderungen['10'], { beitragsgemeinschaft_id: null, beitragsart_id: 1 });
+  assert.deepStrictEqual(p.fehler, []);
+  assert.deepStrictEqual(p.beenden, [{ zuordnung_id: 10, version: 1, gueltig_bis: '2026-12-31', mitglied_id: 10 }]);
+  assert.deepStrictEqual(p.neu, [{ mitglied_id: 10, beitragsart_id: 1, beitragskonto_id: 1, gueltig_von: '2027-01-01' }]);
   assert.ok(p.hinweise.some(h => /schon angelegt/.test(h)));
   const f = rein(g0.Familie.umstellungPlan(d, [{ mitglied_id: 1, beitragsart_id: 99 }], 2027, KONFIG));
   assert.ok(f.fehler.length);
@@ -116,9 +128,17 @@ test('umstellungPlan: Gemeinschaft weg, Beitragsart gesetzt, Hinweis bei bereits
 
 test('Halbjahresbeitrag (beitrag_anteilig = halbjahr): Eintritt ab 01.07. halb, sonst voll; Monat anteilig', () => {
   const d = {
-    Beitragsart: [{ beitragsart_id: 1, bezeichnung: 'Erwachsene', betrag: 100, aktiv: true }],
-    Beitragsgemeinschaft: [], Beitragskonto: [{ beitragskonto_id: 1, zahlweg: 'Lastschrift', aktiv: true }],
-    Mitglied: [{ mitglied_id: 1, beitragskonto_id: 1, beitragsart_id: 1 }, { mitglied_id: 2, beitragskonto_id: 1, beitragsart_id: 1 }],
+    Beitragsart: [{ beitragsart_id: 1, typ: 'einzel', bezeichnung: 'Erwachsene', betrag: 100, aktiv: true }],
+    Beitragsverhaeltnis: [
+      { verhaeltnis_id: 1, beitragsart_id: 1, beitragskonto_id: 1, gueltig_von: '2026-09-01' },
+      { verhaeltnis_id: 2, beitragsart_id: 1, beitragskonto_id: 1, gueltig_von: '2026-03-01' }
+    ],
+    Beitragszuordnung: [
+      { zuordnung_id: 1, verhaeltnis_id: 1, mitglied_id: 1, rolle: 'einzel', gueltig_von: '2026-09-01' },
+      { zuordnung_id: 2, verhaeltnis_id: 2, mitglied_id: 2, rolle: 'einzel', gueltig_von: '2026-03-01' }
+    ],
+    Beitragskonto: [{ beitragskonto_id: 1, zahlweg: 'Lastschrift', aktiv: true }],
+    Mitglied: [{ mitglied_id: 1 }, { mitglied_id: 2 }],
     Mitgliedschaftszeitraum: [{ mitglied_id: 1, eintrittsdatum: '2026-09-01' }, { mitglied_id: 2, eintrittsdatum: '2026-03-01' }]
   };
   const halb = rein(g0.Beitrag.sollJeKonto(1, d, 2026, { konfig: { beitrag_anteilig: 'halbjahr' } }));
@@ -158,18 +178,18 @@ test('API: Übersicht/Ausscheider für Kasse und MV, nicht für Abteilungsleiter
   const k = ok(als(BENUTZER.kassier, tabs).g.apiFamilieAusscheider(2027, 3));
   assert.ok(Array.isArray(k.eintraege) && Array.isArray(k.prognose) && k.prognose.length === 3);
   const u = ok(als(BENUTZER.mv, tabs).g.apiFamilieUebersicht(2027));
-  assert.ok(u.gemeinschaften.length > 10);
+  assert.ok(u.verhaeltnisse.length > 10);
   const al = rein(als(BENUTZER.al, tabs).g.apiFamilieAusscheider(2027, 3));
   assert.strictEqual(al.ok, false); assert.strictEqual(al.fehler.art, 'zugriff');
 });
 
-test('Umstellung auf Einzelbeitrag (Sammelaktion): Gemeinschaft entfernt, Beitragsart gesetzt, Konto bleibt, Protokoll; Kassier darf nicht', () => {
+test('Umstellung auf Einzelbeitrag (Sammelaktion): alte Zuordnung zum Vortag beendet (Historie bleibt), neues Einzelverhältnis ab Stichtag; Kassier darf nicht', () => {
   const tabs = verein();
   const mv = als(BENUTZER.mv, tabs);
   // Ein Kind künstlich auf 20 Jahre setzen → fällt 2027 heraus
   const r0 = ok(mv.g.apiFamilieUebersicht(2027));
-  const g = r0.gemeinschaften.find(x => x.personen.some(p => p.rolle === 'kind'));
-  const kind = g.personen.find(p => p.rolle === 'kind');
+  const verh = r0.verhaeltnisse.find(x => x.personen.some(p => p.rolle === 'kind'));
+  const kind = verh.personen.find(p => p.rolle === 'kind');
   const kopf = mv.f.daten('Mitglied')[0];
   const zeile = mv.f.daten('Mitglied').find(z => z[kopf.indexOf('mitglied_id')] === kind.mitglied_id);
   zeile[kopf.indexOf('geburtsdatum')] = isoZuSerial('2004-06-01');
@@ -180,22 +200,34 @@ test('Umstellung auf Einzelbeitrag (Sammelaktion): Gemeinschaft entfernt, Beitra
   assert.ok(a.anschreiben.some(x => x.anlass === 'Umstellung Einzelbeitrag' && x.mitglied_ids.includes(kind.mitglied_id)));
   // Kassier hat kein mitglied_bearbeiten
   const kas = als(BENUTZER.kassier, mv2.f.globale ? (() => { const t = {}; mv2.f.datei.getSheets().forEach(b => { t[b.getName()] = mv2.f.daten(b.getName()).map(z => z.slice()); }); return t; })() : tabs);
-  assert.strictEqual(rein(kas.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id, version: e.version }], '2027-01-01')).fehler.art, 'zugriff');
-  const u = ok(mv2.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id, version: e.version, beitragsart_id: e.vorschlag.beitragsart_id }], '2027-01-01'));
-  assert.ok(u.aktualisiert.mitglieder.some(m => m.mitglied_id === kind.mitglied_id));
-  const m = obj(mv2.f, 'Mitglied').find(x => x.mitglied_id === kind.mitglied_id);
-  assert.strictEqual(m.beitragsgemeinschaft_id, '');
-  assert.strictEqual(m.beitragsart_id, e.vorschlag.beitragsart_id);
-  assert.strictEqual(m.beitragskonto_id, e.konto_id);
-  assert.ok(obj(mv2.f, '_Protokoll').some(p => String(p.datensatz_id) === String(kind.mitglied_id) && /Umstellung auf Einzelbeitrag/.test(p.kommentar)));
-  // Versionskonflikt beim zweiten Mal
-  assert.strictEqual(rein(mv2.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id, version: e.version }], '2027-01-01')).ok, false);
+  assert.strictEqual(rein(kas.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id }], '2027-01-01')).fehler.art, 'zugriff');
+  const u = ok(mv2.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id, beitragsart_id: e.vorschlag.beitragsart_id }], '2027-01-01'));
+  assert.strictEqual(u.anzahl, 1);
+  // Option-A-Historie: alte Familienzuordnung endet am 31.12.2026, neues Einzelverhältnis + Zuordnung ab 01.01.2027 auf demselben Konto
+  const zuordnungen = obj(mv2.f, 'Beitragszuordnung').filter(z => z.mitglied_id === kind.mitglied_id);
+  const altZ = zuordnungen.find(z => z.zuordnung_id === e.zuordnung_id);
+  const neuZ = zuordnungen.find(z => z.zuordnung_id !== e.zuordnung_id && z.rolle === 'einzel');
+  assert.strictEqual(altZ.gueltig_bis, isoZuSerial('2026-12-31'));
+  assert.ok(neuZ, 'neue Einzelzuordnung angelegt');
+  assert.strictEqual(neuZ.gueltig_von, isoZuSerial('2027-01-01'));
+  const neuV = obj(mv2.f, 'Beitragsverhaeltnis').find(v => v.verhaeltnis_id === neuZ.verhaeltnis_id);
+  assert.strictEqual(neuV.beitragsart_id, e.vorschlag.beitragsart_id);
+  assert.strictEqual(neuV.beitragskonto_id, e.konto_id);
+  assert.ok(obj(mv2.f, '_Protokoll').some(p => p.tabelle === 'Beitragsverhaeltnis' && /Umstellung auf Einzelbeitrag/.test(p.kommentar)));
+  // Bezahlhistorie zeigt beide Verhältnisse (Familie + Einzel) lückenlos
+  const hist = ok(mv2.g.apiFamilieBezahlhistorie(kind.mitglied_id));
+  assert.ok(hist.verhaeltnisse.length >= 2);
+  assert.ok(hist.verhaeltnisse.some(x => x.verhaeltnis_id === e.verhaeltnis_id && x.gueltig_bis === '2026-12-31'));
+  assert.ok(hist.verhaeltnisse.some(x => x.verhaeltnis_id === neuV.verhaeltnis_id && x.gueltig_von === '2027-01-01'));
+  // Erneute Umstellung zum selben Stichtag schlägt fehl (nicht mehr im Kombi-Verhältnis)
+  assert.strictEqual(rein(mv2.g.apiFamilieUmstellen([{ mitglied_id: kind.mitglied_id }], '2027-01-01')).ok, false);
 });
 
 test('Ausbildung speichern: Plausibilität und Speichern', () => {
   const tabs = verein();
   const mv = als(BENUTZER.mv, tabs);
-  const m = obj(mv.f, 'Mitglied').find(x => x.beitragsgemeinschaft_id);
+  const kindZ = obj(mv.f, 'Beitragszuordnung').find(z => z.rolle === 'kind');
+  const m = obj(mv.f, 'Mitglied').find(x => x.mitglied_id === kindZ.mitglied_id);
   const f1 = rein(mv.g.apiFamilieAusbildungSpeichern(m.mitglied_id, m.version || 0, { ausbildung_bis: '2020-01-01', ausbildung_art: 'Studium' }));
   assert.strictEqual(f1.ok, false);
   assert.ok(f1.fehler.felder.some(x => x.feld === 'ausbildung_bis'));
@@ -212,7 +244,9 @@ test('Bezahlhistorie: alle Jahre, Anteil der Person, Jahressummen; AL ohne Zugri
   const kas = als(BENUTZER.kassier, tabs);
   const soll = obj(kas.f, 'Sollstellung');
   const kontoMitSoll = soll[0].beitragskonto_id;
-  const m = obj(kas.f, 'Mitglied').find(x => x.beitragskonto_id === kontoMitSoll);
+  const verh = obj(kas.f, 'Beitragsverhaeltnis').find(v => v.beitragskonto_id === kontoMitSoll);
+  const z = obj(kas.f, 'Beitragszuordnung').find(x => x.verhaeltnis_id === verh.verhaeltnis_id);
+  const m = obj(kas.f, 'Mitglied').find(x => x.mitglied_id === z.mitglied_id);
   const h = ok(kas.g.apiFamilieBezahlhistorie(m.mitglied_id));
   const jahreRoh = [...new Set(soll.filter(s => s.beitragskonto_id === kontoMitSoll).map(s => s.jahr))];
   assert.strictEqual(new Set(h.zeilen.map(z => z.jahr)).size, jahreRoh.length);

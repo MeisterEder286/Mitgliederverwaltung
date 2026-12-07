@@ -37,9 +37,12 @@ function tsv_antrag_schluessel( string $s ): string {
 	return trim( preg_replace( '/-{2,}/', '-', $s ), '-' );
 }
 
-/** Datum 'Y-m-d' oder null. */
+/** Datum 'Y-m-d' (gültiges Kalenderdatum) oder null. */
 function tsv_antrag_datum( string $s ): ?string {
-	return preg_match( '/^\d{4}-\d{2}-\d{2}$/', $s ) ? $s : null;
+	if ( ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $s, $m ) ) {
+		return null;
+	}
+	return checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) ? $s : null;
 }
 
 /** Zustimmungsfeld (CF7 acceptance/checkbox) gesetzt? */

@@ -122,3 +122,14 @@ Anleitung und Ergebnisse: `docs/LEISTUNG.md`.
 | Trigger-Laufzeit gesamt | je nach Kontotyp, für Nonprofits prüfen | stündlicher Messwert-Trigger: Sekunden pro Lauf; nächtliche Wartung: Sekunden bis wenige Minuten, Abbruch nach 4,5 min mit Fortsetzung |
 | Gleichzeitige Ausführungen | weiß ich nicht genau | wenige Nutzer, unkritisch |
 | E-Mail-Kontingent (MailApp) | je nach Kontotyp, Stand meines Wissens ca. 100 Empfänger/Tag (Consumer) bis 1.500 (Workspace) – prüfen | Versand prüft vorher `MailApp.getRemainingDailyQuota()`; reicht es nicht, wird nichts gesendet. Zusätzlich `_Konfig.mail_max_je_lauf` (Standard 100) |
+
+## 6. Langzeit-Archivierung & Kapazitätsschutz (A-10)
+
+Unter **Verwaltung → System** zeigt der Abschnitt **Kapazität & Wachstum** die Zeilenzahlen der stark wachsenden Tabs (`_Protokoll`, `Anschreiben`, `Sollstellung`, `Mitglied`) sowie die geschätzte Gesamtzellenzahl im Verhältnis zum Google-Sheets-Limit (10 Mio. Zellen). Überschreitet ein Tab seinen Schwellwert (z. B. `_Protokoll` > 30.000 Zeilen oder Gesamtzellen ≥ 50 %), erscheint ein frühzeitiger Hinweis.
+
+Die Jahresarchivierung läuft bewusst in **zwei getrennten Schritten** (das Backup-Projekt hat nur `spreadsheets.readonly` auf `DB_ID`, die Haupt-WebApp hat keinen Drive-Scope):
+
+1. **Voraussetzung**: Bereinigungen nach Frist sind gelaufen (`_Protokoll`: `bereinigt_am` gesetzt, `alt_wert`/`neu_wert` leer; `Anschreiben`: Aufbewahrungsfrist abgelaufen und `inhalt`/`empfaenger` geleert; `Sollstellung`: Jahr älter als 10 Jahre ohne offene/gemahnte/strittige Posten).
+2. **Schritt A (Archiv erstellen – im Backup-Projekt)**: Im Apps-Script-Editor des Backup-Projekts (`backup/Archiv.js`) manuell `jahresArchivErstellen(<Jahr>)` ausführen (z. B. `jahresArchivErstellen(2019)`). Das Skript legt im geschützten Backup-Ordner `Mitgliederverwaltung Archiv <Jahr>` an, exportiert die archivierbaren Zeilen als CSV, verifiziert die Zeilenzahlen und gibt im Protokoll die deterministische Quittung (`ARCHIV-<Jahr>-<Prüfsumme>`) aus. Es löscht **nichts** in `DB_ID`.
+3. **Schritt B (Produktiv-DB bereinigen – in der Haupt-WebApp)**: Rolle mit `datenschutz_bearbeiten` (Vorstand oder Mitgliederverwalter) prüft zunächst per Dry-Run (`apiDatenschutzArchivVorschau(<Jahr>)`), dass Anzahl und Quittung zu Schritt A passen, und führt anschließend `apiDatenschutzArchivBereinigen(<Jahr>, '<Quittung>')` aus. Nur bei exakt passender Quittung werden die geprüften Zeilen unter `DB.mitSperre` entfernt, ein Sammeleintrag ins `_Protokoll` geschrieben (mit streng monoton steigender `protokoll_id` über `_Konfig.protokoll_id_naechste`) und `Snapshot.verwerfen()` ausgelöst.
+

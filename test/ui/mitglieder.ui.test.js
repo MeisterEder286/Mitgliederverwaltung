@@ -20,6 +20,16 @@ async function keinUeberlauf(ui) {
   const breite = await ui.page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(breite <= 360, 'waagrechtes Scrollen: ' + breite);
 }
+function aktiveZuordnung(ui, mitgliedId) {
+  return ui.objekte('Beitragszuordnung').find(z => z.mitglied_id === mitgliedId && !z.gueltig_bis) || null;
+}
+function verhaeltnisVon(ui, mitgliedId) {
+  const z = aktiveZuordnung(ui, mitgliedId);
+  return z ? ui.objekte('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === z.verhaeltnis_id) || null : null;
+}
+function kombiArtIds(ui) {
+  return new Set(ui.objekte('Beitragsart').filter(a => a.typ === 'familie' || a.typ === 'ehegatten').map(a => a.beitragsart_id));
+}
 
 test('Mitgliederverwalter: suchen, Detail, bearbeiten und speichern', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
@@ -81,8 +91,10 @@ test('Mitgliederverwalter: neues Mitglied mit Abteilung anlegen', async () => {
     assert.match(m.briefanrede || '', /Liebe Theresa/);
     assert.strictEqual(m.vertreter_name, 'Petra Zollner');
     assert.ok(ui.objekte('Abteilungszugehoerigkeit').some(z => z.mitglied_id === m.mitglied_id && z.abteilung_id === 2));
-    assert.ok(m.beitragsart_id, 'Beitragsart nach Alter vorgeschlagen');
-    const k = ui.objekte('Beitragskonto').find(x => x.beitragskonto_id === m.beitragskonto_id);
+    const z = aktiveZuordnung(ui, m.mitglied_id);
+    const v = verhaeltnisVon(ui, m.mitglied_id);
+    assert.ok(z && v && v.beitragsart_id, 'Beitragsverhältnis mit Beitragsart nach Alter vorgeschlagen');
+    const k = ui.objekte('Beitragskonto').find(x => x.beitragskonto_id === v.beitragskonto_id);
     assert.ok(k, 'Konto angelegt und zugeordnet');
     assert.strictEqual(k.kontoinhaber_name, 'Petra Zollner');
     assert.strictEqual(k.zahlweg, 'Lastschrift');
@@ -122,12 +134,12 @@ test('Mitgliederverwalter: Familie aufnehmen, vorhandene IBAN erkennen und Konto
     await p.locator('.mv-ibantreffer button', { hasText: 'Dieses Konto verwenden' }).click();
     assert.strictEqual(await p.locator('#mv-kontowahl').inputValue(), String(konto.beitragskonto_id));
     await keinUeberlauf(ui);
-    // Gehört das Konto schon zu einer Gemeinschaft, wird „bestehende“ vorgeschlagen, sonst eine neue Familie
+    // Gehört das Konto schon zu einem Kombi-Beitragsverhältnis, wird „bestehend“ vorgeschlagen, sonst eine neue Familie
     const gemArt = await p.locator('input[name=mv-gemart]:checked').inputValue();
     if (gemArt !== 'bestehend') {
       assert.strictEqual(gemArt, 'r4', 'mit Kind → Familienbeitrag vorgeschlagen');
-      assert.strictEqual(await p.getByLabel('Bezeichnung *').inputValue(), 'Familie Familienprobe');
-      assert.strictEqual(await p.getByLabel('Festbetrag', { exact: true }).inputValue(), '180');
+      assert.strictEqual(await p.getByLabel('Bezeichnung (optional)').inputValue(), 'Familie Familienprobe');
+      assert.strictEqual(await p.getByLabel(/^Sonderbetrag/).inputValue(), '');
       assert.match(await p.locator('.mv-regelpruefung').innerText(), /Passt zur Regel: \d Erwachsene?r?, 1 Kind/);
     }
     await p.locator('button', { hasText: '2 Mitglieder anlegen' }).click();
@@ -135,30 +147,36 @@ test('Mitgliederverwalter: Familie aufnehmen, vorhandene IBAN erkennen und Konto
     const neu = ui.objekte('Mitglied').filter(x => x.nachname === 'Familienprobe');
     assert.strictEqual(neu.length, 2);
     const maria = neu.find(x => x.vorname === 'Maria'), lena = neu.find(x => x.vorname === 'Lena');
-    assert.strictEqual(maria.beitragskonto_id, konto.beitragskonto_id);
-    assert.strictEqual(lena.beitragskonto_id, konto.beitragskonto_id);
+    const zMaria = aktiveZuordnung(ui, maria.mitglied_id), zLena = aktiveZuordnung(ui, lena.mitglied_id);
+    assert.ok(zMaria && zLena && zLena.verhaeltnis_id === zMaria.verhaeltnis_id, 'Familie im gemeinsamen Beitragsverhältnis');
+    const vFam = ui.objekte('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === zLena.verhaeltnis_id);
+    assert.strictEqual(vFam.beitragskonto_id, konto.beitragskonto_id);
     assert.strictEqual(lena.vertreter_mitglied_id, maria.mitglied_id);
     assert.ok(!maria.vertreter_mitglied_id && !maria.vertreter_name);
-    assert.ok(lena.beitragsgemeinschaft_id && lena.beitragsgemeinschaft_id === maria.beitragsgemeinschaft_id, 'Familie als Gemeinschaft');
-    if (gemArt !== 'bestehend') assert.strictEqual(ui.objekte('Beitragsgemeinschaft').find(g => g.beitragsgemeinschaft_id === lena.beitragsgemeinschaft_id).beitragsart_id, 4);
+    if (gemArt !== 'bestehend') assert.strictEqual(vFam.beitragsart_id, 4);
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
 
-test('Detail: Familienleiste zeigt die weiteren Personen der Gemeinschaft – Sprung hin und zurück', async () => {
+test('Detail: Familienleiste zeigt die weiteren Personen des Beitragsverhältnisses – Sprung hin und zurück', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   const p = ui.page;
   try {
+    const kombi = kombiArtIds(ui);
+    const vMap = new Map(ui.objekte('Beitragsverhaeltnis').filter(v => !v.gueltig_bis && kombi.has(v.beitragsart_id)).map(v => [v.verhaeltnis_id, v]));
+    const mMap = new Map(ui.objekte('Mitglied').filter(m => !m.sterbedatum).map(m => [m.mitglied_id, m]));
     const je = {};
-    ui.objekte('Mitglied').filter(m => m.beitragsgemeinschaft_id && !m.sterbedatum).forEach(m => (je[m.beitragsgemeinschaft_id] = je[m.beitragsgemeinschaft_id] || []).push(m));
-    const fam = Object.values(je).find(l => l.length >= 2);
-    assert.ok(fam, 'Testdaten ohne Familie');
+    ui.objekte('Beitragszuordnung').filter(z => !z.gueltig_bis && vMap.has(z.verhaeltnis_id) && mMap.has(z.mitglied_id))
+      .forEach(z => (je[z.verhaeltnis_id] = je[z.verhaeltnis_id] || []).push(mMap.get(z.mitglied_id)));
+    const eintrag = Object.entries(je).find(([, l]) => l.length >= 2);
+    assert.ok(eintrag, 'Testdaten ohne Familie');
+    const [vid, fam] = eintrag;
     const [a, b] = fam;
-    const gem = ui.objekte('Beitragsgemeinschaft').find(g => g.beitragsgemeinschaft_id === a.beitragsgemeinschaft_id);
+    const verh = vMap.get(Number(vid));
     await p.evaluate(id => App.zeige('mitglied', { id, reiter: 'nachweise' }), a.mitglied_id);
     const leiste = p.locator('.mv-familie');
     await leiste.waitFor();
-    if (gem && gem.bezeichnung) await leiste.getByText(gem.bezeichnung).waitFor();
+    if (verh && verh.bezeichnung) await leiste.getByText(verh.bezeichnung).waitFor();
     const nameB = await p.evaluate(id => App.name(App.daten.hole('mitglieder', id)), b.mitglied_id);
     const nameA = await p.evaluate(id => App.name(App.daten.hole('mitglieder', id)), a.mitglied_id);
     await leiste.getByRole('button', { name: nameB, exact: true }).click();
@@ -173,13 +191,21 @@ test('Detail: Familienleiste zeigt die weiteren Personen der Gemeinschaft – Sp
   } finally { await ui.schliessen(); }
 });
 
-test('Bearbeiten: „Wer zahlt?“ statt Auswahlliste – neues Konto per IBAN; Familienmitglied braucht „ganze Familie“', async () => {
+test('Bearbeiten: „Wer zahlt?“ statt Auswahlliste – neues Konto per IBAN; Familienmitglied braucht „gesamtes Beitragsverhältnis“', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   const p = ui.page;
   try {
     const ms = ui.objekte('Mitglied'), zr = ui.objekte('Mitgliedschaftszeitraum');
     const aktiv = m => !m.sterbedatum && zr.some(z => z.mitglied_id === m.mitglied_id && !z.austrittsdatum && !z.austritt_wirksam);
-    const einzel = ms.find(m => aktiv(m) && m.beitragskonto_id && !m.beitragsgemeinschaft_id && m.geburtsdatum);
+    const kombi = kombiArtIds(ui);
+    const vMap = new Map(ui.objekte('Beitragsverhaeltnis').filter(v => !v.gueltig_bis).map(v => [v.verhaeltnis_id, v]));
+    const einzel = ms.find(m => {
+      if (!aktiv(m) || !m.geburtsdatum) return false;
+      const z = aktiveZuordnung(ui, m.mitglied_id);
+      const v = z && vMap.get(z.verhaeltnis_id);
+      return v && v.beitragskonto_id && !kombi.has(v.beitragsart_id);
+    });
+    const einzelV = verhaeltnisVon(ui, einzel.mitglied_id);
     await p.evaluate(id => App.zeige('mitglied', { id }), einzel.mitglied_id);
     await p.locator('button', { hasText: 'Bearbeiten' }).first().click();
     await p.waitForSelector('text=Wer zahlt den Beitrag?');
@@ -191,24 +217,29 @@ test('Bearbeiten: „Wer zahlt?“ statt Auswahlliste – neues Konto per IBAN; 
     await keinUeberlauf(ui);
     await p.locator('.knopfleiste button', { hasText: 'Speichern' }).click();
     await p.waitForSelector('.mv-kopf');
-    const neu = ui.objekte('Mitglied').find(m => m.mitglied_id === einzel.mitglied_id);
-    assert.notStrictEqual(neu.beitragskonto_id, einzel.beitragskonto_id);
-    const k = ui.objekte('Beitragskonto').find(x => x.beitragskonto_id === neu.beitragskonto_id);
+    const neuV = verhaeltnisVon(ui, einzel.mitglied_id);
+    assert.ok(neuV && neuV.beitragskonto_id);
+    assert.notStrictEqual(neuV.beitragskonto_id, einzelV.beitragskonto_id);
+    const k = ui.objekte('Beitragskonto').find(x => x.beitragskonto_id === neuV.beitragskonto_id);
     assert.strictEqual(k.kontoinhaber_mitglied_id, einzel.mitglied_id);
 
-    // Familienmitglied: anderes Konto → „Ganze Familie wechselt mit“ wird angeboten
+    // Familienmitglied: anderes Konto → „Gesamtes Beitragsverhältnis wechselt mit“ wird angeboten
+    const mMap = new Map(ms.filter(aktiv).map(m => [m.mitglied_id, m]));
     const je = {};
-    ms.filter(m => aktiv(m) && m.beitragsgemeinschaft_id).forEach(m => (je[m.beitragsgemeinschaft_id] = je[m.beitragsgemeinschaft_id] || []).push(m));
-    const fam = Object.values(je).find(l => l.length >= 2)[0];
+    ui.objekte('Beitragszuordnung').filter(z => !z.gueltig_bis && mMap.has(z.mitglied_id) && vMap.has(z.verhaeltnis_id) && kombi.has(vMap.get(z.verhaeltnis_id).beitragsart_id))
+      .forEach(z => (je[z.verhaeltnis_id] = je[z.verhaeltnis_id] || []).push(mMap.get(z.mitglied_id)));
+    const [famVid, famListe] = Object.entries(je).find(([, l]) => l.length >= 2);
+    const fam = famListe[0];
+    const famV = vMap.get(Number(famVid));
     await p.evaluate(id => App.zeige('mitglied', { id }), fam.mitglied_id);
     await p.locator('button', { hasText: 'Bearbeiten' }).first().click();
     await p.waitForSelector('text=Wer zahlt den Beitrag?');
     await p.locator('.mv-zahlung label', { hasText: 'Zahlt über eine andere Person' }).locator('input').check();
     await p.locator('#mv-bz-kontowahl').selectOption({ index: 1 });
     await p.locator('#mv-bz-kontowahl').dispatchEvent('change');
-    if (await p.locator('#mv-bz-kontowahl').inputValue() !== String(fam.beitragskonto_id)) {
-      await p.waitForSelector('text=Ganze Familie wechselt mit');
-      assert.strictEqual(await p.locator('input[name=mv-bz-gemart]:checked').inputValue() !== 'unveraendert', true, 'ohne Familie: Gemeinschaft verlassen');
+    if (await p.locator('#mv-bz-kontowahl').inputValue() !== String(famV.beitragskonto_id)) {
+      await p.waitForSelector('text=Gesamtes Beitragsverhältnis wechselt mit');
+      assert.strictEqual(await p.locator('input[name=mv-bz-gemart]:checked').inputValue() !== 'unveraendert', true, 'ohne Familie: Beitragsverhältnis verlassen');
     }
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
@@ -300,7 +331,7 @@ test('Mitglied-Detail: sechs zusammengefasste Reiter, Abschnitte, alte Reiter-Sc
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1000 });
   try {
     const p = ui.page;
-    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id);
+    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && (verhaeltnisVon(ui, x.mitglied_id) || {}).beitragskonto_id);
     await p.evaluate(id => App.zeige('mitglied', { id }), m.mitglied_id);
     await p.waitForSelector('.mv-kopf');
     const reiter = await p.$$eval('[role=tab]', b => b.map(x => x.textContent));
@@ -393,14 +424,21 @@ test('Mitgliederliste: Filter zurücksetzen, Status als Marke mit Symbol', async
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
-test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit ihr, Beitragsart entfällt', async () => {
+test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit ihr, Einzel-Beitragsart entfällt', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   const p = ui.page;
   try {
     const ms = ui.objekte('Mitglied'), zr = ui.objekte('Mitgliedschaftszeitraum');
     const aktiv = m => !m.sterbedatum && zr.some(z => z.mitglied_id === m.mitglied_id && !z.austrittsdatum && !z.austritt_wirksam);
-    const mutter = ms.find(m => aktiv(m) && m.beitragskonto_id && !m.beitragsgemeinschaft_id && m.nachname &&
-      !ms.some(x => x !== m && x.beitragskonto_id === m.beitragskonto_id && x.beitragsgemeinschaft_id));
+    const kombi = kombiArtIds(ui);
+    const verhaeltnisse = ui.objekte('Beitragsverhaeltnis').filter(v => !v.gueltig_bis);
+    const kontenMitKombi = new Set(verhaeltnisse.filter(v => kombi.has(v.beitragsart_id) && v.beitragskonto_id).map(v => v.beitragskonto_id));
+    const mutter = ms.find(m => {
+      if (!aktiv(m) || !m.nachname) return false;
+      const v = verhaeltnisVon(ui, m.mitglied_id);
+      return v && v.beitragskonto_id && !kombi.has(v.beitragsart_id) && !kontenMitKombi.has(v.beitragskonto_id);
+    });
+    const mutterV = verhaeltnisVon(ui, mutter.mitglied_id);
     await p.evaluate(() => App.zeige('mitglied_neu'));
     await p.waitForSelector('text=Wer zahlt den Beitrag?');
     await p.getByLabel('Vorname *').fill('Paul');
@@ -408,17 +446,21 @@ test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit
     await p.getByLabel('Geburtsdatum', { exact: true }).fill('01.02.2017');
     await p.getByLabel('Geburtsdatum', { exact: true }).dispatchEvent('change');
     await p.locator('.mv-zahlung label', { hasText: 'Zahlt über eine andere Person' }).locator('input').check();
-    await p.locator('#mv-kontowahl').selectOption(String(mutter.beitragskonto_id));
+    await p.locator('#mv-kontowahl').selectOption(String(mutterV.beitragskonto_id));
     await p.locator('#mv-kontowahl').dispatchEvent('change');
     await p.waitForSelector('text=Zusammen mit:');
     assert.match(await p.locator('input[name=mv-gemart]:checked').inputValue(), /^r\d+$/);
-    assert.strictEqual(await p.getByLabel('Beitragsart', { exact: true }).isDisabled(), true);
+    assert.strictEqual(await p.getByLabel('Einzel-Beitragsart', { exact: true }).isDisabled(), true);
     await p.locator('button', { hasText: 'Mitglied anlegen' }).click();
     await p.waitForSelector('.mv-kopf');
     const paul = ui.objekte('Mitglied').find(x => x.vorname === 'Paul' && x.nachname === mutter.nachname);
-    const m2 = ui.objekte('Mitglied').find(x => x.mitglied_id === mutter.mitglied_id);
-    assert.ok(paul.beitragsgemeinschaft_id && paul.beitragsgemeinschaft_id === m2.beitragsgemeinschaft_id, 'Familie mit der Mutter gebildet');
-    assert.ok(!paul.beitragsart_id, 'keine zusätzliche Beitragsart');
+    const zPaul = aktiveZuordnung(ui, paul.mitglied_id);
+    const zMutter = aktiveZuordnung(ui, mutter.mitglied_id);
+    assert.ok(zPaul && zMutter && zPaul.verhaeltnis_id === zMutter.verhaeltnis_id, 'Familie mit der Mutter gebildet');
+    const vFam = ui.objekte('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === zPaul.verhaeltnis_id);
+    const artFam = ui.objekte('Beitragsart').find(a => a.beitragsart_id === vFam.beitragsart_id);
+    assert.strictEqual(artFam.typ, 'familie');
+    assert.strictEqual(zPaul.rolle, 'kind');
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
@@ -531,17 +573,24 @@ test('Zuordnen (Abteilungsleitung) nur mit Nachname: Feldhinweis statt Trefferli
   } finally { await ui.schliessen(); }
 });
 
-test('F-G02: Bearbeiten direkt aufgerufen (Konten noch nicht geladen) – Speichern lässt Beitragskonto und Gemeinschaft unverändert', async () => {
+test('F-G02: Bearbeiten direkt aufgerufen (Konten noch nicht geladen) – Speichern lässt Beitragskonto und Beitragsverhältnis unverändert', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
   try {
     const p = ui.page;
-    const m = ui.objekte('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id && x.beitragsgemeinschaft_id);
-    assert.ok(m, 'Testperson mit Konto und Gemeinschaft');
+    const kombi = kombiArtIds(ui);
+    const m = ui.objekte('Mitglied').find(x => {
+      if (x.status !== 'aktiv') return false;
+      const v = verhaeltnisVon(ui, x.mitglied_id);
+      return v && v.beitragskonto_id && kombi.has(v.beitragsart_id);
+    });
+    assert.ok(m, 'Testperson mit Konto und Kombi-Beitragsverhältnis');
+    const vorZ = aktiveZuordnung(ui, m.mitglied_id);
+    const vorV = verhaeltnisVon(ui, m.mitglied_id);
     await ui.ruhig();
-    // Zustand wie nach Link/Neuladen: Bereich „finanzen“ (Konten, Gemeinschaften) noch nicht im Browser
+    // Zustand wie nach Link/Neuladen: Bereich „finanzen“ (Konten, Verhältnisse, Zuordnungen) noch nicht im Browser
     await p.evaluate(() => {
       App.daten.bereiche = App.daten.bereiche.filter(b => b !== 'finanzen');
-      ['konten', 'gemeinschaften', 'sollstellungen'].forEach(k => { delete App.daten.snapshot[k]; });
+      ['konten', 'verhaeltnisse', 'zuordnungen', 'sollstellungen'].forEach(k => { delete App.daten.snapshot[k]; });
       App.daten.indexiere();
     });
     await ui.oeffne('mitglied_bearbeiten', { id: m.mitglied_id });
@@ -551,9 +600,11 @@ test('F-G02: Bearbeiten direkt aufgerufen (Konten noch nicht geladen) – Speich
     await p.locator('#inhalt .knopfleiste button', { hasText: 'Speichern' }).click();
     await ui.ruhig();
     const nach = ui.objekte('Mitglied').find(x => x.mitglied_id === m.mitglied_id);
+    const nachZ = aktiveZuordnung(ui, m.mitglied_id);
+    const nachV = verhaeltnisVon(ui, m.mitglied_id);
     assert.strictEqual(nach.titel, 'Dr.');
-    assert.strictEqual(nach.beitragskonto_id, m.beitragskonto_id, 'Beitragskonto unverändert');
-    assert.strictEqual(nach.beitragsgemeinschaft_id, m.beitragsgemeinschaft_id, 'Gemeinschaft unverändert');
+    assert.strictEqual(nachZ.verhaeltnis_id, vorZ.verhaeltnis_id, 'Beitragsverhältnis unverändert');
+    assert.strictEqual(nachV.beitragskonto_id, vorV.beitragskonto_id, 'Beitragskonto unverändert');
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });

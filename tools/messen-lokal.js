@@ -52,7 +52,7 @@ const AKTIONEN = [
   ['apiMitgliedSpeichern', 'schreiben', f => { const m = objekte(f, 'Mitglied').find(x => x.anonymisiert !== 'ja'); return [m.mitglied_id, Number(m.version || 0), { ort: 'Neufahrn' }]; }],
   ['apiMitgliedAdresseUngueltig', 'schreiben', f => { const m = objekte(f, 'Mitglied')[3]; return [m.mitglied_id, Number(m.version || 0), true]; }],
   ['apiMitgliedAnlegen', 'schreiben', () => [{
-    mitglied: { vorname: 'Erika', nachname: 'Messmaier', geburtsdatum: '2001-04-03', plz: '84061', ort: 'Ergoldsbach', strasse: 'Bahnhofstraße', hausnummer: '3', beitragsart_id: 1 },
+    mitglied: { vorname: 'Erika', nachname: 'Messmaier', geburtsdatum: '2001-04-03', plz: '84061', ort: 'Ergoldsbach', strasse: 'Bahnhofstraße', hausnummer: '3' },
     eintrittsdatum: '2026-10-01', abteilungen: [{ abteilung_id: 2, status: 'aktiv' }], trotzDublette: true
   }]],
   ['apiFunktionEintragen', 'schreiben', f => {

@@ -43,7 +43,8 @@ function lade(optionen) {
     Rechte: { sichtbareSpalten() { return ['bezeichnung']; } },
     Snapshot: { fuerClient() { return { bereiche: ['kern'], listen: { abteilungen: { k: ['abteilung_id', 'bezeichnung', 'aktiv', 'version'], z: [[1, 'Fußball</script>', true, 1]] }, mitglieder: { k: [], z: [] } } }; } },
     DB: { lese(tabs) { return { Abteilung: [{ abteilung_id: 1, bezeichnung: 'Fußball</script>', aktiv: true, version: 1 }] }; },
-      jetzt() { return '2026-10-25T10:00:00'; } },
+      jetzt() { return '2026-10-25T10:00:00'; },
+      heute() { return '2026-10-25'; } },
     Messung: { auswertung() { return [{ funktion: 'apiPing' }]; }, clientWerte(l) { protokoll.messungen = l; } },
     Setup: { ausfuehren() { protokoll.setup++; return 'Bericht'; } },
     HtmlService: { createTemplateFromFile: template, createHtmlOutputFromFile(n) { return { getContent: () => '<!-- ' + n + ' -->' }; } },
@@ -85,6 +86,10 @@ test('doGet bettet rollengeprüfte Startdaten ein und maskiert < gegen Skript-Au
   assert.ok(daten.snapshot && daten.snapshot.listen && daten.snapshot.listen.mitglieder, 'Snapshot eingebettet (Spaltenform)');
   assert.strictEqual(daten.heute, '2026-10-25');
   assert.deepStrictEqual(daten.benutzer.rollen, ['Kassier']);
+  // Rollenbasiertes Einbinden: ktx hat nur aktionen: ['start'] → Start-Ansicht enthalten, Finanzen/Verwaltung nicht
+  assert.ok(seite.template.ansichtenHtml.includes('client/ansicht_start'), 'Start-Ansicht eingebunden');
+  assert.ok(!seite.template.ansichtenHtml.includes('client/ansicht_finanzen'), 'Finanzen ohne konto_lesen nicht eingebunden');
+  assert.ok(!seite.template.ansichtenHtml.includes('client/ansicht_verwaltung'), 'Verwaltung ohne stammdaten_bearbeiten nicht eingebunden');
 });
 
 test('doGet ohne Einbettung liefert leeren Startdaten-Block', () => {

@@ -35,13 +35,14 @@ var Startbelegung = {
     ]
   },
   "Beitragsart": {
-    kopf: ["beitragsart_id","bezeichnung","betrag","alter_von","alter_bis","intervall","aktiv","gueltig_ab","online_schluessel","als_gemeinschaft","max_erwachsene","max_kinder","kinder_bis_alter","ausbildung_bis_alter","bemerkung"],
+    kopf: ["beitragsart_id","bezeichnung","betrag","alter_von","alter_bis","intervall","aktiv","gueltig_ab","online_schluessel","typ","max_erwachsene","max_kinder","kinder_bis_alter","ausbildung_bis_alter","bemerkung"],
     zeilen: [
-      ["1","Erwachsene","100","18","","jährlich","ja","2024-01-01","erwachsene, rentner","","","","","","BEISPIELBETRAG — echten Satz eintragen"],
-      ["2","Jugendliche bis 18","45","0","17","jährlich","ja","2024-01-01","kind, jugendliche","","","","","","BEISPIELBETRAG"],
-      ["3","Fördermitglied","50","","","jährlich","ja","2024-01-01","","","","","","","BEISPIELBETRAG"],
-      ["4","Familienbeitrag","180","","","jährlich","ja","2024-01-01","familienbeitrag","Familie","2","","17","25","BEISPIELBETRAG – einmal je Familie: 2 Erwachsene, beliebig viele Kinder bis 18, mit Ausbildung bis 25"],
-      ["5","Ehegattenbeitrag","150","","","jährlich","ja","2024-01-01","ehegattenbeitrag","Ehepaar","2","0","","","BEISPIELBETRAG – einmal je Ehepaar: 2 Erwachsene ohne Kinder"]
+      ["1","Erwachsene","100","18","","jährlich","ja","2024-01-01","erwachsene","einzel","","","","","","BEISPIELBETRAG — echten Satz eintragen"],
+      ["2","Jugendliche bis 18","45","0","17","jährlich","ja","2024-01-01","kind, jugendliche","einzel","","","","","","BEISPIELBETRAG"],
+      ["3","Fördermitglied","50","","","jährlich","ja","2024-01-01","","einzel","","","","","","BEISPIELBETRAG"],
+      ["4","Familienbeitrag","180","","","jährlich","ja","2024-01-01","familienbeitrag","familie","2","","17","25","BEISPIELBETRAG – einmal je Familie: 2 Erwachsene, beliebig viele Kinder bis 18, mit Ausbildung bis 25"],
+      ["5","Ehegattenbeitrag","150","","","jährlich","ja","2024-01-01","ehegattenbeitrag","ehegatten","2","0","","","BEISPIELBETRAG – einmal je Ehepaar: 2 Erwachsene ohne Kinder"],
+      ["6","Rentner","70","","","jährlich","ja","2024-01-01","rentner","einzel","","","","","","BEISPIELBETRAG — ermäßigter Einzelbeitrag für Rentner"]
     ]
   },
   "Ehrungsregel": {
@@ -129,8 +130,9 @@ var Startbelegung = {
       ["next_id_Abteilungszugehoerigkeit","16","ID-Zähler"],
       ["next_id_Funktionsart","14","ID-Zähler"],
       ["next_id_Funktion","16","ID-Zähler"],
-      ["next_id_Beitragsart","4","ID-Zähler"],
-      ["next_id_Beitragsgemeinschaft","2","ID-Zähler"],
+      ["next_id_Beitragsart","7","ID-Zähler"],
+      ["next_id_Beitragsverhaeltnis","15","ID-Zähler"],
+      ["next_id_Beitragszuordnung","16","ID-Zähler"],
       ["next_id_Beitragskonto","12","ID-Zähler"],
       ["next_id_Sollstellung","13","ID-Zähler"],
       ["next_id_Qualifikationsart","6","ID-Zähler"],
@@ -138,6 +140,7 @@ var Startbelegung = {
       ["next_id_Ehrungsregel","13","ID-Zähler"],
       ["next_id_Ehrung","8","ID-Zähler"],
       ["next_id_Benutzer","6","ID-Zähler"],
+      ["next_id_Benutzerrolle","6","ID-Zähler"],
       ["antrag_eingangsdatei","siehe Script Property EINGANG_ID","Die ID der getrennten Eingangstabelle steht in der Script Property EINGANG_ID (nie in _Konfig, A3) – docs/EINGANG.md"],
       ["antrag_abholung","stündlich","Zeitgesteuerter Abruf: offene Anträge lesen, Dublettenprüfung, danach hier archivieren"],
       ["antrag_drive_ordner","ORDNER-ID EINTRAGEN","Drive-Ordner für unterschriebene Aufnahmeanträge. Freigabe: eingeschränkt, NICHT „jeder mit dem Link“."],

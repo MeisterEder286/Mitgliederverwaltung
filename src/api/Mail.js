@@ -7,21 +7,21 @@
  * Wer darf was: mail_senden (Senden, erneut senden – zusätzlich prüft das Modul anschreiben_erstellen),
  *             anschreiben_erstellen (Postausgang, Versandstatus) – laut src/lib/rechte.js Vorstand,
  *             Mitgliederverwalter, Kassier. Abteilungs-/Jugendleitung: abgewiesen.
- * Besonderheiten: Auswahl und Zusatzangaben werden wie bei „Schreiben“ gesäubert (korrespondenzAuswahl_,
- *             korrespondenzZusatz_ aus src/api/Korrespondenz.js). Adressen kommen nie vom Browser, sondern immer aus
+ * Besonderheiten: Auswahl, IDs und Zusatzangaben werden über ApiEingabe (src/Api.js)
+ *             gesäubert (positive Ganzzahlen, ohne Duplikate). Adressen kommen nie vom Browser, sondern immer aus
  *             den gespeicherten Daten.
  */
 
 function apiMailSenden(vorlageId, auswahl, zusatz) {
   return Api.ausfuehren('apiMailSenden', 'mail_senden', function (ktx) {
-    return Mail.senden(ktx, Number(vorlageId), korrespondenzAuswahl_(auswahl), korrespondenzZusatz_(zusatz));
+    return Mail.senden(ktx, ApiEingabe.id(vorlageId), ApiEingabe.auswahl(auswahl), ApiEingabe.zusatz(zusatz));
   });
 }
 
 /** Fehlgeschlagene E-Mails (Anschreiben-IDs) erneut senden. */
 function apiMailErneutSenden(ids) {
   return Api.ausfuehren('apiMailErneutSenden', 'mail_senden', function (ktx) {
-    return Mail.erneutSenden(ktx, (Array.isArray(ids) ? ids : [ids]).slice(0, 500).map(Number));
+    return Mail.erneutSenden(ktx, ApiEingabe.ids(ids, 500));
   });
 }
 

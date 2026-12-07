@@ -31,15 +31,14 @@ test('WordPress → Mitgliederverwaltung: der erzeugte Antrag wird so übernomme
   const { erzeugeFakes } = require('./hilfe/gas-fakes');
   const { erzeugeVerein } = require('./daten/generator');
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const mv = v.tabs.Benutzer.slice(1).find(z => z[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const g = ladeProjekt(erzeugeFakes({ tabs: v.tabs, email: mv[k.indexOf('email')] }).globale);
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const g = ladeProjekt(erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, 'Mitgliederverwalter') }).globale);
   const vorschau = rein(g.apiBeitrittVorschau([
     { datei: 'familie.json', json: JSON.stringify(beispiele.familie) },
     { datei: 'kind.json', json: JSON.stringify(beispiele.kind) }]));
   assert.strictEqual(vorschau.ok, true, JSON.stringify(vorschau.fehler));
   const [familie, kind] = vorschau.daten.antraege;
-  assert.deepStrictEqual(familie.tarif, { schluessel: 'familienbeitrag', beitragsart: 'Familienbeitrag', gemeinschaft: 'Familie Wpbeispiel', betrag: 180 });
+  assert.deepStrictEqual(familie.tarif, { schluessel: 'familienbeitrag', beitragsart: 'Familienbeitrag', verhaeltnis: 'Familie Wpbeispiel', typ: 'familie', betrag: 180 });
   assert.ok(familie.personen.every(p => p.abteilungen.length === 2), 'fussball + fitness-turnen');
   assert.deepStrictEqual(familie.einwilligungen, ['Fotos und Videos', 'Ehrungen und Geburtstage in Vereinsmedien']);
   assert.strictEqual(familie.konto.mandatsdatum, '2026-10-25');

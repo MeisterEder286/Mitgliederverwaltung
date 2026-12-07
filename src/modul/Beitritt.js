@@ -2,8 +2,9 @@
  * BeitrittModul – Beitritts-Anträge aus XML-Dateien übernehmen (Nachfolger des Access-Moduls „BeitrittsXmlImportieren“).
  *
  * Zweck:      Vorschau und Import. Je Antrag (eine XML-Datei, eine oder mehrere Personen) entstehen in EINER Sperre:
- *             ein Beitragskonto (Bankdaten der Person 1), ggf. eine Beitragsgemeinschaft, neue Mitglieder mit NEUER
- *             Mitgliedsnummer (höchste vergebene + 1, keine Lücken), Mitgliedschaftszeitraum, Abteilungszugehörigkeiten.
+ *             ein Beitragskonto (Bankdaten der Person 1), Beitragsverhältnisse und Beitragszuordnungen, neue Mitglieder
+ *             mit NEUER Mitgliedsnummer (höchste vergebene + 1, keine Lücken), Mitgliedschaftszeitraum,
+ *             Abteilungszugehörigkeiten.
  *             Bei Dubletten wählt der Benutzer je Person „neu anlegen“ oder „Wiedereintritt“ (neuer Zeitraum an der
  *             bestehenden Person, keine neue Nummer) – oder er überspringt den Antrag.
  * Datenquelle: Vorschau aus dem Snapshot (Snapshot.basis), Import unter der Sperre frisch aus der Tabelle (DB.lese).
@@ -22,7 +23,7 @@
  */
 var BeitrittModul = (function () {
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   function pruefeRechte(ktx) {
     if (!Rechte.darf(ktx, 'konto_bearbeiten')) throw Fehler.keinZugriff();
@@ -72,7 +73,7 @@ var BeitrittModul = (function () {
     var e = (Array.isArray(entscheidungen) ? entscheidungen : []).filter(function (x) { return x && Number(x.index) === i; })[0] || {};
     return {
       ueberspringen: e.ueberspringen === true,
-      gemeinschaft: e.gemeinschaft !== false,
+      kombi: e.kombi !== false && e.gemeinschaft !== false,
       personen: e.personen && typeof e.personen === 'object' ? e.personen : {}
     };
   }
@@ -109,10 +110,42 @@ var BeitrittModul = (function () {
         throw Fehler.fachlich(antrag.datei + ': Das Eintrittsdatum von ' + (plan.personen[i] ? plan.personen[i].name : 'Person ' + (i + 1)) + ' ist ungültig – bitte im Antrag korrigieren.');
       }
     });
-    if (!ent.gemeinschaft && t.Beitragsgemeinschaft.length) {
-      // Benutzer will keine Gemeinschaft: alle zahlen Einzelbeitrag (Beitragsart nach Gesamtbeitrag/Alter bleibt Hinweis)
-      t.Mitglied.forEach(function (m) { m.beitragsgemeinschaft_id = null; });
-      t.Beitragsgemeinschaft = [];
+    var artNachId = {};
+    (d.Beitragsart || []).forEach(function (a) { artNachId[a.beitragsart_id] = a; });
+    var istKombi = function (v) { var a = v && artNachId[v.beitragsart_id]; return !!(a && (a.typ === 'familie' || a.typ === 'ehegatten')); };
+    if (!ent.kombi && (t.Beitragsverhaeltnis || []).some(istKombi)) {
+      // Benutzer will kein Kombi-Verhältnis: Kombi-Verhältnis entfernen und – wo nach Alter eindeutig – Einzel-Verhältnisse anlegen
+      var kombiIds = {};
+      t.Beitragsverhaeltnis = (t.Beitragsverhaeltnis || []).filter(function (v) {
+        if (!istKombi(v)) return true;
+        kombiIds[v.verhaeltnis_id] = true;
+        return false;
+      });
+      t.Beitragszuordnung = (t.Beitragszuordnung || []).filter(function (z) { return !kombiIds[z.verhaeltnis_id]; });
+      var nextVerhId = t.Beitragsverhaeltnis.reduce(function (mx, v) { return Math.max(mx, Number(v.verhaeltnis_id) || 0); }, 0) + 1;
+      var nextZuordId = t.Beitragszuordnung.reduce(function (mx, z) { return Math.max(mx, Number(z.zuordnung_id) || 0); }, 0) + 1;
+      var kontoTempId = t.Beitragskonto[0] ? t.Beitragskonto[0].beitragskonto_id : null;
+      t.Mitglied.forEach(function (m) {
+        if (t.Beitragszuordnung.some(function (z) { return z.mitglied_id === m.mitglied_id; })) return;
+        var alter = m.geburtsdatum ? Mitgliedschaft.alter(m.geburtsdatum, h) : null;
+        var passend = (d.Beitragsart || []).filter(function (a) {
+          return a.aktiv !== false && a.typ === 'einzel' && alter !== null &&
+            (a.alter_von === null || a.alter_von === undefined || alter >= a.alter_von) &&
+            (a.alter_bis === null || a.alter_bis === undefined || alter <= a.alter_bis);
+        });
+        if (passend.length !== 1) return;
+        var zrM = (t.Mitgliedschaftszeitraum || []).filter(function (z) { return z.mitglied_id === m.mitglied_id; })[0];
+        var von = (zrM && zrM.eintrittsdatum) || h;
+        var vid = nextVerhId++;
+        t.Beitragsverhaeltnis.push({
+          verhaeltnis_id: vid, beitragsart_id: passend[0].beitragsart_id, beitragskonto_id: kontoTempId,
+          bezeichnung: null, sonderbetrag: null, gueltig_von: von, gueltig_bis: null, bemerkung: null
+        });
+        t.Beitragszuordnung.push({
+          zuordnung_id: nextZuordId++, verhaeltnis_id: vid, mitglied_id: m.mitglied_id,
+          rolle: 'einzel', gueltig_von: von, gueltig_bis: null, bemerkung: null
+        });
+      });
     }
 
     // Für das Zurückrollen: eingefügte Zeilen (werden entfernt), Änderungen an Zeilen (alte Werte werden
@@ -161,16 +194,12 @@ var BeitrittModul = (function () {
         }
         kontoNeu = rein('Beitragskonto', [k])[0];
       }
-      // 2. Gemeinschaft
-      var gemNeu = null;
-      if (t.Beitragsgemeinschaft.length) gemNeu = rein('Beitragsgemeinschaft', [ohneId(t.Beitragsgemeinschaft[0], 'beitragsgemeinschaft_id')])[0];
-      // 3. Neue Mitglieder
+      // 2. Neue Mitglieder (ohne veraltete Beitragsfelder auf Mitglied)
       var neuePersonen = t.Mitglied.filter(function (m) { return !wieder[m.mitglied_id]; });
       var neuObjekte = neuePersonen.map(function (m) {
         var o = ohneId(m, 'mitglied_id');
+        delete o.beitragskonto_id; delete o.beitragsgemeinschaft_id; delete o.beitragsart_id;
         o.mitgliedsnummer = nrVon[m.mitglied_id];
-        o.beitragskonto_id = kontoNeu ? kontoNeu.beitragskonto_id : null;
-        o.beitragsgemeinschaft_id = m.beitragsgemeinschaft_id && gemNeu ? gemNeu.beitragsgemeinschaft_id : null;
         o.vertreter_mitglied_id = null;   // nach dem Anlegen
         o.status = 'aktiv';
         return o;
@@ -183,6 +212,25 @@ var BeitrittModul = (function () {
         throw Fehler.fachlich(antrag.datei + ': erwartet ' + plan.erwartet + ' Person(en), übernommen ' + importiert + ' – nichts gespeichert.');
       }
       Object.keys(wieder).forEach(function (vid) { idVon[vid] = wieder[vid].mitglied_id; });
+      // 3. Beitragsverhältnisse und Beitragszuordnungen
+      var verhListe = (t.Beitragsverhaeltnis || []).filter(function (v) { return !!v.beitragsart_id; });
+      var verhNeu = rein('Beitragsverhaeltnis', verhListe.map(function (v) {
+        var o = ohneId(v, 'verhaeltnis_id');
+        o.beitragskonto_id = kontoNeu ? kontoNeu.beitragskonto_id : null;
+        o.gueltig_von = o.gueltig_von || h;
+        return o;
+      }));
+      var verhIdVon = {};
+      verhListe.forEach(function (v, i) { verhIdVon[v.verhaeltnis_id] = verhNeu[i].verhaeltnis_id; });
+      var zuordNeu = rein('Beitragszuordnung', (t.Beitragszuordnung || []).filter(function (z) {
+        return verhIdVon[z.verhaeltnis_id] && idVon[z.mitglied_id];
+      }).map(function (z) {
+        var o = ohneId(z, 'zuordnung_id');
+        o.verhaeltnis_id = verhIdVon[z.verhaeltnis_id];
+        o.mitglied_id = idVon[z.mitglied_id];
+        o.gueltig_von = o.gueltig_von || h;
+        return o;
+      }));
       // 4. Zeiträume und Zugehörigkeiten (auch für Wiedereintritte)
       // Zugehörigkeiten: eindeutig je (Mitglied, Abteilung). Laufende bleiben, beendete (Wiedereintritt) werden
       // wieder aufgenommen (Austritt leeren, neues Eintrittsdatum), sonst neu angelegt.
@@ -211,9 +259,7 @@ var BeitrittModul = (function () {
       Object.keys(wieder).forEach(function (vid) {
         var m = t.Mitglied.filter(function (x) { return String(x.mitglied_id) === String(vid); })[0];
         nachMitglied.push({ id: wieder[vid].mitglied_id, version: wieder[vid].version, aenderungen: {
-          status: 'aktiv', beitragskonto_id: kontoNeu ? kontoNeu.beitragskonto_id : null,
-          beitragsgemeinschaft_id: m.beitragsgemeinschaft_id && gemNeu ? gemNeu.beitragsgemeinschaft_id : null,
-          beitragsart_id: m.beitragsart_id || null,
+          status: 'aktiv',
           vertreter_mitglied_id: m.vertreter_mitglied_id ? idVon[m.vertreter_mitglied_id] : undefined
         } });
       });
@@ -242,12 +288,14 @@ var BeitrittModul = (function () {
         protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragskonto', datensatz_id: kontoNeu.beitragskonto_id,
           kommentar: 'Beitritt aus XML, ' + kontoNeu.zahlweg + (kontoNeu.iban ? ', IBAN ' + Beitritt.maskiere(kontoNeu.iban) : '') });
       }
-      if (gemNeu) aenderungen.push({ tab: 'Beitragsgemeinschaft', neu: gemNeu });
+      verhNeu.forEach(function (v) { aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: v }); });
+      zuordNeu.forEach(function (z) { aenderungen.push({ tab: 'Beitragszuordnung', neu: z }); });
       Object.keys(mitgliedNeu).forEach(function (id) { aenderungen.push({ tab: 'Mitglied', neu: mitgliedNeu[id] }); });
       zr.forEach(function (z) { aenderungen.push({ tab: 'Mitgliedschaftszeitraum', neu: z }); });
       zug.forEach(function (z) { aenderungen.push({ tab: 'Abteilungszugehoerigkeit', neu: z }); });
       einw.forEach(function (z) { aenderungen.push({ tab: 'Einwilligung', neu: z }); });
       if (einw.length) protokoll.push({ aktion: 'angelegt', tabelle: 'Einwilligung', datensatz_id: einw.map(function (z) { return z.einwilligung_id; }).join(','), kommentar: 'aus dem Online-Antrag: ' + plan.einwilligungen.join(', ') });
+      var kombiNeu = verhNeu.filter(istKombi)[0] || null;
       var zeilen = t.Mitglied.map(function (m, i) {
         var id = idVon[m.mitglied_id];
         var x = mitgliedNeu[id] || {};
@@ -260,7 +308,7 @@ var BeitrittModul = (function () {
       Protokoll.schreibe(ktx, protokoll);
       var snap = Snapshot.schreibe(ktx, aenderungen);
       return { datei: antrag.datei, ok: true, personen: zeilen, konto_id: kontoNeu ? kontoNeu.beitragskonto_id : null,
-        gemeinschaft: gemNeu ? gemNeu.bezeichnung : null, warnungen: plan.warnungen, snapshot: snap };
+        verhaeltnis: kombiNeu ? kombiNeu.bezeichnung : null, warnungen: plan.warnungen, snapshot: snap };
     } catch (e) {
       // Zurückrollen (rückwärts): 1. Zähler, 2. Änderungen an bestehenden Zeilen, 3. eingefügte Zeilen entfernen
       if (zaehler) {

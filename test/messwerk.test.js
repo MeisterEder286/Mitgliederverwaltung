@@ -10,10 +10,10 @@ const { erzeugeVerein } = require('./daten/generator');
 
 const verein = erzeugeVerein({ seed: 5, mitglieder: 150 });
 function als(rolle) {
-  const k = verein.tabs.Benutzer[0];
-  const z = verein.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === rolle && r[k.indexOf('aktiv')] !== 'nein');
-  const f = erzeugeFakes({ tabs: verein.tabs, email: z[k.indexOf('email')] });
-  return { f, g: ladeProjekt(f.globale), email: z[k.indexOf('email')] };
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const em = emailFuerRolle(verein.tabs, rolle);
+  const f = erzeugeFakes({ tabs: verein.tabs, email: em });
+  return { f, g: ladeProjekt(f.globale), email: em };
 }
 function erstesMitglied(f) {
   const d = f.daten('Mitglied');
@@ -96,6 +96,8 @@ test('apiMessen ruft nur öffentliche api…-Funktionen', () => {
     assert.strictEqual(a.fehler.art, 'fachlich');
   }
   assert.strictEqual(rein(g.apiPing())._mess, undefined);
+  const fremd = erzeugeFakes({ tabs: verein.tabs, email: 'fremd@example.org' });
+  assert.strictEqual(rein(ladeProjekt(fremd.globale).apiMessen('apiGibtEsNicht', [])).fehler.art, 'zugriff');
 });
 
 test('doGet?messen=1 bettet den Bericht nur für Rollen mit messung_lesen ein', () => {
@@ -122,4 +124,90 @@ test('Messhülle verändert das Verhalten der Datenschicht nicht (Zähler der Fa
   const c = rein(b.g.apiMessen('apiMitgliedSpeichern', [m.id, m.version, { ort: 'Bachhausen' }]));
   assert.strictEqual(c.ok, true);
   assert.strictEqual(b.f.zaehler.sheets, f.zaehler.sheets, 'apiMessen darf keine zusätzlichen Blattzugriffe auslösen');
+});
+
+test('Messpuffer: messung_puffer_max = 0 überspringt Cache-Schreiben', () => {
+  const { f, g } = als('Mitgliederverwalter');
+  const c = f.globale.CacheService.getScriptCache();
+  // Konfig im Cache mit messung_puffer_max = 0 vorbelegen
+  g.Konfig.alle();
+  const k = JSON.parse(c.get('konfig:v1'));
+  k.messung_puffer_max = '0';
+  c.put('konfig:v1', JSON.stringify(k), 600);
+  g.Konfig.vergessen();
+  c.put('konfig:v1', JSON.stringify(k), 600);
+  c.remove('messung:puffer');
+  const r = rein(g.apiPing());
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(c.get('messung:puffer'), null, 'bei messung_puffer_max=0 kein Puffer-Eintrag');
+});
+
+test('apiStartZusatz: bündelt Startseiten-Kacheln rollenabhängig in einem Aufruf', () => {
+  const mv = rein(als('Mitgliederverwalter').g.apiStartZusatz(true));
+  assert.strictEqual(mv.ok, true);
+  assert.ok(mv.daten.finanzen && mv.daten.finanzen.listen, 'MV bekommt Finanzen-Snapshot');
+  assert.strictEqual(typeof mv.daten.postausgang.anzahl, 'number');
+  assert.strictEqual(typeof mv.daten.qualitaet.fehler, 'number');
+  assert.strictEqual(typeof mv.daten.dsgvo.anfragen_offen, 'number');
+  assert.ok(Array.isArray(mv.daten.hinweise));
+
+  const ka = rein(als('Kassier').g.apiStartZusatz(true));
+  assert.strictEqual(ka.ok, true);
+  assert.ok(ka.daten.finanzen && ka.daten.finanzen.listen, 'Kassier bekommt Finanzen-Snapshot');
+  assert.strictEqual(typeof ka.daten.postausgang.anzahl, 'number');
+  assert.strictEqual(ka.daten.qualitaet, undefined, 'Kassier bekommt keine Prüfregeln');
+  assert.strictEqual(ka.daten.hinweise, undefined, 'Kassier bekommt keine Hinweise');
+
+  const al = rein(als('Abteilungsleiter').g.apiStartZusatz(true));
+  assert.strictEqual(al.ok, true);
+  assert.deepStrictEqual(al.daten, {}, 'Abteilungsleiter bekommt keine Finanz-/Verwaltungsdaten');
+});
+
+test('schreiben_api = ja: apiMitgliedSpeichern und apiMitgliedAnlegen laufen über values.batchUpdate ohne SpreadsheetApp', () => {
+  const { f, g } = als('Mitgliederverwalter');
+  // _Konfig.schreiben_api = ja dauerhaft im Blatt setzen (überlebt Konfig.vergessen bei naechsteMitgliedsnummer)
+  g.DB.mitSperre(() => { g.Konfig.setze('schreiben_api', 'ja', 'Schreibpfad über Sheets API v4'); });
+
+  // 1. Aktualisieren (apiMitgliedSpeichern)
+  const m = erstesMitglied(f);
+  f.zaehler.valuesBatchUpdate = 0;
+  const r1 = rein(g.apiMessen('apiMitgliedSpeichern', [m.id, m.version, { ort: 'ApiStadt' }]));
+  assert.strictEqual(r1.ok, true);
+  assert.strictEqual(f.zaehler.valuesBatchUpdate, 1, 'genau ein values.batchUpdate beim Speichern');
+  assert.strictEqual(r1._mess.spur.filter(s => s.tab === 'Mitglied' && s.art !== 'vorladen').length, 0, 'keine SpreadsheetApp-Zugriffe auf Mitglied');
+  const danach = g.DB.lese(['Mitglied']).Mitglied.find(x => x.mitglied_id === m.id);
+  assert.strictEqual(danach.ort, 'ApiStadt');
+  assert.strictEqual(danach.version, m.version + 1);
+
+  // 2. Anlegen (apiMitgliedAnlegen)
+  f.zaehler.valuesBatchUpdate = 0;
+  const r2 = rein(g.apiMessen('apiMitgliedAnlegen', [{
+    mitglied: { vorname: 'Api', nachname: 'Testperson', geburtsdatum: '1992-05-10' },
+    eintrittsdatum: '2026-10-01'
+  }]));
+  assert.strictEqual(r2.ok, true);
+  assert.ok(f.zaehler.valuesBatchUpdate >= 1 && f.zaehler.valuesBatchUpdate <= 2, 'values.batchUpdate beim Anlegen: ' + f.zaehler.valuesBatchUpdate);
+  assert.strictEqual(r2._mess.spur.filter(s => ['Mitglied', 'Mitgliedschaftszeitraum', '_Konfig'].includes(s.tab) && s.art !== 'vorladen').length, 0, 'keine SpreadsheetApp-Zugriffe auf Fachtabellen beim Anlegen');
+
+  // 3. Atomarität: Fehler unter der Sperre verwirft den API-Schreibpuffer
+  const vorherAnzahl = g.DB.lese(['Mitglied']).Mitglied.length;
+  f.zaehler.valuesBatchUpdate = 0;
+  assert.throws(() => {
+    g.DB.mitSperre(() => {
+      g.DB.einfuegen('Mitglied', { mitgliedsnummer: '99999', vorname: 'Abbruch', nachname: 'Test', status: 'aktiv' }, { email: 'mv@tsv-ergoldsbach.de' });
+      throw new Error('bewusster Abbruch');
+    });
+  }, /bewusster Abbruch/);
+  assert.strictEqual(f.zaehler.valuesBatchUpdate, 0, 'bei Abbruch wird nichts ins Sheet geschrieben');
+  assert.strictEqual(g.DB.lese(['Mitglied']).Mitglied.length, vorherAnzahl);
+});
+
+test('mitSperre ohne SpreadsheetApp-Schreibung spart leeres SpreadsheetApp.flush()', () => {
+  const { f, g } = als('Mitgliederverwalter');
+  f.zaehler.flush = 0;
+  g.DB.mitSperre(() => {
+    // keine Änderung → kein flush nötig
+    return 42;
+  });
+  assert.strictEqual(f.zaehler.flush, 0, 'kein flush ohne SpreadsheetApp-Schreibung');
 });

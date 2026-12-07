@@ -7,8 +7,9 @@
  * Wer darf was: Schreiben tun nur Server-Funktionen. Lesen ist eine eigene Aktion (protokoll_lesen) und
  *             wird in Phase 3 rollengefiltert angezeigt – das Protokoll enthält alte IBANs im Klartext.
  * Besonderheiten:
- *   - Nur anhängen, nie ändern, nie löschen. Deshalb ist die nächste protokoll_id = Zahl der Datenzeilen + 1
- *     (= getLastRow(), weil Zeile 1 die Kopfzeile ist).
+ *   - Im Normalbetrieb append-only; bei der Jahresarchivierung (A-10) können bereinigte Altdaten entfernt werden.
+ *     Deshalb stammt die nächste protokoll_id aus dem persistenten Zähler _Konfig.protokoll_id_naechste (analog zu
+ *     DB.neueId, mit einmaligem Abgleich gegen die höchste vorhandene protokoll_id im Blatt je Sperre).
  *   - Alle Einträge eines Aufrufs gehen in EINEM Schreibzugriff in die Tabelle.
  *   - Nachgelagert (Standard, _Konfig.protokoll_nachgelagert ≠ nein): schreibe() legt die fertigen Einträge in die
  *     Script Properties (dauerhaft) und kostet keine Sperre und keinen Tabellenzugriff. Übertragen werden sie unter der
@@ -68,7 +69,7 @@ var Protokoll = (function () {
     var messen = typeof Messung !== 'undefined' && Messung.abschnitt ? Messung.abschnitt : function (n, f) { return f(); };
     return messen('log', function () {
       var objekte = alsObjekte(ktx, eintraege);
-      if (nachgelagert()) {
+      if (nachgelagert() && laufNr < MAX_WARTE_KEYS) {
         var json = JSON.stringify(objekte);
         if (utf8Laenge(json) <= MAX_WARTEWERT) {
           try {
@@ -80,21 +81,25 @@ var Protokoll = (function () {
           }
         }
       }
-      // protokoll_id = Zeilennummer → nur unter der Sperre korrekt (Befund M2; DB.mitSperre ist wiedereintrittsfähig).
+      // Zähler + Anhängen nur unter der Sperre konsistent (Befund M2; DB.mitSperre ist wiedereintrittsfähig).
       return DB.mitSperre(function () { nachtragenGesperrt(); return anhaengenGesperrt(objekte); });
     });
   }
 
   var WARTE = 'protwarte:';
+  var ZAEHLER = 'protokoll_id_naechste';
   var MAX_WARTEWERT = 8000;            // Script Properties: höchstens 9 KB je Wert
+  var MAX_WARTE_KEYS = 40;             // Schutz vor dem 500-KB-Gesamtlimit der Script Properties bei Massenläufen
   var gewartet = false;                // diese Ausführung hat Einträge in die Warteschlange gelegt
   var laufNr = 0;
+  var abgeglichenSperre = -1;
+  var fallbackNaechste = 1;
 
   function nachgelagert() {
     try { return Konfig.wert('protokoll_nachgelagert') !== 'nein'; } catch (e) { return false; }
   }
 
-  function utf8Laenge(s) { return unescape(encodeURIComponent(s)).length; }
+  function utf8Laenge(s) { return encodeURIComponent(s).replace(/%[0-9A-F]{2}/g, 'x').length; }
 
   /** Sortierbar nach Zeit; Zufall + Zähler gegen Kollisionen gleichzeitiger Ausführungen. */
   function neuerWarteSchluessel() {
@@ -104,23 +109,79 @@ var Protokoll = (function () {
     return WARTE + t + ':' + Math.random().toString(36).slice(2, 8) + ':' + laufNr;
   }
 
+  /** Hochsensible Bankfelder nie im Klartext ins _Protokoll schreiben (A-09 / Befund H5). */
+  var MASKIERTE_FELDER = { iban: true, iban_vorher: true, bic: true };
+  function wertFuerProtokoll(feld, wert) {
+    if (!feld || !MASKIERTE_FELDER[feld] || wert === null || wert === undefined || wert === '') return wert;
+    if (feld === 'bic') return '••••';
+    return (typeof Iban !== 'undefined' && Iban.maskiere) ? Iban.maskiere(wert) : '••••';
+  }
+
   function alsObjekte(ktx, eintraege) {
     var zeit = jetztSerial();
     var email = text(ktx && ktx.email);
     return eintraege.map(function (e) {
+      var feld = e.feld;
       return {
         zeitpunkt: zeit,
         benutzer_email: email,
         aktion: text(e.aktion),
         tabelle: text(e.tabelle),
         datensatz_id: text(e.datensatz_id),
-        feld: text(e.feld),
-        alt_wert: text(e.alt_wert),
-        neu_wert: text(e.neu_wert),
+        feld: text(feld),
+        alt_wert: text(wertFuerProtokoll(feld, e.alt_wert)),
+        neu_wert: text(wertFuerProtokoll(feld, e.neu_wert)),
         kommentar: text(e.kommentar),
         bereinigt_am: ''
       };
     });
+  }
+
+  function hoechsteId_(sh, kopf, letzte) {
+    if (letzte < 2) return 0;
+    var s = kopf.indexOf('protokoll_id');
+    if (s < 0) return letzte - 1;
+    var werte = sh.getRange(2, s + 1, letzte - 1, 1).getValues();
+    zaehle(1);
+    var max = 0;
+    for (var i = 0; i < werte.length; i++) {
+      var v = Number(werte[i][0]);
+      if (v > max) max = v;
+    }
+    return max;
+  }
+
+  /**
+   * Reserviert `anzahl` streng monoton steigende protokoll_id-Werte aus _Konfig.protokoll_id_naechste.
+   * Einmal je Sperre (oder bei fehlendem Zähler) wird gegen die höchste vorhandene protokoll_id im Blatt abgeglichen.
+   */
+  function naechsteIdsGesperrt_(sh, kopf, letzte, anzahl) {
+    if (typeof DB !== 'undefined' && DB.zaehlerWert && DB.zaehlerSetzen) {
+      var sperre = DB.sperre ? DB.sperre() : 0;
+      var roh = DB.zaehlerWert(ZAEHLER);
+      var start = (roh !== null && roh !== undefined && roh !== '' && Number(roh) > 0 && Math.floor(Number(roh)) === Number(roh))
+        ? Number(roh) : 0;
+      if (!start || abgeglichenSperre !== sperre) {
+        var max = hoechsteId_(sh, kopf, letzte);
+        start = Math.max(start, max + 1);
+        abgeglichenSperre = sperre;
+      }
+      DB.zaehlerSetzen(ZAEHLER, start + anzahl, 'Protokoll-ID-Zähler — nur vom Skript erhöhen');
+      return start;
+    }
+    var maxF = hoechsteId_(sh, kopf, letzte);
+    var startF = Math.max(fallbackNaechste, maxF + 1);
+    fallbackNaechste = startF + anzahl;
+    return startF;
+  }
+
+  /** Sichert _Konfig.protokoll_id_naechste gegen die höchste vorhandene protokoll_id (vor Zeilen-Entfernung). Nur in DB.mitSperre. */
+  function zaehlerSichern() {
+    var sh = blatt();
+    var letzte = sh.getLastRow();
+    zaehle(1);
+    var kopf = DB.kopf(sh);
+    return naechsteIdsGesperrt_(sh, kopf, letzte, 0);
   }
 
   function anhaengenGesperrt(objekte) {
@@ -129,8 +190,9 @@ var Protokoll = (function () {
     var letzte = sh.getLastRow();
     zaehle(1);
     var kopf = DB.kopf(sh);   // je Ausführung gemerkt, zählt selbst
+    var startId = naechsteIdsGesperrt_(sh, kopf, letzte, objekte.length);
     var zeilen = objekte.map(function (o, i) {
-      var werte = Object.assign({}, o, { protokoll_id: letzte + i });   // letzte Zeile = bisherige Einträge (+ Kopfzeile)
+      var werte = Object.assign({}, o, { protokoll_id: startId + i });
       return kopf.map(function (k) { return Object.prototype.hasOwnProperty.call(werte, k) ? werte[k] : ''; });
     });
     // ohne Datenprüfung: die Auswahlliste „aktion“ aus setup kann älter sein als der Code (z. B. „fehler“) – sonst
@@ -177,6 +239,16 @@ var Protokoll = (function () {
   /** Hat diese Ausführung Einträge in die Warteschlange gelegt? (Api setzt dann nachlauf: true in der Antwort) */
   function wartet() { return gewartet; }
 
+  /** Einheitlicher Export-Vermerk (CSV/Druck aus dem Browser) mit einheitlicher Mengen-Begrenzung. */
+  function exportVermerken(ktx, tabelle, liste, anzahl) {
+    var n = Math.max(0, Math.min(100000, Number(anzahl) || 0));
+    schreibe(ktx, [{
+      aktion: 'exportiert', tabelle: String(tabelle || 'Export'), datensatz_id: '-',
+      kommentar: listenname(liste) + ': ' + n + ' Zeilen'
+    }]);
+    return true;
+  }
+
   /** Macht aus einem Werte.diff-Ergebnis Protokolleinträge (ein Eintrag je geändertem Feld). */
   function ausDiff(tab, id, diff) {
     return (diff || []).map(function (d) {
@@ -184,5 +256,5 @@ var Protokoll = (function () {
     });
   }
 
-  return { schreibe: schreibe, nachtragen: nachtragen, wartet: wartet, ausDiff: ausDiff, text: text, listenname: listenname };
+  return { schreibe: schreibe, nachtragen: nachtragen, wartet: wartet, ausDiff: ausDiff, text: text, listenname: listenname, exportVermerken: exportVermerken, zaehlerSichern: zaehlerSichern };
 })();

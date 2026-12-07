@@ -109,3 +109,15 @@ test('Matrix nennt nur bekannte Aktionen und Sichtklassen', () => {
   });
   assert.deepEqual(rein(R.ROLLEN).sort(), rein(g.Schema.LISTEN.rolle).sort(), 'Rollen = Auswahlliste rolle');
 });
+
+test('A-08 (H3): Mehrfachrolle Kassier + Abteilungsleiter begrenzt hochsensibel und Abteilungs-Schreibrechte auf eigene Abteilung', () => {
+  const k = R.kontext([
+    { email: 'kombi@tsv.de', rolle: 'Kassier', aktiv: true },
+    { email: 'kombi@tsv.de', rolle: 'Abteilungsleiter', abteilung_id: 1, aktiv: true }
+  ], 'kombi@tsv.de');
+  assert.equal(R.zeilenSicht(k).alle, true, 'Gesamtsicht für Kassier bleibt alle');
+  assert.deepEqual(rein(R.zeilenSichtFuerSicht(k, 'hochsensibel')), { alle: false, abteilung: true, jugend: false });
+  assert.deepEqual(rein(R.zeilenSichtFuerAktion(k, 'zugehoerigkeit_bearbeiten')), { alle: false, abteilung: true, jugend: false });
+  assert.deepEqual(rein(R.zeilenSichtFuerAktion(k, 'funktion_bearbeiten')), { alle: false, abteilung: true, jugend: false });
+  assert.deepEqual(rein(R.zeilenSichtFuerAktion(k, 'konto_lesen')), { alle: true, abteilung: false, jugend: false });
+});

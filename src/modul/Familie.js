@@ -5,19 +5,18 @@
  * Zweck:      Johanns Wunsch: „Bezahlhistorie, Umstellung auf Einzelbeitrag, wenn nicht mehr zugehörig zur Familie,
  *             Übersicht wer rausfällt bzw. Verlängerung wegen Studium mit prognostiziertem Studiumende.“
  *             Ersetzt die Access-Abfrage „FamilienF“. Rechenlogik in src/lib/familie.js (rein, getestet).
- * Datenquelle: Snapshot-Basis (alle Tabs inkl. aller Sollstellungen), _Protokoll (frühere Konten einer Person).
+ * Datenquelle: Snapshot-Basis (Beitragsverhaeltnis, Beitragszuordnung, Beitragskonto, Sollstellung …).
  * Wer darf was: Lesen mit konto_lesen (Vorstand, Mitgliederverwaltung, Kasse – Zeilensicht „alle“);
  *             Umstellen und Ausbildung erfassen mit mitglied_bearbeiten. Zeilenschutz über Snapshot.pruefeMitglied.
  * Besonderheiten:
- *   - Umstellung als EINE Sammelaktion unter einer Sperre (DB.aktualisiereViele), je Person ein Protokolleintrag.
- *   - [A] Frühere Konten einer Person werden aus den Protokolleinträgen „beitragskonto_id“ ermittelt; ältere
- *     Wechsel, die vor dem Protokoll lagen (z. B. vor der Migration), sind nicht bekannt.
- *   - [A] Der „Anteil der Person“ in der Historie wird mit den HEUTIGEN Stammdaten nachgerechnet (Beitragsart,
- *     Gemeinschaft). Der gestellte Betrag selbst ist der unveränderte Schnappschuss der Sollstellung.
+ *   - Umstellung als EINE Sammelaktion unter einer Sperre (alte Beitragszuordnung zum Vortag beenden, neues
+ *     Einzel-Beitragsverhältnis + Zuordnung ab Stichtag anlegen).
+ *   - Zahlungshistorie ermittelt frühere und aktuelle Konten & Verhältnisse direkt aus Beitragszuordnung +
+ *     Beitragsverhaeltnis (zeitraumgenau, ohne Protokollsuche).
  */
 var FamilieModul = (function () {
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   function daten() {
     var b = Snapshot.basis();
@@ -34,6 +33,12 @@ var FamilieModul = (function () {
 
   function name(m) { return Beitrag.name(m); }
 
+  function nachId(liste, feld) {
+    var m = {};
+    (liste || []).forEach(function (z) { m[z[feld]] = z; });
+    return m;
+  }
+
   /** Liste „Anschreiben vorbereiten“ für die Übergabe an die Korrespondenz-Ansicht. */
   function anschreibenListe(eintraege) {
     var umstellen = eintraege.filter(function (x) { return x.ergebnis === 'faellt_raus'; }).map(function (x) { return x.mitglied_id; });
@@ -46,24 +51,45 @@ var FamilieModul = (function () {
 
   // ================================================================== Lesen
 
-  /** Alle Gemeinschaften mit Mitgliedern, Rolle, Alter und Bewertung zum Stichtag des Jahres. */
+  /** Alle Kombi-Beitragsverhältnisse (Familie / Ehegatten) mit Personen, expliziten Rollen, Alter und Bewertung. */
   function uebersicht(ktx, jahr) {
     var x = daten();
     jahr = jahrPruefen(jahr, x.konfig);
     var r = Familie.ausscheider(x.daten, jahr, x.konfig, heute());
     var je = {};
-    r.eintraege.forEach(function (e) { (je[e.gemeinschaft_id] = je[e.gemeinschaft_id] || []).push(e); });
-    // auch Gemeinschaften ohne Festbetrag/ohne aktive Mitglieder zeigen (zur Kontrolle)
+    r.eintraege.forEach(function (e) { (je[e.verhaeltnis_id] = je[e.verhaeltnis_id] || []).push(e); });
+    var vMap = nachId(x.daten.Beitragsverhaeltnis, 'verhaeltnis_id');
+    var artMap = nachId(x.daten.Beitragsart, 'beitragsart_id');
+    var kontoMap = nachId(x.daten.Beitragskonto, 'beitragskonto_id');
     var bekannt = {};
-    r.gemeinschaften.forEach(function (g) { bekannt[g.id] = true; g.personen = je[g.id] || []; g.aktiv = true; });
-    (x.daten.Beitragsgemeinschaft || []).forEach(function (g) {
-      if (bekannt[g.beitragsgemeinschaft_id]) return;
-      r.gemeinschaften.push({ id: g.beitragsgemeinschaft_id, bezeichnung: g.bezeichnung, festbetrag: g.festbetrag === null || g.festbetrag === undefined ? null : Number(g.festbetrag),
-        konto_id: null, kontoinhaber: null, mitglieder: [], personen: [], aktiv: g.aktiv !== false,
-        hinweis: g.aktiv === false ? 'aufgelöst/inaktiv' : 'keine aktiven Mitglieder oder kein Festbetrag' });
+    r.verhaeltnisse.forEach(function (v) {
+      bekannt[v.id] = true;
+      var roh = vMap[v.id] || {};
+      v.personen = je[v.id] || [];
+      v.aktiv = true;
+      v.gueltig_von = roh.gueltig_von || null;
+      v.gueltig_bis = roh.gueltig_bis || null;
+      v.version = roh.version || 0;
     });
-    r.gemeinschaften.sort(function (a, b) { return String(a.bezeichnung).localeCompare(String(b.bezeichnung)); });
-    return { jahr: jahr, stichtag: r.stichtag, gemeinschaften: r.gemeinschaften, einstellungen: Familie.einstellungen(x.konfig) };
+    // auch Kombi-Verhältnisse ohne aktive Mitglieder am Stichtag (zur Kontrolle)
+    (x.daten.Beitragsverhaeltnis || []).forEach(function (v) {
+      if (bekannt[v.verhaeltnis_id]) return;
+      var art = v.beitragsart_id ? artMap[v.beitragsart_id] : null;
+      if (!art || !Beitrag.istKombi(art)) return;
+      var konto = v.beitragskonto_id ? kontoMap[v.beitragskonto_id] || null : null;
+      var aktiv = Beitrag.giltAm(v, r.stichtag);
+      r.verhaeltnisse.push({
+        id: v.verhaeltnis_id, bezeichnung: v.bezeichnung || art.bezeichnung, tarif_name: art.bezeichnung, typ: art.typ,
+        betrag: Beitrag.verhaeltnisBetrag(v, art, r.stichtag),
+        sonderbetrag: v.sonderbetrag === null || v.sonderbetrag === undefined || v.sonderbetrag === '' ? null : Number(v.sonderbetrag),
+        konto_id: konto ? konto.beitragskonto_id : null, kontoinhaber: konto ? konto.kontoinhaber_name : null,
+        gueltig_von: v.gueltig_von || null, gueltig_bis: v.gueltig_bis || null, version: v.version || 0,
+        mitglieder: [], personen: [], aktiv: aktiv,
+        hinweis: aktiv ? 'keine aktiven Mitglieder am Stichtag' : 'beendet / nicht gültig am Stichtag'
+      });
+    });
+    r.verhaeltnisse.sort(function (a, b) { return (b.aktiv ? 1 : 0) - (a.aktiv ? 1 : 0) || String(a.bezeichnung).localeCompare(String(b.bezeichnung)); });
+    return { jahr: jahr, stichtag: r.stichtag, verhaeltnisse: r.verhaeltnisse, einstellungen: Familie.einstellungen(x.konfig) };
   }
 
   /** Ausscheider des Jahres + Prognose für die Folgejahre + Anschreiben-Liste. */
@@ -79,15 +105,14 @@ var FamilieModul = (function () {
       eintraege: relevant,
       prognose: Familie.prognose(x.daten, jahr, n, x.konfig, h),
       anschreiben: anschreibenListe(relevant),
-      beitragsarten: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && !a.als_gemeinschaft; })
+      beitragsarten: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && !Beitrag.istKombi(a); })
         .map(function (a) { return { beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, betrag: a.betrag }; })
     };
   }
 
   /**
-   * Abweichungen von den Beitragsregeln (Beitragsarten „als Gemeinschaft“: Familien-/Ehegattenbeitrag; Altersgrenzen der
-   * Beitragsarten) für die heutigen Mitglieder, Alter zum Stichtag des Jahres (ohne Angabe: laufendes Jahr), dazu die
-   * Regeln selbst zur Anzeige.
+   * Abweichungen von den Beitragsregeln (Kombi-Tarife Familie/Ehegatten; Altersgrenzen der Einzel-Beitragsarten)
+   * für die heutigen Mitglieder, Alter zum Stichtag des Jahres (ohne Angabe: laufendes Jahr), dazu die Regeln selbst.
    */
   function abweichungen(ktx, jahr) {
     var x = daten();
@@ -95,58 +120,20 @@ var FamilieModul = (function () {
     var j = jahr ? jahrPruefen(jahr, x.konfig) : Number(h.slice(0, 4));
     return {
       stand: h, stichtag: Familie.stichtag(x.konfig, j),
-      regeln: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && a.als_gemeinschaft; }).map(function (a) {
-        return { beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, betrag: a.betrag, text: Familie.regelText(a, x.konfig) };
+      regeln: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && Beitrag.istKombi(a); }).map(function (a) {
+        return { beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, typ: a.typ, betrag: a.betrag, text: Familie.regelText(a, x.konfig) };
       }),
       abweichungen: Familie.abweichungen(x.daten, x.konfig, h, j)
     };
   }
 
-  /** Sammelzuordnung: Vorschläge für alle aktiven Gemeinschaften ohne Regel (siehe Familie.regelVorschlaege). */
-  function regelVorschlaege(ktx) {
-    var x = daten();
-    return {
-      regeln: (x.daten.Beitragsart || []).filter(function (a) { return a.aktiv !== false && a.als_gemeinschaft; }).map(function (a) {
-        return { beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, betrag: a.betrag, text: Familie.regelText(a, x.konfig) };
-      }),
-      vorschlaege: Familie.regelVorschlaege(x.daten, x.konfig, heute())
-    };
-  }
-
-  /**
-   * Sammelzuordnung speichern: liste = [{ gemeinschaft_id, version, beitragsart_id }]. Setzt nur den Verweis auf die
-   * Regel (der Festbetrag bleibt; weicht er ab, meldet das der Bericht). Eine Sperre, ein Schreibzugriff, je Gemeinschaft
-   * ein Protokolleintrag.
-   */
-  function regelnZuordnen(ktx, liste) {
-    if (!Array.isArray(liste) || !liste.length) throw Fehler.fachlich('Bitte mindestens eine Gemeinschaft auswählen.');
-    if (liste.length > 1000) throw Fehler.fachlich('Zu viele Gemeinschaften auf einmal (höchstens 1000).');
-    return DB.mitSperre(function () {
-      var x = daten();
-      var regeln = {}, gem = {};
-      (x.daten.Beitragsart || []).forEach(function (a) { if (a.aktiv !== false && a.als_gemeinschaft) regeln[a.beitragsart_id] = a; });
-      (x.daten.Beitragsgemeinschaft || []).forEach(function (g) { gem[g.beitragsgemeinschaft_id] = g; });
-      var schritte = liste.map(function (w) {
-        var g = gem[Number(w && w.gemeinschaft_id)], r = regeln[Number(w && w.beitragsart_id)];
-        if (!g) throw Fehler.fachlich('Eine Gemeinschaft wurde nicht gefunden. Bitte die Ansicht neu laden.');
-        if (!r) throw Fehler.fachlich('„' + g.bezeichnung + '“: Bitte einen Familien- oder Ehegattenbeitrag wählen.');
-        return { id: g.beitragsgemeinschaft_id, version: Number(w.version || 0), aenderungen: { beitragsart_id: r.beitragsart_id } };
-      });
-      var erg = DB.aktualisiereViele('Beitragsgemeinschaft', schritte, ktx);
-      var prot = [];
-      erg.forEach(function (e) {
-        Protokoll.ausDiff('Beitragsgemeinschaft', e.neu.beitragsgemeinschaft_id, e.diff).forEach(function (p) { p.kommentar = 'Regel zugeordnet (Sammelzuordnung)'; prot.push(p); });
-      });
-      Protokoll.schreibe(ktx, prot);
-      var a = Snapshot.schreibe(ktx, erg.map(function (e) { return { tab: 'Beitragsgemeinschaft', neu: e.neu }; }));
-      a.anzahl = erg.length;
-      return a;
-    });
-  }
-
   // ================================================================== Schreiben
 
-  /** Sammel-Umstellung auf Einzelbeitrag. liste: [{ mitglied_id, version, beitragsart_id? }], wirksam: 'JJJJ-MM-TT' (Info). */
+  /**
+   * Sammel-Umstellung auf Einzelbeitrag (Familie.umstellungPlan):
+   * beendet alte Beitragszuordnung zum Vortag, legt neues Einzel-Beitragsverhältnis + Beitragszuordnung (rolle: 'einzel')
+   * ab Stichtag an. liste: [{ mitglied_id, beitragsart_id? }], wirksam: 'JJJJ-MM-TT'.
+   */
   function umstellen(ktx, liste, wirksam) {
     if (!Array.isArray(liste) || !liste.length) throw Fehler.fachlich('Bitte mindestens eine Person auswählen.');
     if (liste.length > 500) throw Fehler.fachlich('Zu viele Personen auf einmal (höchstens 500).');
@@ -158,27 +145,46 @@ var FamilieModul = (function () {
       var auswahl = liste.map(function (w) {
         var id = Number(w && w.mitglied_id);
         Snapshot.pruefeMitglied(ktx, id);
-        return { mitglied_id: id, beitragsart_id: w.beitragsart_id, version: Number(w.version || 0) };
+        return { mitglied_id: id, beitragsart_id: w && w.beitragsart_id ? Number(w.beitragsart_id) : null };
       });
       var plan = Familie.umstellungPlan(x.daten, auswahl, jahr, x.konfig);
       if (plan.fehler.length) throw Fehler.fachlich(plan.fehler.map(function (f) { return f.meldung; }).join(' '), plan.fehler);
-      var versionen = {};
-      auswahl.forEach(function (w) { versionen[w.mitglied_id] = w.version; });
-      var erg = DB.aktualisiereViele('Mitglied', Object.keys(plan.aenderungen).map(function (id) {
-        return { id: Number(id), aenderungen: plan.aenderungen[id], version: versionen[id] };
+
+      var zMap = nachId(x.daten.Beitragszuordnung, 'zuordnung_id');
+      var beendet = DB.aktualisiereViele('Beitragszuordnung', plan.beenden.map(function (b) {
+        var altZ = zMap[b.zuordnung_id];
+        var ende = altZ && altZ.gueltig_von && altZ.gueltig_von > b.gueltig_bis ? altZ.gueltig_von : b.gueltig_bis;
+        return { id: b.zuordnung_id, aenderungen: { gueltig_bis: ende }, version: b.version };
       }), ktx);
-      var prot = [];
-      erg.forEach(function (e) {
-        Protokoll.ausDiff('Mitglied', e.neu.mitglied_id, e.diff).forEach(function (p) {
-          p.kommentar = 'Umstellung auf Einzelbeitrag' + (wirksam ? ' zum ' + wirksam : '');
-          prot.push(p);
-        });
+
+      var neueV = DB.einfuegenViele('Beitragsverhaeltnis', plan.neu.map(function (n) {
+        return { beitragsart_id: n.beitragsart_id, beitragskonto_id: n.beitragskonto_id, gueltig_von: n.gueltig_von };
+      }), ktx);
+      var neueZ = DB.einfuegenViele('Beitragszuordnung', neueV.map(function (v, i) {
+        return { verhaeltnis_id: v.verhaeltnis_id, mitglied_id: plan.neu[i].mitglied_id, rolle: 'einzel', gueltig_von: plan.neu[i].gueltig_von };
+      }), ktx);
+
+      var snap = [], prot = [];
+      beendet.forEach(function (e) {
+        snap.push({ tab: 'Beitragszuordnung', neu: e.neu });
+        prot.push({ aktion: 'beendet', tabelle: 'Beitragszuordnung', datensatz_id: e.neu.zuordnung_id,
+          kommentar: 'Umstellung auf Einzelbeitrag zum ' + plan.stichtag });
+      });
+      neueV.forEach(function (v) {
+        snap.push({ tab: 'Beitragsverhaeltnis', neu: v });
+        prot.push({ aktion: 'angelegt', tabelle: 'Beitragsverhaeltnis', datensatz_id: v.verhaeltnis_id,
+          kommentar: 'Umstellung auf Einzelbeitrag zum ' + plan.stichtag });
+      });
+      neueZ.forEach(function (z) {
+        snap.push({ tab: 'Beitragszuordnung', neu: z });
+        prot.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: z.zuordnung_id,
+          kommentar: 'Einzelbeitrag ab ' + z.gueltig_von });
       });
       Protokoll.schreibe(ktx, prot);
-      var a = Snapshot.schreibe(ktx, erg.map(function (e) { return { tab: 'Mitglied', neu: e.neu }; }));
+      var a = Snapshot.schreibe(ktx, snap);
       a.hinweise = plan.hinweise;
-      a.anzahl = erg.length;
-      a.anschreiben = [{ anlass: 'Umstellung Einzelbeitrag', mitglied_ids: erg.map(function (e) { return e.neu.mitglied_id; }) }];
+      a.anzahl = neueV.length;
+      a.anschreiben = [{ anlass: 'Umstellung Einzelbeitrag', mitglied_ids: plan.neu.map(function (n) { return n.mitglied_id; }) }];
       return a;
     });
   }
@@ -210,18 +216,35 @@ var FamilieModul = (function () {
 
   // ================================================================== Zahlungshistorie
 
-  /** Konten, über die eine Person zahlt bzw. gezahlt hat: aktuelles Konto + Konten aus dem Protokoll. */
-  function kontenDerPerson(m) {
-    var ids = {};
-    if (m.beitragskonto_id) ids[m.beitragskonto_id] = 'aktuell';
-    (DB.lese(['_Protokoll'])._Protokoll || []).forEach(function (p) {
-      if (p.tabelle !== 'Mitglied' || String(p.datensatz_id) !== String(m.mitglied_id) || p.feld !== 'beitragskonto_id') return;
-      [p.alt_wert, p.neu_wert].forEach(function (v) {
-        var n = Number(v);
-        if (n > 0 && !ids[n]) ids[n] = 'früher';
+  /** Konten & Verhältnisse einer Person direkt aus Beitragszuordnung + Beitragsverhaeltnis. */
+  function historieDerPerson(mitgliedId, d, h) {
+    var vMap = nachId(d.Beitragsverhaeltnis, 'verhaeltnis_id');
+    var artMap = nachId(d.Beitragsart, 'beitragsart_id');
+    var konten = {};
+    var verhaeltnisse = [];
+    (d.Beitragszuordnung || []).filter(function (z) { return z.mitglied_id === mitgliedId; }).forEach(function (z) {
+      var v = vMap[z.verhaeltnis_id];
+      if (!v) return;
+      var art = v.beitragsart_id ? artMap[v.beitragsart_id] : null;
+      var aktiv = Beitrag.giltAm(z, h) && Beitrag.giltAm(v, h);
+      if (v.beitragskonto_id) {
+        if (aktiv) konten[v.beitragskonto_id] = 'aktuell';
+        else if (!konten[v.beitragskonto_id]) konten[v.beitragskonto_id] = 'früher';
+      }
+      verhaeltnisse.push({
+        zuordnung_id: z.zuordnung_id, verhaeltnis_id: v.verhaeltnis_id,
+        beitragsart_id: v.beitragsart_id, tarif_name: art ? art.bezeichnung : null, typ: art ? art.typ : null,
+        bezeichnung: v.bezeichnung || (art ? art.bezeichnung : null),
+        beitragskonto_id: v.beitragskonto_id || null, rolle: z.rolle,
+        gueltig_von: z.gueltig_von || v.gueltig_von || null,
+        gueltig_bis: z.gueltig_bis || v.gueltig_bis || null,
+        aktiv: aktiv
       });
     });
-    return ids;
+    verhaeltnisse.sort(function (a, b) {
+      return (b.aktiv ? 1 : 0) - (a.aktiv ? 1 : 0) || String(b.gueltig_von || '').localeCompare(String(a.gueltig_von || ''));
+    });
+    return { konten: konten, verhaeltnisse: verhaeltnisse };
   }
 
   function zeilenFuer(sollstellungen, konten, d, k, mitgliedId) {
@@ -252,36 +275,63 @@ var FamilieModul = (function () {
   function bezahlhistorie(ktx, mitgliedId) {
     var id = Number(mitgliedId);
     Snapshot.pruefeMitglied(ktx, id);
-    var x = daten();
+    var x = daten(), h = heute();
     var m = (x.daten.Mitglied || []).filter(function (z) { return z.mitglied_id === id; })[0];
     if (!m) throw Fehler.fachlich('Das Mitglied wurde nicht gefunden.');
-    var konten = kontenDerPerson(m);
+    var hist = historieDerPerson(id, x.daten, h);
+    var konten = hist.konten;
     var soll = (x.daten.Sollstellung || []).filter(function (s) { return konten[s.beitragskonto_id]; });
     return {
-      mitglied_id: id, name: name(m), konten: Object.keys(konten).map(function (k) { return { beitragskonto_id: Number(k), bezug: konten[k] }; }),
+      mitglied_id: id, name: name(m),
+      konten: Object.keys(konten).map(function (k) { return { beitragskonto_id: Number(k), bezug: konten[k] }; }),
+      verhaeltnisse: hist.verhaeltnisse,
       zeilen: zeilenFuer(soll, konten, x.daten, x.konfig, id),
       jahre: Familie.jahressummen(soll),
-      hinweis: 'Gestellte Beträge sind Schnappschüsse; der „Anteil“ der Person ist mit den heutigen Stammdaten nachgerechnet.'
+      hinweis: 'Gestellte Beträge sind Schnappschüsse; Konten und Beitragsverhältnisse stammen direkt aus den historischen Zuordnungen.'
     };
   }
 
   function kontohistorie(ktx, kontoId) {
     var id = Number(kontoId);
-    var x = daten();
+    var x = daten(), h = heute();
     var k = (x.daten.Beitragskonto || []).filter(function (z) { return z.beitragskonto_id === id; })[0];
     if (!k) throw Fehler.fachlich('Das Konto wurde nicht gefunden.');
     var soll = (x.daten.Sollstellung || []).filter(function (s) { return s.beitragskonto_id === id; });
-    return { beitragskonto_id: id, kontoinhaber: k.kontoinhaber_name, zeilen: zeilenFuer(soll, null, x.daten, x.konfig, null), jahre: Familie.jahressummen(soll) };
+    var artMap = nachId(x.daten.Beitragsart, 'beitragsart_id');
+    var mMap = nachId(x.daten.Mitglied, 'mitglied_id');
+    var verhaeltnisse = (x.daten.Beitragsverhaeltnis || []).filter(function (v) { return v.beitragskonto_id === id; }).map(function (v) {
+      var art = v.beitragsart_id ? artMap[v.beitragsart_id] : null;
+      var mitglieder = (x.daten.Beitragszuordnung || []).filter(function (z) { return z.verhaeltnis_id === v.verhaeltnis_id; }).map(function (z) {
+        return {
+          zuordnung_id: z.zuordnung_id, mitglied_id: z.mitglied_id, name: name(mMap[z.mitglied_id]),
+          rolle: z.rolle, gueltig_von: z.gueltig_von || null, gueltig_bis: z.gueltig_bis || null
+        };
+      });
+      return {
+        verhaeltnis_id: v.verhaeltnis_id, beitragsart_id: v.beitragsart_id,
+        tarif_name: art ? art.bezeichnung : null, typ: art ? art.typ : null,
+        bezeichnung: v.bezeichnung || (art ? art.bezeichnung : null),
+        gueltig_von: v.gueltig_von || null, gueltig_bis: v.gueltig_bis || null,
+        aktiv: Beitrag.giltAm(v, h), mitglieder: mitglieder
+      };
+    }).sort(function (a, b) {
+      return (b.aktiv ? 1 : 0) - (a.aktiv ? 1 : 0) || String(b.gueltig_von || '').localeCompare(String(a.gueltig_von || ''));
+    });
+    return {
+      beitragskonto_id: id, kontoinhaber: k.kontoinhaber_name,
+      verhaeltnisse: verhaeltnisse,
+      zeilen: zeilenFuer(soll, null, x.daten, x.konfig, null),
+      jahre: Familie.jahressummen(soll)
+    };
   }
 
   /** Export-Vermerk (Listenname bereinigt, keine Personendaten im Protokoll). */
   function exportVermerken(ktx, liste, anzahl) {
-    Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Familie', datensatz_id: '-', kommentar: Protokoll.listenname(liste) + ': ' + (Number(anzahl) || 0) + ' Zeilen' }]);
-    return true;
+    return Protokoll.exportVermerken(ktx, 'Familie', liste, anzahl);
   }
 
   return {
-    uebersicht: uebersicht, abweichungen: abweichungen, regelVorschlaege: regelVorschlaege, regelnZuordnen: regelnZuordnen, ausscheider: ausscheider, umstellen: umstellen, ausbildungSpeichern: ausbildungSpeichern,
+    uebersicht: uebersicht, abweichungen: abweichungen, ausscheider: ausscheider, umstellen: umstellen, ausbildungSpeichern: ausbildungSpeichern,
     bezahlhistorie: bezahlhistorie, kontohistorie: kontohistorie, exportVermerken: exportVermerken
   };
 })();

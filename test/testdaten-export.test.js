@@ -20,7 +20,7 @@ const lies = tab => fs.readFileSync(path.join(ziel, tab + '.tsv'), 'utf8').repla
 test.after(() => fs.rmSync(ziel, { recursive: true, force: true }));
 
 test('alle Bewegungsdaten-Tabs mit Kopfzeile in Schema-Reihenfolge', () => {
-  ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Funktion', 'Beitragskonto', 'Beitragsgemeinschaft',
+  ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Funktion', 'Beitragskonto', 'Beitragsverhaeltnis', 'Beitragszuordnung',
     'Sollstellung', 'Qualifikation', 'Ehrung', 'Einwilligung'].forEach(tab => {
     assert.ok(r.tabs[tab] > 0, tab + ' fehlt');
     const zeilen = lies(tab);
@@ -67,9 +67,11 @@ test('--benutzer: nur die angegebene Adresse als Mitgliederverwalter', () => {
   try {
     const r2 = exportiere({ mitglieder: 50, seed: 3, stichtag: '2026-11-27', ziel: ziel2, benutzer: ['test@example.org'] });
     assert.strictEqual(r2.tabs.Benutzer, 1);
+    assert.strictEqual(r2.tabs.Benutzerrolle, 1);
     const b = fs.readFileSync(path.join(ziel2, 'Benutzer.tsv'), 'utf8').trim().split('\r\n').map(z => z.split('\t'));
     assert.strictEqual(b[1][b[0].indexOf('email')], 'test@example.org');
-    assert.strictEqual(b[1][b[0].indexOf('rolle')], 'Mitgliederverwalter');
+    const br = fs.readFileSync(path.join(ziel2, 'Benutzerrolle.tsv'), 'utf8').trim().split('\r\n').map(z => z.split('\t'));
+    assert.strictEqual(br[1][br[0].indexOf('rolle')], 'Mitgliederverwalter');
     assert.ok(r2.konfig.some(([s, w]) => s === 'next_id_Benutzer' && w === '2'));
     assert.throws(() => exportiere({ ziel: ziel2, benutzer: ['kein-mail'] }), /E-Mail/);
   } finally { fs.rmSync(ziel2, { recursive: true, force: true }); }

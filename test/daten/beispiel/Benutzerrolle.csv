@@ -1,0 +1,6 @@
+benutzerrolle_id,benutzer_id,rolle,abteilung_id,aktiv,bemerkung
+1,1,Mitgliederverwalter,,ja,
+2,2,Vorstand,,ja,
+3,3,Kassier,,ja,
+4,4,Abteilungsleiter,1,ja,
+5,5,Abteilungsleiter,2,ja,

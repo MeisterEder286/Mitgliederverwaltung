@@ -24,7 +24,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-const TSV_EINGANG_MAX_INHALT = 45000;   // Zellgrenze der Eingangstabelle (50 000 Zeichen)
+const TSV_EINGANG_MAX_INHALT    = 45000;          // Zellgrenze der Eingangstabelle (50 000 Zeichen)
+const TSV_EINGANG_MAX_PDF_BYTES = 8 * 1024 * 1024; // wie MAX_PDF_BYTES in eingang/Eingang.js
 
 /** Konfiguration aus wp-config.php (Filter „tsv_eingang_konfig“ für Tests). */
 function tsv_eingang_konfig(): array {
@@ -65,7 +66,14 @@ function tsv_eingang_senden( array $antrag, string $pdf_path, string $dateiname,
 	if ( mb_strlen( $inhalt, 'UTF-8' ) > TSV_EINGANG_MAX_INHALT ) {
 		return tsv_eingang_fehler( 'antrag_zu_gross' );
 	}
-	$pdf       = ( '' !== $pdf_path && is_readable( $pdf_path ) ) ? (string) file_get_contents( $pdf_path ) : '';
+	$pdf = '';
+	if ( '' !== $pdf_path && is_readable( $pdf_path ) ) {
+		$pdf_groesse = filesize( $pdf_path );
+		if ( false === $pdf_groesse || $pdf_groesse > TSV_EINGANG_MAX_PDF_BYTES ) {
+			return tsv_eingang_fehler( 'pdf_zu_gross' );
+		}
+		$pdf = (string) file_get_contents( $pdf_path );
+	}
 	$antrag_id = $antrag_id ?? wp_generate_uuid4();
 	$body      = wp_json_encode( [
 		'schluessel' => $k['schluessel'],

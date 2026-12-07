@@ -32,7 +32,7 @@ test('lese: mehrere Tabs mit genau einem batchGet, Werte umgewandelt', () => {
   const wagner = d.Mitglied.find(m => m.mitgliedsnummer === '1042');
   assert.strictEqual(wagner.geburtsdatum, '1978-03-14');
   assert.strictEqual(wagner.ehrenmitglied, false);
-  assert.strictEqual(wagner.beitragskonto_id, 1);
+  assert.strictEqual(wagner.mitglied_id, 1);
   assert.strictEqual(d.Mitglied.find(m => m.mitgliedsnummer === '0873').mitgliedsnummer, '0873');
 });
 
@@ -323,8 +323,8 @@ test('entfernen: Zeilen über ID löschen, zusammenhängende in einem Schritt; a
 
 function nachgelagert() {
   const f = erzeugeFakes({ tabs: beispielTabs(['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilung', 'Abteilungszugehoerigkeit', 'Funktionsart', 'Funktion',
-    'Beitragsart', 'Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation', 'Ehrungsregel', 'Ehrung',
-    'Einwilligung', 'Vorlage', 'Dokument', 'Anschreiben', 'Notiz', '_Konfig', 'Benutzer', '_Protokoll', '_Messung']), email: 'verwaltung@tsv-ergoldsbach.de' });
+    'Beitragsart', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation', 'Ehrungsregel', 'Ehrung',
+    'Einwilligung', 'Vorlage', 'Dokument', 'Anschreiben', 'Notiz', '_Konfig', 'Benutzer', 'Benutzerrolle', '_Protokoll', '_Messung']), email: 'verwaltung@tsv-ergoldsbach.de' });
   f.globale.__protokollNachgelagert = true;
   return { f, g: ladeProjekt(f.globale) };
 }

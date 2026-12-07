@@ -29,11 +29,18 @@ const P = lade().EingangPruefung;
 function umgebung(optionen) {
   optionen = optionen || {};
   const dateien = [];
-  const Drive = { Files: { create(meta, blob) {
-    const id = 'f' + (dateien.length + 1);
-    dateien.push({ id, meta, inhalt: blob ? blob.getBytes() : null });
-    return { id, webViewLink: 'https://drive.google.com/file/d/' + id + '/view?usp=drivesdk' };
-  } } };
+  const geloescht = [];
+  const Drive = { Files: {
+    create(meta, blob) {
+      const id = 'f' + (dateien.length + 1);
+      dateien.push({ id, meta, inhalt: blob ? blob.getBytes() : null });
+      return { id, webViewLink: 'https://drive.google.com/file/d/' + id + '/view?usp=drivesdk' };
+    },
+    update(meta, id) {
+      if (meta && meta.trashed) geloescht.push(id);
+      return { id };
+    }
+  } };
   const ContentService = { MimeType: { JSON: 'json' }, createTextOutput(t) { return { text: t, setMimeType() { return this; } }; } };
   const tabs = optionen.tabs || { Eingang: [P.SPALTEN.slice()] };
   const f = erzeugeFakes({ tabs: {}, properties: Object.assign({ SCHLUESSEL, EINGANG_ID: EIN, ORDNER_ID: 'ORD' }, optionen.properties || {}),
@@ -41,7 +48,7 @@ function umgebung(optionen) {
   const ctx = lade(Object.assign({}, f.globale, { Drive, ContentService }));
   const sende = (o) => JSON.parse(ctx.doPost({ postData: { contents: typeof o === 'string' ? o : JSON.stringify(o) } }).text);
   const zeilen = () => { const d = f.daten(EIN + '/Eingang'); return d.slice(1).map(z => Object.fromEntries(d[0].map((h, i) => [h, z[i]]))); };
-  return { f, ctx, sende, zeilen, dateien };
+  return { f, ctx, sende, zeilen, dateien, geloescht };
 }
 const antrag = (o) => Object.assign({ schluessel: SCHLUESSEL, antrag_id: 'a1b2c3d4-0001', xml: XML, pdf_base64: PDF,
   dateiname: 'tsv-beitritt-Beispiel-2026-10-25-213000.xml', unterschrift_am: '2026-10-25' }, o || {});
@@ -61,6 +68,7 @@ test('Prüfung: Schlüssel, IDs, XML (Daten16, kein DOCTYPE, Größe), PDF, Datu
   assert.strictEqual(P.pruefeAnfrage(antrag({ xml: '<dataroot><Daten16>' + 'x'.repeat(P.MAX_INHALT) + '</Daten16></dataroot>' }), SCHLUESSEL).fehler, 'ungueltig');
   assert.strictEqual(P.pruefeAnfrage(antrag({ pdf_base64: 'kein base64!' }), SCHLUESSEL).fehler, 'ungueltig');
   assert.strictEqual(P.pruefeAnfrage(antrag({ unterschrift_am: '25.10.2026' }), SCHLUESSEL).fehler, 'ungueltig');
+  assert.strictEqual(P.pruefeAnfrage(antrag({ unterschrift_am: '2026-02-31' }), SCHLUESSEL).fehler, 'ungueltig');
   const ok = P.pruefeAnfrage(antrag(), SCHLUESSEL);
   assert.strictEqual(ok.ok, true);
   assert.strictEqual(ok.antrag.dateiname, 'tsv-beitritt-Beispiel-2026-10-25-213000');
@@ -125,9 +133,8 @@ test('Ganzer Weg: Homepage → Eingangs-Skript → WebApp übernimmt, Mandatsdat
   const e = umgebung();
   assert.strictEqual(e.sende(antrag()).ok, true);
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const mv = v.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const f = erzeugeFakes({ tabs: v.tabs, email: mv[k.indexOf('email')], properties: { EINGANG_ID: EIN },
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, 'Mitgliederverwalter'), properties: { EINGANG_ID: EIN },
     weitereDateien: { [EIN]: { Eingang: e.f.daten(EIN + '/Eingang') } } });
   const g = ladeProjekt(f.globale);
   const liste = rein(g.apiBeitrittEingang()).daten;
@@ -153,15 +160,14 @@ test('Neues Format: antrag als JSON → Datei .json, Spalte format, Unterschrift
   assert.deepStrictEqual(JSON.parse(z.inhalt), ANTRAG);
 
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const mv = v.tabs.Benutzer.slice(1).find(x => x[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const f = erzeugeFakes({ tabs: v.tabs, email: mv[k.indexOf('email')], properties: { EINGANG_ID: EIN },
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, 'Mitgliederverwalter'), properties: { EINGANG_ID: EIN },
     weitereDateien: { [EIN]: { Eingang: e.f.daten(EIN + '/Eingang') } } });
   const g = ladeProjekt(f.globale);
   const liste = rein(g.apiBeitrittEingang()).daten;
   assert.deepStrictEqual(liste.offen[0].personen, ['Onlinebeispiel, Hans', 'Onlinebeispiel, Anna', 'Onlinebeispiel, Lukas']);
   const vorschau = rein(g.apiBeitrittEingangVorschau(['json-0001'])).daten.antraege[0];
-  assert.strictEqual(vorschau.tarif.gemeinschaft, 'Familie Onlinebeispiel');
+  assert.strictEqual(vorschau.tarif.verhaeltnis, 'Familie Onlinebeispiel');
   assert.ok(!JSON.stringify(vorschau).includes('0532013000'));
   const imp = rein(g.apiBeitrittEingangImportieren(['json-0001'], [{ eingang_id: 'json-0001' }])).daten.ergebnisse[0];
   assert.ok(imp.ok, JSON.stringify(imp));
@@ -169,4 +175,21 @@ test('Neues Format: antrag als JSON → Datei .json, Spalte format, Unterschrift
   const db = g.DB.lese(['Einwilligung', 'Beitragskonto']);
   assert.strictEqual(db.Einwilligung.filter(x => imp.personen.some(p => p.mitglied_id === x.mitglied_id)).length, 6);
   assert.strictEqual(db.Beitragskonto.find(x => x.beitragskonto_id === imp.konto_id).mandatsdatum, '2026-10-25');
+});
+
+test('doPost: scheitert appendRow, werden zuvor angelegte Drive-Dateien bereinigt', () => {
+  const u = umgebung();
+  const ssOrig = u.f.globale.SpreadsheetApp.openById;
+  u.f.globale.SpreadsheetApp.openById = function (id) {
+    const ss = ssOrig(id);
+    const getOrig = ss.getSheetByName.bind(ss);
+    ss.getSheetByName = function (name) {
+      const sh = getOrig(name);
+      if (sh) sh.appendRow = function () { throw new Error('Sheet-Fehler'); };
+      return sh;
+    };
+    return ss;
+  };
+  assert.deepStrictEqual(u.sende(antrag()), { ok: false, fehler: 'intern' });
+  assert.deepStrictEqual(u.geloescht.sort(), ['f1', 'f2']);
 });

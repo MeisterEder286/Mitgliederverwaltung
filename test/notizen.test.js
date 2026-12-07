@@ -14,8 +14,8 @@ const { erzeugeVerein } = require('./daten/generator');
 const V = erzeugeVerein({ seed: 7, mitglieder: 200 });
 
 function email(rolle, abteilung) {
-  const b = V.tabs.Benutzer, k = b[0];
-  return b.slice(1).find(r => r[k.indexOf('rolle')] === rolle && (abteilung === undefined || Number(r[k.indexOf('abteilung_id')]) === abteilung))[k.indexOf('email')];
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  return emailFuerRolle(V.tabs, rolle, abteilung);
 }
 function als(rolle, tabs, abteilung) {
   const f = erzeugeFakes({ tabs: tabs || V.tabs, email: email(rolle, abteilung) });
@@ -89,10 +89,14 @@ test('Anlegen: Protokoll ohne Text, Snapshot je Rolle, AL ohne Finanz-Notiz und 
 
 test('Rückfrage „auf wen abbuchen?“: Wiedervorlage, Antwort ohne Kontoänderung, Folge-Wiedervorlage für die Kasse', () => {
   const mv = als('Mitgliederverwalter');
-  const m = mv.obj('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id);
+  const verh = Object.fromEntries(mv.obj('Beitragsverhaeltnis').map(v => [v.verhaeltnis_id, v]));
+  const aktiv = new Set(mv.obj('Mitglied').filter(x => x.status === 'aktiv').map(x => x.mitglied_id));
+  const z = mv.obj('Beitragszuordnung').find(x => !x.gueltig_bis && aktiv.has(x.mitglied_id) && verh[x.verhaeltnis_id] && verh[x.verhaeltnis_id].beitragskonto_id);
+  const m = mv.obj('Mitglied').find(x => x.mitglied_id === z.mitglied_id);
+  const kontoId = verh[z.verhaeltnis_id].beitragskonto_id;
   const mvKtx = mv.g.Rechte.kontext([{ email: 'verwaltung@tsv-ergoldsbach.de', rolle: 'Mitgliederverwalter', aktiv: true }], 'verwaltung@tsv-ergoldsbach.de');
   // aufgerufen wie aus einem anderen Modul heraus: innerhalb einer bestehenden Sperre
-  const rf = rein(mv.g.DB.mitSperre(() => mv.g.Notizen.rueckfrageAnlegen(mvKtx, { mitglied_id: m.mitglied_id, beitragskonto_id: m.beitragskonto_id })));
+  const rf = rein(mv.g.DB.mitSperre(() => mv.g.Notizen.rueckfrageAnlegen(mvKtx, { mitglied_id: m.mitglied_id, beitragskonto_id: kontoId })));
   assert.strictEqual(rf.art, 'Rückfrage');
   assert.strictEqual(rf.sichtbar_fuer, 'Finanzen');
   assert.ok(rf.wiedervorlage_am > mv.g.DB.jetzt().slice(0, 10));
@@ -102,7 +106,7 @@ test('Rückfrage „auf wen abbuchen?“: Wiedervorlage, Antwort ohne Kontoände
   fehler(ka.g.apiNotizRueckfrageAntwort(rf.notiz_id, rf.version, { entscheidung: 'quatsch' }), 'fachlich');
   const konten = JSON.stringify(ka.obj('Beitragskonto'));
   const a = ok(ka.g.apiNotizRueckfrageAntwort(rf.notiz_id, rf.version, { entscheidung: 'eigenes_konto', bemerkung: 'ruft zurück' }));
-  assert.deepStrictEqual(a.sprung, { ansicht: 'konto', param: { id: m.beitragskonto_id } });
+  assert.deepStrictEqual(a.sprung, { ansicht: 'konto', param: { id: kontoId } });
   assert.strictEqual(JSON.stringify(ka.obj('Beitragskonto')), konten, 'Konto darf sich nicht ändern');
   const alle = ka.obj('Notiz');
   const erledigt = alle.find(x => x.notiz_id === rf.notiz_id);
@@ -143,9 +147,13 @@ test('Fristbereinigung: erledigte Notizen ausgetretener Personen nach 36 Monaten
 
 test('F-1002: Antwort auf Rückfrage ohne Bemerkung (null aus dem Formular) – Ergebnis ohne „null“', () => {
   const mv = als('Mitgliederverwalter');
-  const m = mv.obj('Mitglied').find(x => x.status === 'aktiv' && x.beitragskonto_id);
+  const verh = Object.fromEntries(mv.obj('Beitragsverhaeltnis').map(v => [v.verhaeltnis_id, v]));
+  const aktiv = new Set(mv.obj('Mitglied').filter(x => x.status === 'aktiv').map(x => x.mitglied_id));
+  const z = mv.obj('Beitragszuordnung').find(x => !x.gueltig_bis && aktiv.has(x.mitglied_id) && verh[x.verhaeltnis_id] && verh[x.verhaeltnis_id].beitragskonto_id);
+  const m = mv.obj('Mitglied').find(x => x.mitglied_id === z.mitglied_id);
+  const kontoId = verh[z.verhaeltnis_id].beitragskonto_id;
   const mvKtx = mv.g.Rechte.kontext([{ email: 'verwaltung@tsv-ergoldsbach.de', rolle: 'Mitgliederverwalter', aktiv: true }], 'verwaltung@tsv-ergoldsbach.de');
-  const rf = rein(mv.g.DB.mitSperre(() => mv.g.Notizen.rueckfrageAnlegen(mvKtx, { mitglied_id: m.mitglied_id, beitragskonto_id: m.beitragskonto_id })));
+  const rf = rein(mv.g.DB.mitSperre(() => mv.g.Notizen.rueckfrageAnlegen(mvKtx, { mitglied_id: m.mitglied_id, beitragskonto_id: kontoId })));
   ok(mv.g.apiNotizRueckfrageAntwort(rf.notiz_id, rf.version, { entscheidung: 'konto_bleibt', bemerkung: null }));
   const n = mv.obj('Notiz').find(x => x.notiz_id === rf.notiz_id);
   assert.strictEqual(n.ergebnis, 'Antwort: Abbuchung weiterhin über das bisherige Konto.');

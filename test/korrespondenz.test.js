@@ -25,9 +25,8 @@ function verein() {
 const V = verein();
 
 function als(rolle, tabs) {
-  const b = V.tabs.Benutzer, kb = b[0];
-  const z = b.slice(1).find(r => r[kb.indexOf('rolle')] === rolle);
-  const f = erzeugeFakes({ tabs: tabs || V.tabs, email: z[kb.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: tabs || V.tabs, email: emailFuerRolle(V.tabs, rolle) });
   const g = ladeProjekt(f.globale);
   const obj = tab => { const d = f.daten(tab); return d.slice(1).map(r => Object.fromEntries(d[0].map((h, i) => [h, r[i]]))); };
   return { f, g, obj };
@@ -135,24 +134,28 @@ test('Vorabinformation Beitragsänderung (F-0713): Eintritt im 2. Halbjahr → �
   const jahr = new Date().getFullYear() + 1;
   const tabs = JSON.parse(JSON.stringify(V.tabs));
   const M = tabs.Mitglied, mk = M[0], Z = tabs.Mitgliedschaftszeitraum, zk = Z[0];
+  const BV = tabs.Beitragsverhaeltnis, bvk = BV[0], BZ = tabs.Beitragszuordnung, bzk = BZ[0];
   const spalte = (k, n) => k.indexOf(n);
+  const aktivIds = new Set(M.slice(1).filter(r => r[spalte(mk, 'status')] === 'aktiv').map(r => r[spalte(mk, 'mitglied_id')]));
   const jeKonto = {};
-  M.slice(1).forEach(r => { const k = r[spalte(mk, 'beitragskonto_id')]; if (k) jeKonto[k] = (jeKonto[k] || 0) + 1; });
-  const m = M.slice(1).find(r => r[spalte(mk, 'status')] === 'aktiv' && r[spalte(mk, 'beitragsart_id')] === 1 && !r[spalte(mk, 'beitragsgemeinschaft_id')] && jeKonto[r[spalte(mk, 'beitragskonto_id')]] === 1);
-  const id = m[spalte(mk, 'mitglied_id')], konto = m[spalte(mk, 'beitragskonto_id')];
+  BV.slice(1).forEach(r => { if (!r[spalte(bvk, 'gueltig_bis')] && r[spalte(bvk, 'beitragskonto_id')]) { const k = r[spalte(bvk, 'beitragskonto_id')]; jeKonto[k] = (jeKonto[k] || 0) + 1; } });
+  const v = BV.slice(1).find(r => !r[spalte(bvk, 'gueltig_bis')] && r[spalte(bvk, 'beitragsart_id')] === 1 && !r[spalte(bvk, 'sonderbetrag')] && jeKonto[r[spalte(bvk, 'beitragskonto_id')]] === 1 &&
+    BZ.slice(1).some(z => z[spalte(bzk, 'verhaeltnis_id')] === r[spalte(bvk, 'verhaeltnis_id')] && !z[spalte(bzk, 'gueltig_bis')] && aktivIds.has(z[spalte(bzk, 'mitglied_id')])));
+  const z = BZ.slice(1).find(r => r[spalte(bzk, 'verhaeltnis_id')] === v[spalte(bvk, 'verhaeltnis_id')] && !r[spalte(bzk, 'gueltig_bis')]);
+  const id = z[spalte(bzk, 'mitglied_id')], konto = v[spalte(bvk, 'beitragskonto_id')];
   Z.slice(1).filter(r => r[spalte(zk, 'mitglied_id')] === id).forEach(r => { r[spalte(zk, 'eintrittsdatum')] = isoZuSerial((jahr - 1) + '-09-01'); r[spalte(zk, 'austrittsdatum')] = ''; });
   const kv = tabs._Konfig, iS = kv[0].indexOf('schluessel'), iW = kv[0].indexOf('wert');
   const za = kv.find(r => r[iS] === 'beitrag_anteilig');
   if (za) za[iW] = 'halbjahr'; else kv.push(kv[0].map((h, j) => j === iS ? 'beitrag_anteilig' : j === iW ? 'halbjahr' : ''));
   const u = als('Mitgliederverwalter', tabs);
-  ok(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr, { arten: [{ beitragsart_id: 1, betrag: 110 }], festbetraege: [] }));
+  ok(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr, { arten: [{ beitragsart_id: 1, betrag: 110 }] }));
   const b = ok(u.g.apiKorrespondenzVorschau(vorlageId(u, 'Beitragsänderung'), { beitragskonto_ids: [konto] }, { jahr })).briefe[0];
   assert.ok(b.text.includes('110,00') && b.text.includes('bisher 100,00'), b.text);
 });
 
 test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht, Vorabinformation mit altem/neuem Kontobeitrag', () => {
   const jahr = new Date().getFullYear() + 1;
-  const eingabe = { arten: [{ beitragsart_id: 1, betrag: 110 }], festbetraege: [{ alt: 180, neu: 200 }] };
+  const eingabe = { arten: [{ beitragsart_id: 1, betrag: 110 }, { beitragsart_id: 4, betrag: 200 }] };
   const k = als('Kassier');
   const v = ok(k.g.apiFinanzenBeitragsaenderungVorschau(jahr, eingabe));
   assert.deepStrictEqual(v.fehler, []);
@@ -165,9 +168,11 @@ test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht,
   fehler(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr - 1, eingabe), 'fachlich');
   const a = ok(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr, eingabe));
   assert.strictEqual(a.konten.length, v.konten.length);
-  const art = u.g.DB.lese(['Beitragsart']).Beitragsart.find(x => x.beitragsart_id === 1);
+  const arten = u.g.DB.lese(['Beitragsart']).Beitragsart;
+  const art = arten.find(x => x.beitragsart_id === 1);
   assert.deepStrictEqual([art.betrag, art.betrag_vorher, art.gueltig_ab], [110, 100, jahr + '-01-01']);
-  assert.ok(u.obj('Beitragsgemeinschaft').filter(gm => gm.festbetrag_ab).every(gm => gm.festbetrag === 200 && gm.festbetrag_vorher === 180));
+  const familie = arten.find(x => x.typ === 'familie');
+  assert.deepStrictEqual([familie.betrag, familie.betrag_vorher, familie.gueltig_ab], [200, 180, jahr + '-01-01']);
   assert.ok(u.obj('_Protokoll').some(p => p.tabelle === 'Beitragsart' && p.feld === 'betrag' && /Beitragsänderung ab/.test(p.kommentar)));
   // erneut übernehmen: es ändert sich nichts mehr
   fehler(u.g.apiFinanzenBeitragsaenderungUebernehmen(jahr, eingabe), 'fachlich');
@@ -176,7 +181,4 @@ test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht,
   const brief = ok(u.g.apiKorrespondenzVorschau(vorlageId(u, 'Beitragsänderung'), { beitragskonto_ids: [kontoId] }, { jahr })).briefe[0];
   const euro = n => n.toFixed(2).replace('.', ',');
   assert.ok(brief.text.includes(euro(a.konten[0].neu)) && brief.text.includes('bisher ' + euro(a.konten[0].alt)), brief.text);
-  // F-0707: die Regel „Familienbeitrag“ zieht mit der Pauschale 180 → 200 mit
-  const regel = u.g.DB.lese(['Beitragsart']).Beitragsart.find(x => x.als_gemeinschaft === 'Familie');
-  assert.deepStrictEqual([regel.betrag, regel.betrag_vorher], [200, 180]);
 });

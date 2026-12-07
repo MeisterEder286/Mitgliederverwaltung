@@ -183,9 +183,9 @@ Die Fachfunktionen sind weitgehend umgesetzt. Offen sind vor allem Einrichtung, 
 
 | Tabelle | Inhalt | Eindeutig | Wichtige Spalten |
 |---|---|---|---|
-| `Mitglied` | die Person | `mitgliedsnummer` | Name, Anrede/Briefanrede, Adresse, Geburtsdatum, Geschlecht, Telefon/Handy/E-Mail, Versandart, `adresse_ungueltig`, Ehrenmitglied, `nur_funktionstraeger`, Sterbedatum, `status` (abgeleitet), Verweise auf `beitragsart_id`, `beitragskonto_id`, `beitragsgemeinschaft_id`; Ausbildung (`ausbildung_art`, `_bis`, `_nachweis_am`); gesetzlicher Vertreter (`vertreter_mitglied_id` oder Name/Kontakt); DSGVO-Felder (`verarbeitung_eingeschraenkt`, `sperre_grund`, `loeschbar_ab`, `anonymisiert`, `anonymisiert_am`) |
-| `Mitgliedschaftszeitraum` | ein Beitritt-Austritt-Zyklus | – | `mitglied_id`, Antrag/Beschluss, `eintrittsdatum`, `austrittsdatum`, Kündigung eingegangen, `austritt_wirksam`, `austrittsgrund` |
-| `Aufnahmeantrag` | Archiv abgeschlossener Anträge (offene Anträge liegen in getrennter Datei) | – | Antragsdaten, Einwilligungen (Fotos, Newsletter, Ehrungen), Satzung/Datenschutz bestätigt, `dublette_mitglied_id`, Beschluss, Ablehnungsgrund, Übernahme, `mitglied_id` |
+| `Mitglied` | die Person | `mitgliedsnummer` | Name, Anrede/Briefanrede, Adresse, Geburtsdatum, Geschlecht, Telefon/Handy/E-Mail, Versandart, `adresse_ungueltig`, Ehrenmitglied, `nur_funktionstraeger`, Sterbedatum, `status` (abgeleitet); Ausbildung (`ausbildung_art`, `_bis`, `_nachweis_am`); gesetzlicher Vertreter (`vertreter_mitglied_id` oder Name/Kontakt); DSGVO-Felder (`verarbeitung_eingeschraenkt`, `sperre_grund`, `loeschbar_ab`, `anonymisiert`, `anonymisiert_am`) |
+| `Mitgliedschaftszeitraum` | ein Beitritt-Austritt-Zyklus | – | `mitglied_id`, Antrag/Beschluss, `aufnahmeantrag_id` (1:n, auch bei Familienanträgen), `eintrittsdatum`, `austrittsdatum`, Kündigung eingegangen, `austritt_wirksam`, `austrittsgrund` |
+| `Aufnahmeantrag` | Archiv abgeschlossener Anträge (offene Anträge liegen in getrennter Datei) | – | Antragsdaten, Einwilligungen (Fotos, Newsletter, Ehrungen), Satzung/Datenschutz bestätigt, `dublette_mitglied_id`, Beschluss, Ablehnungsgrund, Übernahme (einseitig über `Mitgliedschaftszeitraum.aufnahmeantrag_id` verknüpft) |
 
 **Abteilungen und Funktionen**
 
@@ -200,43 +200,45 @@ Die Fachfunktionen sind weitgehend umgesetzt. Offen sind vor allem Einrichtung, 
 
 | Tabelle | Inhalt | Eindeutig | Wichtige Spalten |
 |---|---|---|---|
-| `Beitragsart` | Tarife, *was* jemand zahlt | – | Betrag, `alter_von`/`alter_bis`, Intervall, `gueltig_ab` |
-| `Beitragsgemeinschaft` | gedeckelter Familien-/Ehegattenverbund | – | `festbetrag` |
-| `Beitragskonto` | der Zahlweg, nicht die Person | `mandatsreferenz` | Kontoinhaber (Name oder Mitglied), `zahlweg` (Lastschrift/Überweisung), IBAN/BIC, Mandatsreferenz und -datum, abweichende Anschrift. Die SEPA-Sequenz FRST/RCUR wird **nicht** gespeichert, sondern aus der Historie abgeleitet. |
-| `Sollstellung` | Zahlungshistorie je Konto und Jahr | `beitragskonto_id`+`jahr` | `soll_betrag`, `ist_betrag`, `gebuehr`, `status` (offen/bezahlt/gemahnt/ruecklastschrift/widerspruch/storniert), Einzugsdatum, Buchungsdatum, `mahnstufe`, Rücklastschriftgrund |
+| `Beitragsart` | Katalog aller Einzel- und Kombitarife (`einzel`, `ehegatten`, `familie`) | – | `typ`, `betrag`/`betrag_vorher`, `alter_von`/`alter_bis`, `max_erwachsene`/`max_kinder`, `kinder_bis_alter`, `ausbildung_bis_alter`, Intervall, `gueltig_ab` |
+| `Beitragsverhaeltnis` | konkreter laufender oder historischer Beitrag mit Tarif und Zahler | – | `beitragsart_id` (Pflicht), `beitragskonto_id` (genau ein Konto, leer bei „Zahlweg offen“; bei Kontowechsel wird das Feld direkt aktualisiert, weil `Sollstellung` die Historie einfriert), `bezeichnung`, `sonderbetrag`, `gueltig_von`/`gueltig_bis` |
+| `Beitragszuordnung` | zeitraumgenaue Zuordnung eines Mitglieds zu einem Beitragsverhältnis | – | `verhaeltnis_id`, `mitglied_id`, explizite `rolle` (`einzel`/`erwachsener`/`kind`), `gueltig_von`/`gueltig_bis`. Bei `typ = 'einzel'` höchstens 1 Person zeitgleich. |
+| `Beitragskonto` | der Zahlweg, nicht die Person | `mandatsreferenz` | Kontoinhaber (Name oder Mitglied), `zahlweg` (Lastschrift/Überweisung/bar), IBAN/BIC, `iban_vorher`/`iban_geaendert_am`, Mandatsreferenz und -datum, abweichende Anschrift. Die SEPA-Sequenz FRST/RCUR wird **nicht** gespeichert, sondern aus der Historie abgeleitet. |
+| `Sollstellung` | Zahlungshistorie je Konto und Jahr | – *(max. 1 nicht-stornierter `jahreslauf` je Konto+Jahr)* | `beitragskonto_id`, `jahr`, `art` (`jahreslauf`/`nachlauf`/`korrektur`), `soll_betrag`, `ist_betrag`, `gebuehr`, `status`, Einzugsdatum, Buchungsdatum, `mahnstufe`, Rücklastschriftgrund |
 
 **Nachweise und Ehrungen**
 
 | Tabelle | Inhalt | Eindeutig | Wichtige Spalten |
 |---|---|---|---|
 | `Qualifikationsart` | Katalog der Nachweisarten mit Fristenlogik | – | Kategorie, `wiedervorlage_monate`, `max_alter_zeugnis_monate`, `loeschfrist_monate` |
-| `Qualifikation` | **hochsensibel**: nur DASS und bis wann eingesehen wurde (§ 72a) | – | `mitglied_id`, `qualifikationsart_id`, `funktion_id`, `eingesehen_am`, `eingesehen_durch`, `ergebnis`, `gueltig_bis`, `wiedervorlage_am`, `zu_loeschen_ab`, `geloescht_am`. Kein Inhalt, keine Kopie, kein Upload. |
-| `Ehrungsregel` | Ehrungsstufen (Konfiguration) | – | Typ (Mitgliedschaft/Funktion), `schwelle` in Jahren, Bezeichnung, Verband |
-| `Ehrung` | Verleihungs-Log | `mitglied_id`+`ehrungsregel_id`+`funktion_id` | `faellig_jahr`, `status` (fällig/verschoben/verliehen …), `verliehen_am`, Veranstaltung. Offene Fälle bleiben offen: keine Doppelehrung, kein Vergessen. |
+| `Qualifikation` | **hochsensibel**: nur DASS und bis wann eingesehen wurde (§ 72a) | – | `mitglied_id`, `qualifikationsart_id`, `funktion_id` *(informativ)*, `eingesehen_am`, `eingesehen_durch`, `ergebnis`, `gueltig_bis`, `wiedervorlage_am`, `zu_loeschen_ab`, `geloescht_am`. Kein Inhalt, keine Kopie, kein Upload. |
+| `Ehrungsregel` | Ehrungsstufen (Konfiguration) | – | Typ (Mitgliedschaft/Geburtstag/Funktion), `schwelle` in Jahren, Bezeichnung, Verband |
+| `Ehrung` | Verleihungs-Log | `mitglied_id`+`ehrungsregel_id`+`funktion_id` | `faellig_jahr`, `status` (fällig/verschoben/verliehen/abgelehnt), `verliehen_am`, Veranstaltung. Offene Fälle bleiben offen: keine Doppelehrung, kein Vergessen. |
 
 **Schreiben, Dokumente, Notizen**
 
 | Tabelle | Inhalt | Wichtige Spalten |
 |---|---|---|
-| `Dokument` | Links auf unterschriebene Dokumente im eingeschränkten Drive-Ordner | `mitglied_id`/`beitragskonto_id`, Art (Antrag, SEPA-Mandat …), Titel, `link`, Datum |
+| `Dokument` | Links auf unterschriebene Dokumente im eingeschränkten Drive-Ordner | `mitglied_id`/`beitragskonto_id` *(mind. eines)*, Art (Antrag, SEPA-Mandat …), Titel, `link`, Datum |
 | `Vorlage` | Briefvorlagen mit Platzhaltern (Stammdaten) | Anlass, Betreff, Text |
-| `Anschreiben` | alle erstellten Schreiben je Person | `vorlage_id`, Anlass, Datum, Betreff, Inhalt, Empfänger, Versandart, Serie, `dokument_link`; Mail: `email_an`, `gesendet_am`, `mail_status` |
-| `Notiz` | interne Notizen, Rückfragen, Wiedervorlagen | `mitglied_id`/`beitragskonto_id`, Art, Text, `sichtbar_fuer` (Leserkreis), `abteilung_id`, `wiedervorlage_am`, `erledigt_am`, `ergebnis`, `anschreiben_id`, `erstellt_von` |
+| `Anschreiben` | alle erstellten Schreiben je Person/Konto | `mitglied_id`/`beitragskonto_id`/`sollstellung_id` *(mind. eines)*, `vorlage_id`, Anlass, Datum, Betreff, Inhalt, Empfänger, Versandart, Serie, `dokument_link`; Mail: `email_an`, `gesendet_am`, `mail_status` |
+| `Notiz` | interne Notizen, Rückfragen, Wiedervorlagen | `mitglied_id`/`beitragskonto_id`/`abteilung_id` *(mind. eines)*, Art, Text, `sichtbar_fuer` (Leserkreis), `wiedervorlage_am`, `erledigt_am`, `ergebnis`, `anschreiben_id`, `erstellt_von` |
 
 **Datenschutz und Rechte**
 
-| Tabelle | Inhalt | Wichtige Spalten |
-|---|---|---|
-| `Benutzer` | wer darf rein, mit welcher Rolle (eine Zeile je Rollenzuweisung) | `email`, `rolle`, `abteilung_id`, `mitglied_id`, `aktiv` |
-| `Einwilligung` | eine Zeile je Einwilligung mit Verlauf | `mitglied_id`, Art, Umfang, `erteilt_am`, Form, `widerrufen_am`, Nachweisort |
-| `Aufbewahrungsfrist` | Löschkonzept als Tabelle (Stammdaten) | Datenkategorie, betroffener Tab, `dauer_monate`, Bezugspunkt, Rechtsgrundlage. Daraus rechnet das System `loeschbar_ab`. |
-| `Betroffenenanfrage` | Anfragen nach Kapitel III DSGVO | Art, `eingang_am`, Kanal, Status, Entscheidung, `umgesetzte_stufe`, `rueckmeldung_am` |
+| Tabelle | Inhalt | Eindeutig | Wichtige Spalten |
+|---|---|---|---|
+| `Benutzer` | wer darf rein (eine Zeile je Google-Konto; `aktiv = nein` sperrt sofort alle Rollen) | `email` | `email`, `name`, `mitglied_id`, `aktiv`, `angelegt_am` |
+| `Benutzerrolle` | Rollenzuweisungen (1:n) je Benutzer | `benutzer_id`+`rolle`+`abteilung_id` | `benutzer_id`, `rolle`, `abteilung_id`, `aktiv` |
+| `Einwilligung` | eine Zeile je Einwilligung mit Verlauf | – | `mitglied_id`, Art, Umfang, `erteilt_am`, Form, `widerrufen_am`, Nachweisort |
+| `Aufbewahrungsfrist` | Löschkonzept als Tabelle (Stammdaten) | – | Datenkategorie, betroffener Tab, `dauer_monate`, Bezugspunkt, Rechtsgrundlage. Daraus rechnet das System `loeschbar_ab`. |
+| `Betroffenenanfrage` | Anfragen nach Kapitel III DSGVO | – | Art, `eingang_am`, Kanal, Status, Entscheidung, `umgesetzte_stufe`, `rueckmeldung_am` |
 
 **Technisch**
 
 | Tabelle | Inhalt |
 |---|---|
-| `Statistik_Jahr` | eingefrorene Jahreszahlen **ohne Personenbezug** (Gesamt, Geschlecht, Altersklassen des BLSV, Ein-/Austritte, Soll/Ist), je Verein und Abteilung. Löschungen verfälschen dadurch die Vereinsstatistik nicht. |
+| `Statistik_Jahr` | eingefrorene Jahreszahlen **ohne Personenbezug** (eindeutig je `jahr+ebene+abteilung_id`): Gesamt, Geschlecht, Altersklassen des BLSV, Ein-/Austritte, Soll/Ist, je Verein und Abteilung. Löschungen verfälschen dadurch die Vereinsstatistik nicht. |
 | `_Konfig` | Schlüssel/Wert: Beitragsjahr, Vereinsdaten, SEPA-Einstellungen, Fristen, Mail-Schalter, Familienregeln, ID-Zähler |
 | `_Protokoll` | nur anhängen, nie ändern: Zeitpunkt, Benutzer, Aktion, Tabelle, Datensatz, Feld, alter/neuer Wert. Rollengefiltert (enthält Finanzdaten), fristgesteuert bereinigt. |
 | `_Messung` | Zeitmessung je Server-Aufruf, ohne Personendaten |
@@ -244,18 +246,18 @@ Die Fachfunktionen sind weitgehend umgesetzt. Offen sind vor allem Einrichtung, 
 ### 5.3 Beziehungen (vereinfacht)
 
 ```
-Mitglied 1──n Mitgliedschaftszeitraum
+Mitglied 1──n Mitgliedschaftszeitraum n──0..1 Aufnahmeantrag
 Mitglied 1──n Abteilungszugehoerigkeit n──1 Abteilung
 Mitglied 1──n Funktion n──1 Funktionsart ; Funktion n──0..1 Abteilung
-Mitglied n──1 Beitragsart
-Mitglied n──0..1 Beitragsgemeinschaft
-Mitglied n──1 Beitragskonto 1──n Sollstellung   (je Konto und Jahr)
+Mitglied 1──n Beitragszuordnung n──1 Beitragsverhaeltnis n──1 Beitragsart
+Beitragskonto 1──n Beitragsverhaeltnis
+Beitragskonto 1──n Sollstellung   (max. 1 aktiver jahreslauf je Jahr; nachlauf/korrektur möglich)
 Mitglied 1──n Qualifikation n──1 Qualifikationsart
 Mitglied 1──n Ehrung n──1 Ehrungsregel ; Ehrung n──0..1 Funktion
 Mitglied 1──n Einwilligung / Betroffenenanfrage / Dokument / Anschreiben / Notiz
-Beitragskonto 1──n Dokument / Notiz / Anschreiben
+Beitragskonto 1──n Dokument / Notiz / Anschreiben ; Sollstellung 1──n Anschreiben
 Mitglied 0..1──n Mitglied   (gesetzlicher Vertreter)
-Aufnahmeantrag 0..1──1 Mitglied
+Benutzer 1──n Benutzerrolle n──0..1 Abteilung ; Benutzer n──0..1 Mitglied
 ```
 
 ### 5.4 Wichtige abgeleitete Regeln

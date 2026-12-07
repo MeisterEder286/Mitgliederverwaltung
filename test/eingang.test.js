@@ -33,10 +33,9 @@ function eingangTab(g) {
 function umgebung(rolle, optionen) {
   optionen = optionen || {};
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const z = v.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === (rolle || 'Mitgliederverwalter'));
+  const { emailFuerRolle } = require('./hilfe/projekt');
   const vorab = ladeProjekt({});
-  const f = erzeugeFakes({ tabs: v.tabs, email: z[k.indexOf('email')],
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, rolle || 'Mitgliederverwalter'),
     properties: optionen.ohneEingang ? {} : { EINGANG_ID: optionen.eingangId || EIN },
     weitereDateien: { [EIN]: { Eingang: eingangTab(vorab) } } });
   const g = ladeProjekt(f.globale);
@@ -154,7 +153,7 @@ test('XML im Format der Homepage: Beitragsstatus ohne Warnung, Telefon „0“ l
   const v = ok(u.g.apiBeitrittEingangVorschau(['4']));
   const a = v.antraege[0];
   assert.strictEqual(a.personen.length, 3);
-  assert.strictEqual(a.gemeinschaft.festbetrag, 140);
+  assert.strictEqual(a.verhaeltnis.betrag, 140);
   assert.strictEqual(a.konto.mandatsdatum, '2026-10-25');
   const alle = a.warnungen.concat(...a.personen.map(p => p.warnungen)).join(' | ');
   assert.ok(!/Familien|Beitragsfrei|Mandatsdatum vorläufig/.test(alle), alle);
@@ -174,10 +173,10 @@ test('Beispiele aus WordPress (alte Struktur): 1 Person mit eigenem Konto, Famil
   assert.deepStrictEqual(eins.personen.map(p => p.name), ['Mustermann, Max']);
   assert.strictEqual(eins.konto.zahlweg, 'Lastschrift');
   assert.strictEqual(eins.konto.mandatsdatum, '2026-09-25');
-  assert.strictEqual(eins.gemeinschaft, null);
+  assert.strictEqual(eins.verhaeltnis, null);
   assert.ok(!eins.personen[0].warnungen.some(w => /Status Abteilung/.test(w)), '„Erwachsene“ als Beitragsstatus');
   const drei = vorschau('homepage-3personen.xml');
   assert.deepStrictEqual(drei.personen.map(p => p.rolle), ['zahlt selbst', 'Zahler: Person 1', 'Zahler: Person 1']);
-  assert.strictEqual(drei.gemeinschaft.festbetrag, 140, 'Pauschale heute aus dem von WordPress berechneten Gesamtbeitrag');
-  assert.ok(drei.personen.every(p => p.in_gemeinschaft));
+  assert.strictEqual(drei.verhaeltnis.betrag, 140, 'Pauschale heute aus dem von WordPress berechneten Gesamtbeitrag');
+  assert.ok(drei.personen.every(p => p.in_kombi));
 });

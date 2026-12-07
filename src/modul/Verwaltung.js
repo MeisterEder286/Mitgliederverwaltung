@@ -27,8 +27,8 @@ var Verwaltung = (function () {
   var STAMMDATEN = ['Abteilung', 'Funktionsart', 'Beitragsart', 'Qualifikationsart', 'Ehrungsregel', 'Aufbewahrungsfrist'];
   var SNAPSHOT_TABS = ['Abteilung', 'Funktionsart', 'Beitragsart', 'Qualifikationsart', 'Ehrungsregel'];
   var PRUEF_TABS = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilung', 'Abteilungszugehoerigkeit', 'Funktionsart', 'Funktion',
-    'Beitragsart', 'Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
-    'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Benutzer', 'Notiz'];   // Benutzer/Notiz nur für Verweisprüfungen (keine Inhalte in den Befunden)
+    'Beitragsart', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
+    'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Benutzer', 'Benutzerrolle', 'Dokument', 'Vorlage', 'Anschreiben', 'Notiz'];   // Benutzer/Benutzerrolle/Notiz/Dokument/Anschreiben nur für Verweisprüfungen (keine Inhalte in den Befunden)
   // Welche Ämter (Funktionsart.bezeichnung, Anfang) zu welcher Rolle passen – für die Warnliste (V10)
   var AMT_ZU_ROLLE = {
     Abteilungsleiter: ['Abteilungsleiter'],
@@ -38,7 +38,7 @@ var Verwaltung = (function () {
   };
   var CACHE_PRUEFUNG = 'verwaltung:pruefung';
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
   function hat(liste, x) { return (liste || []).indexOf(x) >= 0; }
 
   /**
@@ -52,53 +52,79 @@ var Verwaltung = (function () {
   }
   function norm(e) { return String(e || '').trim().toLowerCase(); }
 
-  // ------------------------------------------------------------------ Benutzer
+  // ------------------------------------------------------------------ Benutzer & Benutzerrollen
 
-  function warnliste(benutzer, basis) {
+  function pruefeVerwaltungsschutz(ktx, benutzerListe, rollenListe) {
+    var aktivBenutzer = {};
+    benutzerListe.forEach(function (b) { if (b && b.aktiv === true) aktivBenutzer[b.benutzer_id] = b; });
+    var verwaltendeRollen = rollenListe.filter(function (r) {
+      return r && r.aktiv === true && aktivBenutzer[r.benutzer_id] && hat(VERWALTUNGSROLLEN, r.rolle);
+    });
+    if (!verwaltendeRollen.some(function (r) { return norm(aktivBenutzer[r.benutzer_id].email) === norm(ktx.email); })) {
+      throw Fehler.fachlich('Sie können sich nicht selbst die letzte Verwaltungsrolle entziehen. Bitte eine andere Person mit Verwaltungsrecht darum bitten.');
+    }
+    if (!verwaltendeRollen.length) throw Fehler.fachlich('Es muss mindestens ein aktiver Verwaltungszugang bleiben.');
+  }
+
+  function warnliste(benutzerListe, rollenListe, basis) {
     var h = heute();
     var arten = {};
     (basis.tabs.Funktionsart || []).forEach(function (a) { arten[a.funktionsart_id] = a; });
     var personen = {};
     (basis.tabs.Mitglied || []).forEach(function (m) { personen[m.mitglied_id] = m; });
+    var bNachId = {};
+    (benutzerListe || []).forEach(function (b) { bNachId[b.benutzer_id] = b; });
     var warn = [];
-    benutzer.forEach(function (b) {
-      if (b.aktiv !== true || !AMT_ZU_ROLLE[b.rolle]) return;
+    (rollenListe || []).forEach(function (r) {
+      var b = bNachId[r.benutzer_id];
+      if (!b || b.aktiv !== true || r.aktiv !== true || !AMT_ZU_ROLLE[r.rolle]) return;
       if (!b.mitglied_id) {
-        warn.push({ benutzer_id: b.benutzer_id, email: b.email, rolle: b.rolle,
+        warn.push({ benutzer_id: b.benutzer_id, benutzerrolle_id: r.benutzerrolle_id, email: b.email, rolle: r.rolle,
           meldung: 'Zugang ist keiner Person zugeordnet – passendes Amt kann nicht geprüft werden.' });
         return;
       }
       var passend = (basis.tabs.Funktion || []).some(function (f) {
         if (f.mitglied_id !== b.mitglied_id || !Mitgliedschaft.aktuell(f.von, f.bis, h)) return false;
         var name = String((arten[f.funktionsart_id] || {}).bezeichnung || '');
-        var amtOk = AMT_ZU_ROLLE[b.rolle].some(function (a) { return name.indexOf(a) === 0; });
+        var amtOk = AMT_ZU_ROLLE[r.rolle].some(function (a) { return name.indexOf(a) === 0; });
         if (!amtOk) return false;
-        return b.rolle !== 'Abteilungsleiter' || f.abteilung_id === b.abteilung_id;
+        return r.rolle !== 'Abteilungsleiter' || f.abteilung_id === r.abteilung_id;
       });
       if (!passend) {
         var p = personen[b.mitglied_id];
-        warn.push({ benutzer_id: b.benutzer_id, email: b.email, rolle: b.rolle,
+        warn.push({ benutzer_id: b.benutzer_id, benutzerrolle_id: r.benutzerrolle_id, email: b.email, rolle: r.rolle,
           person: p ? [p.nachname, p.vorname].join(', ') : '',
-          meldung: 'Aktiver Zugang „' + b.rolle + '“, aber kein laufendes passendes Amt' +
-            (b.rolle === 'Abteilungsleiter' ? ' in dieser Abteilung' : '') + '. Bitte prüfen, ob der Zugang noch nötig ist.' });
+          meldung: 'Aktiver Zugang „' + r.rolle + '“, aber kein laufendes passendes Amt' +
+            (r.rolle === 'Abteilungsleiter' ? ' in dieser Abteilung' : '') + '. Bitte prüfen, ob der Zugang noch nötig ist.' });
       }
     });
-    Rechte.mehrfachrollenWarnungen(benutzer).forEach(function (w) {
+    Rechte.mehrfachrollenWarnungen(benutzerListe, rollenListe).forEach(function (w) {
       warn.push({ benutzer_id: w.benutzer_id, email: w.email, rolle: w.rollen.join(' + '), meldung: w.meldung, art: 'mehrfachrolle' });
     });
     return warn;
   }
 
   function benutzer(ktx) {
-    var liste = DB.lese(['Benutzer']).Benutzer || [];
+    var gel = DB.lese(['Benutzer', 'Benutzerrolle']);
+    var liste = gel.Benutzer || [];
+    var rollenListe = gel.Benutzerrolle || [];
+    var rollenJe = {};
+    rollenListe.forEach(function (r) { (rollenJe[r.benutzer_id] = rollenJe[r.benutzer_id] || []).push(r); });
     var basis = Snapshot.basis();
     var matrix = {};
     Object.keys(Rechte.MATRIX).forEach(function (r) {
       matrix[r] = { sicht: Rechte.MATRIX[r].sicht, aktionen: Rechte.MATRIX[r].aktionen, zeilen: Rechte.MATRIX[r].zeilen };
     });
+    var angereichert = liste.slice().sort(function (a, b) { return norm(a.email).localeCompare(norm(b.email)); }).map(function (b) {
+      var o = {};
+      Object.keys(b).forEach(function (k) { o[k] = b[k]; });
+      o.rollen = (rollenJe[b.benutzer_id] || []).slice();
+      return o;
+    });
     return {
-      benutzer: liste.slice().sort(function (a, b) { return norm(a.email).localeCompare(norm(b.email)); }),
-      warnungen: warnliste(liste, basis),
+      benutzer: angereichert,
+      benutzerrollen: rollenListe,
+      warnungen: warnliste(liste, rollenListe, basis),
       matrix: matrix,
       rollen: Schema.LISTEN.rolle || Rechte.ROLLEN,
       eigene_domain: norm(ktx.email).split('@')[1] || ''
@@ -108,8 +134,9 @@ var Verwaltung = (function () {
   function benutzerSpeichern(ktx, id, version, werte) {
     werte = werte || {};
     return DB.mitSperre(function () {
-      var alle = DB.lese(['Benutzer', 'Abteilung']);
+      var alle = DB.lese(['Benutzer', 'Benutzerrolle', 'Abteilung']);
       var liste = alle.Benutzer || [];
+      var rollenListe = alle.Benutzerrolle || [];
       var felder = zahlenNormalisieren('Benutzer', Rechte.erlaubteSchreibfelder(ktx, 'Benutzer', werte));
       var bisher = id ? liste.filter(function (b) { return String(b.benutzer_id) === String(id); })[0] : null;
       if (id && !bisher) throw Fehler.fachlich('Der Zugang wurde nicht gefunden.');
@@ -120,30 +147,34 @@ var Verwaltung = (function () {
       if (!id && kuenftig.aktiv === undefined) felder.aktiv = kuenftig.aktiv = true;
 
       var fehler = [];
-      if (!kuenftig.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(kuenftig.email)) fehler.push({ feld: 'email', meldung: 'Bitte eine gültige E-Mail-Adresse (Google-Konto) angeben.' });
-      if (!hat(Schema.LISTEN.rolle, kuenftig.rolle)) fehler.push({ feld: 'rolle', meldung: 'Bitte eine Rolle wählen.' });
-      if (kuenftig.rolle === 'Abteilungsleiter') {
-        var abt = (alle.Abteilung || []).some(function (a) { return a.abteilung_id === Number(kuenftig.abteilung_id); });
-        if (!abt) fehler.push({ feld: 'abteilung_id', meldung: 'Für Abteilungsleiter bitte die Abteilung wählen.' });
-      } else if (kuenftig.abteilung_id) {
-        felder.abteilung_id = kuenftig.abteilung_id = null;
+      if (!kuenftig.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(kuenftig.email)) {
+        fehler.push({ feld: 'email', meldung: 'Bitte eine gültige E-Mail-Adresse (Google-Konto) angeben.' });
       }
-      var doppelt = liste.some(function (b) {
-        return String(b.benutzer_id) !== String(id) && norm(b.email) === kuenftig.email && b.rolle === kuenftig.rolle &&
-          String(b.abteilung_id || '') === String(kuenftig.abteilung_id || '');
+      var doppeltEmail = liste.some(function (b) {
+        return String(b.benutzer_id) !== String(id) && norm(b.email) === kuenftig.email;
       });
-      if (doppelt) fehler.push({ feld: 'rolle', meldung: 'Diese E-Mail hat diese Rolle bereits.' });
+      if (doppeltEmail) fehler.push({ feld: 'email', meldung: 'Für diese E-Mail-Adresse existiert bereits ein Zugang. Weitere Rollen dort hinzufügen.' });
+
+      // Bei Neuanlage optional erste Rolle direkt mitanlegen (Dialog „Zugang anlegen“)
+      var ersteRolle = null;
+      if (!id) {
+        var rf = zahlenNormalisieren('Benutzerrolle', Rechte.erlaubteSchreibfelder(ktx, 'Benutzerrolle', werte));
+        if (!hat(Schema.LISTEN.rolle, rf.rolle)) {
+          fehler.push({ feld: 'rolle', meldung: 'Bitte eine Rolle wählen.' });
+        } else if (rf.rolle === 'Abteilungsleiter') {
+          var abtOk = (alle.Abteilung || []).some(function (a) { return a.abteilung_id === Number(rf.abteilung_id); });
+          if (!abtOk) fehler.push({ feld: 'abteilung_id', meldung: 'Für Abteilungsleiter bitte die Abteilung wählen.' });
+        } else {
+          rf.abteilung_id = null;
+        }
+        ersteRolle = { rolle: rf.rolle, abteilung_id: rf.abteilung_id || null, aktiv: true, bemerkung: null };
+      }
       if (fehler.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', fehler);
 
-      // Selbstschutz und „mindestens ein Verwaltungszugang“
-      var danach = liste.filter(function (b) { return String(b.benutzer_id) !== String(id); }).concat([kuenftig]);
-      var verwaltend = function (b) { return b.aktiv === true && hat(VERWALTUNGSROLLEN, b.rolle); };
-      if (!danach.some(function (b) { return verwaltend(b) && norm(b.email) === norm(ktx.email); })) {
-        throw Fehler.fachlich('Sie können sich nicht selbst die letzte Verwaltungsrolle entziehen. Bitte eine andere Person mit Verwaltungsrecht darum bitten.');
-      }
-      if (!danach.some(verwaltend)) throw Fehler.fachlich('Es muss mindestens ein aktiver Verwaltungszugang bleiben.');
+      var danachBenutzer = liste.filter(function (b) { return String(b.benutzer_id) !== String(id); }).concat([kuenftig]);
+      if (id) pruefeVerwaltungsschutz(ktx, danachBenutzer, rollenListe);
 
-      var gespeichert;
+      var gespeichert, rolleGespeichert = null;
       if (id) {
         var r = DB.aktualisieren('Benutzer', id, felder, version, ktx);
         gespeichert = r.neu;
@@ -151,17 +182,72 @@ var Verwaltung = (function () {
       } else {
         felder.angelegt_am = heute();
         gespeichert = DB.einfuegen('Benutzer', felder, ktx);
-        Protokoll.schreibe(ktx, [{ aktion: 'angelegt', tabelle: 'Benutzer', datensatz_id: gespeichert.benutzer_id,
-          kommentar: gespeichert.email + ' – ' + gespeichert.rolle }]);
+        ersteRolle.benutzer_id = gespeichert.benutzer_id;
+        rolleGespeichert = DB.einfuegen('Benutzerrolle', ersteRolle, ktx);
+        Protokoll.schreibe(ktx, [
+          { aktion: 'angelegt', tabelle: 'Benutzer', datensatz_id: gespeichert.benutzer_id, kommentar: gespeichert.email },
+          { aktion: 'angelegt', tabelle: 'Benutzerrolle', datensatz_id: rolleGespeichert.benutzerrolle_id, kommentar: gespeichert.email + ' – ' + rolleGespeichert.rolle }
+        ]);
       }
       Zugriff.vergessen();
       var domain = norm(ktx.email).split('@')[1];
       return {
         benutzer: gespeichert,
+        rolle: rolleGespeichert,
         hinweis: domain && kuenftig.email.split('@')[1] !== domain
           ? 'Die Adresse gehört nicht zur Vereinsdomain @' + domain + ' – die WebApp ist nur für Konten dieser Domain erreichbar.'
           : null
       };
+    });
+  }
+
+  function benutzerRolleSpeichern(ktx, id, version, werte) {
+    werte = werte || {};
+    return DB.mitSperre(function () {
+      var alle = DB.lese(['Benutzer', 'Benutzerrolle', 'Abteilung']);
+      var benutzerListe = alle.Benutzer || [];
+      var rollenListe = alle.Benutzerrolle || [];
+      var felder = zahlenNormalisieren('Benutzerrolle', Rechte.erlaubteSchreibfelder(ktx, 'Benutzerrolle', werte));
+      var bisher = id ? rollenListe.filter(function (r) { return String(r.benutzerrolle_id) === String(id); })[0] : null;
+      if (id && !bisher) throw Fehler.fachlich('Die Rollenzuweisung wurde nicht gefunden.');
+      var kuenftig = {};
+      Object.keys(bisher || {}).forEach(function (k) { kuenftig[k] = bisher[k]; });
+      Object.keys(felder).forEach(function (k) { kuenftig[k] = felder[k]; });
+      if (!id && kuenftig.aktiv === undefined) felder.aktiv = kuenftig.aktiv = true;
+      if (id) { delete felder.benutzer_id; kuenftig.benutzer_id = bisher.benutzer_id; }
+
+      var fehler = [];
+      var b = benutzerListe.filter(function (x) { return x.benutzer_id === Number(kuenftig.benutzer_id); })[0];
+      if (!b) fehler.push({ feld: 'benutzer_id', meldung: 'Zugang wurde nicht gefunden.' });
+      if (!hat(Schema.LISTEN.rolle, kuenftig.rolle)) fehler.push({ feld: 'rolle', meldung: 'Bitte eine Rolle wählen.' });
+      if (kuenftig.rolle === 'Abteilungsleiter') {
+        var abtOk = (alle.Abteilung || []).some(function (a) { return a.abteilung_id === Number(kuenftig.abteilung_id); });
+        if (!abtOk) fehler.push({ feld: 'abteilung_id', meldung: 'Für Abteilungsleiter bitte die Abteilung wählen.' });
+      } else if (kuenftig.abteilung_id) {
+        felder.abteilung_id = kuenftig.abteilung_id = null;
+      }
+      var doppelt = rollenListe.some(function (r) {
+        return String(r.benutzerrolle_id) !== String(id) && r.benutzer_id === Number(kuenftig.benutzer_id) &&
+          r.rolle === kuenftig.rolle && String(r.abteilung_id || '') === String(kuenftig.abteilung_id || '');
+      });
+      if (doppelt) fehler.push({ feld: 'rolle', meldung: 'Dieser Zugang hat diese Rolle bereits.' });
+      if (fehler.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', fehler);
+
+      var danachRollen = rollenListe.filter(function (r) { return String(r.benutzerrolle_id) !== String(id); }).concat([kuenftig]);
+      pruefeVerwaltungsschutz(ktx, benutzerListe, danachRollen);
+
+      var gespeichert;
+      if (id) {
+        var res = DB.aktualisieren('Benutzerrolle', id, felder, version, ktx);
+        gespeichert = res.neu;
+        Protokoll.schreibe(ktx, Protokoll.ausDiff('Benutzerrolle', id, res.diff));
+      } else {
+        gespeichert = DB.einfuegen('Benutzerrolle', felder, ktx);
+        Protokoll.schreibe(ktx, [{ aktion: 'angelegt', tabelle: 'Benutzerrolle', datensatz_id: gespeichert.benutzerrolle_id,
+          kommentar: b.email + ' – ' + gespeichert.rolle }]);
+      }
+      Zugriff.vergessen();
+      return { rolle: gespeichert };
     });
   }
 
@@ -188,7 +274,7 @@ var Verwaltung = (function () {
   var EMAILS = ['mail_test_an', 'mail_antwort_an', 'mail_antwort_an_finanzen'];
 
   function bearbeitbar(schluessel) {
-    return !/^next_id_/.test(schluessel) && schluessel !== 'mitgliedsnummer_naechste';
+    return !/^next_id_/.test(schluessel) && schluessel !== 'mitgliedsnummer_naechste' && schluessel !== 'protokoll_id_naechste';
   }
 
   function typVon(s) {
@@ -306,7 +392,7 @@ var Verwaltung = (function () {
     return { tab: tab, idSpalte: Schema.TABELLEN[tab].idSpalte, zeilen: zeilen.map(function (z) { return Rechte.schneide(ktx, tab, z); }) };
   }
 
-  /** Plausibilität einer Beitragsart (Befund F-1303): keine negativen Beträge/Grenzen, Alter von ≤ Alter bis – mit dem Altstand gemischt. */
+  /** Plausibilität einer Beitragsart (Befund F-1303): gültiger Tariftyp, keine negativen Beträge/Grenzen, Alter von ≤ Alter bis – mit dem Altstand gemischt. */
   function pruefeBeitragsart(id, felder) {
     var alt = id ? (DB.lese(['Beitragsart']).Beitragsart || []).filter(function (z) { return String(z.beitragsart_id) === String(id); })[0] || {} : {};
     var k = {};
@@ -314,11 +400,18 @@ var Verwaltung = (function () {
     Object.keys(felder).forEach(function (n) { k[n] = felder[n]; });
     var zahl = function (v) { return v === null || v === undefined || v === '' ? null : Number(v); };
     var f = [];
+    var erlaubteTypen = Schema.LISTEN.tarif_typ || ['einzel', 'ehegatten', 'familie'];
+    if (!k.typ || !hat(erlaubteTypen, k.typ)) {
+      f.push({ feld: 'typ', meldung: 'Tariftyp muss „einzel“, „ehegatten“ oder „familie“ sein.' });
+    }
     ['betrag', 'betrag_vorher', 'alter_von', 'alter_bis', 'max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'].forEach(function (n) {
       if (zahl(k[n]) !== null && zahl(k[n]) < 0) f.push({ feld: n, meldung: 'Darf nicht negativ sein.' });
     });
     if (zahl(k.alter_von) !== null && zahl(k.alter_bis) !== null && zahl(k.alter_von) > zahl(k.alter_bis)) {
       f.push({ feld: 'alter_bis', meldung: '„Alter bis“ liegt unter „Alter von“.' });
+    }
+    if (zahl(k.kinder_bis_alter) !== null && zahl(k.ausbildung_bis_alter) !== null && zahl(k.kinder_bis_alter) > zahl(k.ausbildung_bis_alter)) {
+      f.push({ feld: 'ausbildung_bis_alter', meldung: '„Ausbildung bis Alter“ liegt unter „Kinder bis Alter“.' });
     }
     if (f.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', f);
   }
@@ -328,6 +421,7 @@ var Verwaltung = (function () {
     return DB.mitSperre(function () {
       var felder = zahlenNormalisieren(tab, Rechte.erlaubteSchreibfelder(ktx, tab, werte || {}));
       if (!id && felder.aktiv === undefined && Schema.TABELLEN[tab].spalten.some(function (s) { return s.name === 'aktiv'; })) felder.aktiv = true;
+      if (tab === 'Beitragsart' && !id && felder.typ === undefined) felder.typ = 'einzel';
       if (tab === 'Funktionsart' && felder.ebene === 'Verein' && felder.fz_pflichtig === undefined) { /* nichts erzwingen */ }
       if (tab === 'Beitragsart') pruefeBeitragsart(id, felder);
       var gespeichert, idSpalte = Schema.TABELLEN[tab].idSpalte;
@@ -349,7 +443,12 @@ var Verwaltung = (function () {
   // ------------------------------------------------------------------ Datenqualität
 
   function pruefung() {
-    var d = DB.lese(PRUEF_TABS);
+    // 16 Tabs liegen bereits in Snapshot.basis(); nur Beitragskonto (Klartext-IBAN für iban_ungueltig) sowie Benutzer &
+    // Benutzerrolle werden frisch gelesen statt eines 19-Tab-batchGet.
+    var basisTabs = Snapshot.basis().tabs || {};
+    var frisch = DB.lese(['Beitragskonto', 'Benutzer', 'Benutzerrolle']);
+    var d = {};
+    PRUEF_TABS.forEach(function (t) { d[t] = (t === 'Beitragskonto' || t === 'Benutzer' || t === 'Benutzerrolle') ? (frisch[t] || []) : (basisTabs[t] || []); });
     var befunde = Pruefregeln.pruefe(d, heute(), Konfig.alle());
     var namen = {};
     (d.Mitglied || []).forEach(function (m) { namen[m.mitglied_id] = [m.nachname, m.vorname].filter(Boolean).join(', ') + ' (' + (m.mitgliedsnummer || '') + ')'; });
@@ -376,7 +475,21 @@ var Verwaltung = (function () {
 
   function hinweise(ktx) {
     var k = Konfig.alle();
-    var d = DB.lese(['Beitragsart', 'Ehrungsregel', 'Funktionsart', 'Qualifikationsart', 'Aufbewahrungsfrist', 'Benutzer', 'Betroffenenanfrage']);
+    // 4 Stammdaten-Tabs liegen bereits in Snapshot.basis(), Benutzer im Zugriff-Cache – nur 2 kleine Tabs lesen.
+    var basisTabs = Snapshot.basis().tabs || {};
+    var frisch = DB.lese(['Aufbewahrungsfrist', 'Betroffenenanfrage']);
+    var bd = (typeof Zugriff !== 'undefined' && Zugriff.benutzerDaten) ? Zugriff.benutzerDaten()
+      : (function () { var g = DB.lese(['Benutzer', 'Benutzerrolle']); return { benutzer: g.Benutzer || [], rollen: g.Benutzerrolle || [] }; })();
+    var d = {
+      Beitragsart: basisTabs.Beitragsart || [],
+      Ehrungsregel: basisTabs.Ehrungsregel || [],
+      Funktionsart: basisTabs.Funktionsart || [],
+      Qualifikationsart: basisTabs.Qualifikationsart || [],
+      Aufbewahrungsfrist: frisch.Aufbewahrungsfrist || [],
+      Benutzer: bd.benutzer || [],
+      Benutzerrolle: bd.rollen || [],
+      Betroffenenanfrage: frisch.Betroffenenanfrage || []
+    };
     var h = [];
     var g = Iban.glaeubigerIdPruefen(k.verein_glaeubiger_id || '');
     if (!g.ok) h.push({ art: 'warnung', text: g.fehler === 'platzhalter' ? 'Die SEPA-Gläubiger-ID ist noch der Platzhalter.' : 'Die SEPA-Gläubiger-ID ist ungültig.', ziel: { ansicht: 'verwaltung', param: { reiter: 'einstellungen', gruppe: 'sepa' } } });
@@ -385,7 +498,9 @@ var Verwaltung = (function () {
       var n = (d[p[0]] || []).filter(function (z) { return /BEISPIEL|PRÜFEN|VORSCHLAG/.test(String(z.bemerkung || '') + ' ' + String(z.rechtsgrundlage || '')); }).length;
       if (n) h.push({ art: 'hinweis', text: n + ' ' + p[1] + ' sind noch als BEISPIEL/PRÜFEN/VORSCHLAG markiert – bitte bestätigen oder anpassen.', ziel: { ansicht: 'verwaltung', param: { reiter: 'stammdaten', tab: p[0] } } });
     });
-    var rollen = (d.Benutzer || []).filter(function (b) { return b.aktiv === true; }).map(function (b) { return b.rolle; });
+    var aktivB = {};
+    (d.Benutzer || []).forEach(function (b) { if (b.aktiv === true) aktivB[b.benutzer_id] = true; });
+    var rollen = (d.Benutzerrolle || []).filter(function (r) { return r.aktiv === true && aktivB[r.benutzer_id]; }).map(function (r) { return r.rolle; });
     if (rollen.indexOf('Kassier') < 0) h.push({ art: 'hinweis', text: 'Es gibt keinen aktiven Zugang mit der Rolle Kassier.', ziel: { ansicht: 'verwaltung', param: { reiter: 'benutzer' } } });
     var ueberfaellig = (d.Betroffenenanfrage || []).filter(function (a) { return Loeschung.betroffenenFrist(a, heute()).status === 'überfällig'; }).length;
     if (ueberfaellig) h.push({ art: 'warnung', text: ueberfaellig + ' Betroffenenanfrage(n) sind über der Monatsfrist (Art. 12 DSGVO).', ziel: { ansicht: 'datenschutz', param: { reiter: 'anfragen' } } });
@@ -396,13 +511,14 @@ var Verwaltung = (function () {
     var basis = Snapshot.basis();
     var zeilen = {};
     Object.keys(basis.tabs || {}).forEach(function (t) { zeilen[t] = (basis.tabs[t] || []).length; });
-    ['Benutzer', 'Aufbewahrungsfrist', 'Betroffenenanfrage', 'Statistik_Jahr', 'Aufnahmeantrag', '_Protokoll', '_Messung'].forEach(function (t) {
+    ['Benutzer', 'Benutzerrolle', 'Aufbewahrungsfrist', 'Betroffenenanfrage', 'Statistik_Jahr', 'Aufnahmeantrag', '_Protokoll', '_Messung'].forEach(function (t) {
       try { zeilen[t] = Math.max(0, DB.blatt(t).getLastRow() - 1); DB.zaehle(2); } catch (e) { zeilen[t] = null; }
     });
     return {
       snapshot_gebaut_am: basis.gebaut_am || null,
       cache: Snapshot.letzterCache(),
       zeilen: zeilen,
+      kapazitaet: Archiv.kapazitaet(zeilen, Schema.TABELLEN),
       jetzt: DB.jetzt(),
       testdaten: TestdatenEinspielen.status(ktx)
     };
@@ -420,7 +536,7 @@ var Verwaltung = (function () {
   }
 
   return {
-    benutzer: benutzer, benutzerSpeichern: benutzerSpeichern, warnliste: warnliste,
+    benutzer: benutzer, benutzerSpeichern: benutzerSpeichern, benutzerRolleSpeichern: benutzerRolleSpeichern, warnliste: warnliste,
     konfig: konfig, konfigSpeichern: konfigSpeichern, pruefeKonfig: pruefeKonfig,
     stammdaten: stammdaten, stammdatenSpeichern: stammdatenSpeichern, STAMMDATEN: STAMMDATEN,
     pruefung: pruefung, pruefungZusammenfassung: pruefungZusammenfassung,

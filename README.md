@@ -36,6 +36,7 @@ keine externen Schriften oder Bibliotheken. Mobil bedienbar, Rollen- und Feldrec
 | Testumgebung mit erfundenem Verein füllen (`npm run testdaten`, Verwaltung → System) | `docs/BETRIEB.md` Abschnitt 3 |
 | Online-Aufnahmeanträge (Eingang von der Homepage) | `docs/EINGANG.md`, `eingang/LIESMICH.md`, `wordpress/LIESMICH.md` |
 | Code-Aufbau, Schnittstellen, Konventionen | `docs/ENTWICKLUNG.md` |
+| Architektur, Diagramm & Verbesserungsprotokoll | `docs/ARCHITEKTUR.md` |
 | Konzept, Entscheidungen | `docs/PHASE0_Konzept.md`, `docs/ENTSCHEIDUNGEN.md` |
 | Datenmodell (maßgeblich) | `docs/daten/*.csv` (Ausgangspunkt `docs/Mitgliederverwaltung_TSV_Ergoldsbach.xlsx`) |
 | Sicherheit | `docs/Sicherheitsregeln.md`, `docs/SICHERHEITSPRUEFUNG.md`, `docs/GOLIVE.md` |

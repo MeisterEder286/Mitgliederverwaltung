@@ -9,3 +9,5 @@ migration/ausgabe/
 vorschau*.html
 # Synthetische Testdaten-Exporte (npm run testdaten) – erzeugt, nicht einchecken
 testdaten/
+# Build-Ausgabe (npm run build)
+dist/

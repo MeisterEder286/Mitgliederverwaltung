@@ -19,8 +19,14 @@ var BerichteModul = (function () {
   var EINWILLIGUNG = 'Ehrungen und Geburtstage in Vereinsmedien';
 
   function datumPruefen(d, feld) {
-    if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(String(d))) throw Fehler.fachlich('Bitte Eingaben prüfen.', [{ feld: feld || 'stichtag', meldung: 'Bitte ein gültiges Datum angeben.' }]);
-    return String(d);
+    var s = String(d || '');
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (m) {
+      var y = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+      var dt = new Date(Date.UTC(y, mo - 1, t));
+      if (dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === t) return s;
+    }
+    throw Fehler.fachlich('Bitte Eingaben prüfen.', [{ feld: feld || 'stichtag', meldung: 'Bitte ein gültiges Datum angeben.' }]);
   }
   function nurAlle(ktx) {
     if (!Rechte.zeilenSicht(ktx).alle) throw Fehler.fachlich('Dieser Bericht umfasst den ganzen Verein und steht nur Vorstand, Mitgliederverwaltung und Kasse zur Verfügung.');

@@ -50,7 +50,6 @@ var Schema = (function () {
         {"name":"beschluss_am","typ":"Datum","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"ablehnungsgrund","typ":"Text","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"uebernommen_am","typ":"Datum","pflicht":"nein","liste":null,"sicht":"verwaltung"},
-        {"name":"mitglied_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"bemerkung","typ":"Langtext","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"version","typ":"Ganzzahl","pflicht":"auto","liste":null,"sicht":"verwaltung"},
         {"name":"geaendert_am","typ":"Zeitpunkt","pflicht":"auto","liste":null,"sicht":"verwaltung"},
@@ -85,9 +84,6 @@ var Schema = (function () {
         {"name":"nur_funktionstraeger","typ":"ja/nein","pflicht":"nein","liste":"ja_nein","sicht":"intern"},
         {"name":"sterbedatum","typ":"Datum","pflicht":"nein","liste":null,"sicht":"intern"},
         {"name":"status","typ":"Auswahl","pflicht":"auto","liste":"mitglied_status","sicht":"intern"},
-        {"name":"beitragsart_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"beitragskonto_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"beitragsgemeinschaft_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"ausbildung_art","typ":"Auswahl","pflicht":"nein","liste":"ausbildung_art","sicht":"finanz"},
         {"name":"ausbildung_bis","typ":"Datum","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"ausbildung_nachweis_am","typ":"Datum","pflicht":"nein","liste":null,"sicht":"finanz"},
@@ -202,7 +198,7 @@ var Schema = (function () {
         {"name":"aktiv","typ":"ja/nein","pflicht":"ja","liste":"ja_nein","sicht":"intern"},
         {"name":"gueltig_ab","typ":"Datum","pflicht":"nein","liste":null,"sicht":"intern"},
         {"name":"online_schluessel","typ":"Text","pflicht":"nein","liste":null,"sicht":"intern"},
-        {"name":"als_gemeinschaft","typ":"Auswahl","pflicht":"nein","liste":"gemeinschaft_art","sicht":"intern"},
+        {"name":"typ","typ":"Auswahl","pflicht":"ja","liste":"tarif_typ","sicht":"intern"},
         {"name":"max_erwachsene","typ":"Ganzzahl","pflicht":"nein","liste":null,"sicht":"intern"},
         {"name":"max_kinder","typ":"Ganzzahl","pflicht":"nein","liste":null,"sicht":"intern"},
         {"name":"kinder_bis_alter","typ":"Ganzzahl","pflicht":"nein","liste":null,"sicht":"intern"},
@@ -213,16 +209,31 @@ var Schema = (function () {
         {"name":"geaendert_von","typ":"Text","pflicht":"auto","liste":null,"sicht":"intern"}
       ]
     },
-    "Beitragsgemeinschaft": {
-      gruppe: "Stammdaten", idSpalte: "beitragsgemeinschaft_id", eindeutig: [],
+    "Beitragsverhaeltnis": {
+      gruppe: "transaktional / SENSIBEL", idSpalte: "verhaeltnis_id", eindeutig: [],
       spalten: [
-        {"name":"beitragsgemeinschaft_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"finanz"},
-        {"name":"bezeichnung","typ":"Text","pflicht":"ja","liste":null,"sicht":"finanz"},
-        {"name":"beitragsart_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"festbetrag","typ":"Dezimal","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"festbetrag_vorher","typ":"Dezimal","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"festbetrag_ab","typ":"Datum","pflicht":"nein","liste":null,"sicht":"finanz"},
-        {"name":"aktiv","typ":"ja/nein","pflicht":"ja","liste":"ja_nein","sicht":"finanz"},
+        {"name":"verhaeltnis_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"finanz"},
+        {"name":"beitragsart_id","typ":"FK","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"beitragskonto_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"bezeichnung","typ":"Text","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"sonderbetrag","typ":"Dezimal","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"gueltig_von","typ":"Datum","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"gueltig_bis","typ":"Datum","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"bemerkung","typ":"Langtext","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"version","typ":"Ganzzahl","pflicht":"auto","liste":null,"sicht":"finanz"},
+        {"name":"geaendert_am","typ":"Zeitpunkt","pflicht":"auto","liste":null,"sicht":"finanz"},
+        {"name":"geaendert_von","typ":"Text","pflicht":"auto","liste":null,"sicht":"finanz"}
+      ]
+    },
+    "Beitragszuordnung": {
+      gruppe: "transaktional / SENSIBEL", idSpalte: "zuordnung_id", eindeutig: [],
+      spalten: [
+        {"name":"zuordnung_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"finanz"},
+        {"name":"verhaeltnis_id","typ":"FK","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"mitglied_id","typ":"FK","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"rolle","typ":"Auswahl","pflicht":"ja","liste":"beitragsrolle","sicht":"finanz"},
+        {"name":"gueltig_von","typ":"Datum","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"gueltig_bis","typ":"Datum","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"bemerkung","typ":"Langtext","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"version","typ":"Ganzzahl","pflicht":"auto","liste":null,"sicht":"finanz"},
         {"name":"geaendert_am","typ":"Zeitpunkt","pflicht":"auto","liste":null,"sicht":"finanz"},
@@ -255,11 +266,12 @@ var Schema = (function () {
       ]
     },
     "Sollstellung": {
-      gruppe: "transaktional / SENSIBEL", idSpalte: "sollstellung_id", eindeutig: [["beitragskonto_id","jahr"]],
+      gruppe: "transaktional / SENSIBEL", idSpalte: "sollstellung_id", eindeutig: [],
       spalten: [
         {"name":"sollstellung_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"finanz"},
         {"name":"beitragskonto_id","typ":"FK","pflicht":"ja","liste":null,"sicht":"finanz"},
         {"name":"jahr","typ":"Ganzzahl","pflicht":"ja","liste":null,"sicht":"finanz"},
+        {"name":"art","typ":"Auswahl","pflicht":"ja","liste":"sollstellung_art","sicht":"finanz"},
         {"name":"soll_betrag","typ":"Dezimal","pflicht":"ja","liste":null,"sicht":"finanz"},
         {"name":"ist_betrag","typ":"Dezimal","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"gebuehr","typ":"Dezimal","pflicht":"nein","liste":null,"sicht":"finanz"},
@@ -345,16 +357,28 @@ var Schema = (function () {
       ]
     },
     "Benutzer": {
-      gruppe: "Stammdaten / SENSIBEL", idSpalte: "benutzer_id", eindeutig: [["email","rolle","abteilung_id"]],
+      gruppe: "Stammdaten / SENSIBEL", idSpalte: "benutzer_id", eindeutig: [["email"]],
       spalten: [
         {"name":"benutzer_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"verwaltung"},
         {"name":"email","typ":"Text","pflicht":"ja","liste":null,"sicht":"verwaltung"},
         {"name":"name","typ":"Text","pflicht":"nein","liste":null,"sicht":"verwaltung"},
-        {"name":"rolle","typ":"Auswahl","pflicht":"ja","liste":"rolle","sicht":"verwaltung"},
-        {"name":"abteilung_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"mitglied_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"aktiv","typ":"ja/nein","pflicht":"ja","liste":"ja_nein","sicht":"verwaltung"},
         {"name":"angelegt_am","typ":"Datum","pflicht":"nein","liste":null,"sicht":"verwaltung"},
+        {"name":"bemerkung","typ":"Langtext","pflicht":"nein","liste":null,"sicht":"verwaltung"},
+        {"name":"version","typ":"Ganzzahl","pflicht":"auto","liste":null,"sicht":"verwaltung"},
+        {"name":"geaendert_am","typ":"Zeitpunkt","pflicht":"auto","liste":null,"sicht":"verwaltung"},
+        {"name":"geaendert_von","typ":"Text","pflicht":"auto","liste":null,"sicht":"verwaltung"}
+      ]
+    },
+    "Benutzerrolle": {
+      gruppe: "Stammdaten / SENSIBEL", idSpalte: "benutzerrolle_id", eindeutig: [["benutzer_id","rolle","abteilung_id"]],
+      spalten: [
+        {"name":"benutzerrolle_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"verwaltung"},
+        {"name":"benutzer_id","typ":"FK","pflicht":"ja","liste":null,"sicht":"verwaltung"},
+        {"name":"rolle","typ":"Auswahl","pflicht":"ja","liste":"rolle","sicht":"verwaltung"},
+        {"name":"abteilung_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"verwaltung"},
+        {"name":"aktiv","typ":"ja/nein","pflicht":"ja","liste":"ja_nein","sicht":"verwaltung"},
         {"name":"bemerkung","typ":"Langtext","pflicht":"nein","liste":null,"sicht":"verwaltung"},
         {"name":"version","typ":"Ganzzahl","pflicht":"auto","liste":null,"sicht":"verwaltung"},
         {"name":"geaendert_am","typ":"Zeitpunkt","pflicht":"auto","liste":null,"sicht":"verwaltung"},
@@ -455,6 +479,7 @@ var Schema = (function () {
         {"name":"anschreiben_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"finanz"},
         {"name":"mitglied_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"beitragskonto_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
+        {"name":"sollstellung_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"vorlage_id","typ":"FK","pflicht":"nein","liste":null,"sicht":"finanz"},
         {"name":"anlass","typ":"Auswahl","pflicht":"ja","liste":"vorlage_anlass","sicht":"finanz"},
         {"name":"datum","typ":"Datum","pflicht":"ja","liste":null,"sicht":"finanz"},
@@ -494,7 +519,7 @@ var Schema = (function () {
       ]
     },
     "Statistik_Jahr": {
-      gruppe: "technisch / anonym", idSpalte: "statistik_id", eindeutig: [],
+      gruppe: "technisch / anonym", idSpalte: "statistik_id", eindeutig: [["jahr","ebene","abteilung_id"]],
       spalten: [
         {"name":"statistik_id","typ":"Ganzzahl","pflicht":"PK","liste":null,"sicht":"intern"},
         {"name":"jahr","typ":"Ganzzahl","pflicht":"ja","liste":null,"sicht":"intern"},
@@ -569,12 +594,14 @@ var Schema = (function () {
     "zugehoerigkeit": ["aktiv","passiv"],
     "zahlweg": ["Lastschrift","Überweisung","bar"],
     "sollstellung_status": ["offen","bezahlt","gemahnt","ruecklastschrift","widerspruch","storniert"],
+    "sollstellung_art": ["jahreslauf","nachlauf","korrektur"],
     "ebene": ["Verein","Abteilung"],
     "bestellung": ["Wahl JHV","Wahl Abteilung","Berufung","Bestellung Vorstand"],
     "ehrungstyp": ["Mitgliedsjubiläum","Geburtstag","Funktionsjubiläum"],
     "ehrung_status": ["fällig","verliehen","verschoben","abgelehnt"],
     "intervall": ["jährlich"],
-    "gemeinschaft_art": ["Familie","Ehepaar"],
+    "tarif_typ": ["einzel","ehegatten","familie"],
+    "beitragsrolle": ["einzel","erwachsener","kind"],
     "rolle": ["Vorstand","Mitgliederverwalter","Kassier","Abteilungsleiter","Jugendleiter"],
     "qual_kategorie": ["Führungszeugnis","Lizenz","Kurs"],
     "ergebnis": ["ohne einschlägigen Eintrag"],

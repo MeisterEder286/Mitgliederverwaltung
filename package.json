@@ -5,6 +5,7 @@
   "description": "Mitgliederverwaltung TSV Ergoldsbach e.V. – Apps-Script-WebApp mit Google Sheets",
   "scripts": {
     "check": "node tools/check.js",
+    "build": "node tools/build.js",
     "test": "node tools/tests.js",
     "schema": "node tools/schema-erzeugen.js",
     "push": "npm run check && npm test && npm run test:ui && clasp push",

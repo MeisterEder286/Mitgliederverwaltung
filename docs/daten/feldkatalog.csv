@@ -38,7 +38,6 @@ Aufnahmeantrag,geprueft_von,Text,nein,,verwaltung,—
 Aufnahmeantrag,beschluss_am,Datum,nein,,verwaltung,Aufnahmebeschluss der Vorstandschaft.
 Aufnahmeantrag,ablehnungsgrund,Text,nein,,verwaltung,—
 Aufnahmeantrag,uebernommen_am,Datum,nein,,verwaltung,Wann daraus Mitgliedsdaten wurden.
-Aufnahmeantrag,mitglied_id,FK,nein,,verwaltung,→ Mitglied. Erst nach der Übernahme gefüllt.
 Aufnahmeantrag,bemerkung,Langtext,nein,,verwaltung,—
 Aufnahmeantrag,version,Ganzzahl,auto,,verwaltung,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
 Aufnahmeantrag,geaendert_am,Zeitpunkt,auto,,verwaltung,Letzte Änderung. Nur vom Skript. (V1)
@@ -68,9 +67,6 @@ Mitglied,ehrenmitglied_seit,Datum,nein,,intern,—
 Mitglied,nur_funktionstraeger,ja/nein,nein,ja_nein,intern,Externe Person mit Funktion (z. B. Trainer mit FZ-Pflicht) ohne Mitgliedschaft. Zählt nicht für BLSV und Beitrag. (V6)
 Mitglied,sterbedatum,Datum,nein,,intern,Hat Vorrang: setzt den Status auf „verstorben“.
 Mitglied,status,Auswahl,auto,mitglied_status,intern,Vom Skript geschrieben. Quelle: Mitgliedschaftszeitraum + Sterbedatum. Nur Cache zum Filtern.
-Mitglied,beitragsart_id,FK,nein,,finanz,"→ Beitragsart. Leer, wenn das Mitglied in einer Gemeinschaft mit Festbetrag steckt."
-Mitglied,beitragskonto_id,FK,nein,,finanz,→ Beitragskonto. WER zahlt.
-Mitglied,beitragsgemeinschaft_id,FK,nein,,finanz,→ Beitragsgemeinschaft. Nur bei gedeckeltem Familien-/Ehegattenverbund.
 Mitglied,ausbildung_art,Auswahl,nein,ausbildung_art,finanz,Schule/Studium/Ausbildung/Freiwilligendienst – verlängert die Zugehörigkeit zum Familienbeitrag über die Altersgrenze hinaus. (Erweiterung 10/2026)
 Mitglied,ausbildung_bis,Datum,nein,,finanz,Voraussichtliches Ende (Ausbildung voraussichtlich abgeschlossen am) von Schule/Studium/Ausbildung. Bis dahin bleibt die Person im Familienbeitrag (höchstens bis Beitragsart.ausbildung_bis_alter bzw. _Konfig.familie_ausbildung_bis_alter).
 Mitglied,ausbildung_nachweis_am,Datum,nein,,finanz,"Wann zuletzt ein Nachweis (Immatrikulation, Ausbildungsvertrag) vorgelegt wurde."
@@ -90,7 +86,7 @@ Mitgliedschaftszeitraum,zeitraum_id,Ganzzahl,PK,,intern,Vom Skript vergeben.
 Mitgliedschaftszeitraum,mitglied_id,FK,ja,,intern,→ Mitglied.
 Mitgliedschaftszeitraum,antrag_am,Datum,nein,,intern,Eingang des Aufnahmeantrags.
 Mitgliedschaftszeitraum,aufnahme_beschluss_am,Datum,nein,,intern,Beschluss der Vorstandschaft über die Aufnahme.
-Mitgliedschaftszeitraum,aufnahmeantrag_id,FK,nein,,intern,→ Aufnahmeantrag. Führt zum unterschriebenen Formular im Drive-Ordner.
+Mitgliedschaftszeitraum,aufnahmeantrag_id,FK,nein,,intern,→ Aufnahmeantrag (1:n — auch bei Familienanträgen). Führt zum archivierten Antrag und unterschriebenen Formular im Drive-Ordner.
 Mitgliedschaftszeitraum,eintrittsdatum,Datum,ja,,intern,—
 Mitgliedschaftszeitraum,austrittsdatum,Datum,nein,,intern,Leer = laufende Mitgliedschaft.
 Mitgliedschaftszeitraum,kuendigung_eingang,Datum,nein,,intern,Wann die Kündigung eingegangen ist.
@@ -155,26 +151,36 @@ Beitragsart,intervall,Auswahl,ja,intervall,intern,—
 Beitragsart,aktiv,ja/nein,ja,ja_nein,intern,"Alte Tarife auf „nein“, damit die Historie stimmt."
 Beitragsart,gueltig_ab,Datum,nein,,intern,"Ab wann der Betrag gilt; davor gilt betrag_vorher (falls gesetzt)."
 Beitragsart,online_schluessel,Text,nein,,intern,"Schlüssel des Tarifs im Online-Aufnahmeantrag (Homepage), z. B. „erwachsene“ oder „kind, jugendliche“ (mehrere durch Komma)."
-Beitragsart,als_gemeinschaft,Auswahl,nein,gemeinschaft_art,intern,"Leer = Einzelbeitrag je Person. Familie/Ehepaar: Der Betrag gilt EINMAL für alle Personen; Beitritte legen dafür eine Beitragsgemeinschaft mit diesem Betrag an. Nicht als Beitragsart einer einzelnen Person verwenden."
-Beitragsart,max_erwachsene,Ganzzahl,nein,,intern,"Nur mit als_gemeinschaft: Höchstzahl Erwachsener (z. B. 2). Leer = unbegrenzt."
-Beitragsart,max_kinder,Ganzzahl,nein,,intern,"Nur mit als_gemeinschaft: Höchstzahl Kinder. Leer = unbegrenzt, 0 = keine Kinder (Ehegattenbeitrag)."
-Beitragsart,kinder_bis_alter,Ganzzahl,nein,,intern,"Nur mit als_gemeinschaft: Kinder gehören bis zu diesem Alter (einschließlich) dazu, z. B. 17 = bis 18. Leer = _Konfig.familie_kinder_bis_alter."
-Beitragsart,ausbildung_bis_alter,Ganzzahl,nein,,intern,"Nur mit als_gemeinschaft: mit Schule/Studium/Ausbildung (voraussichtliches Ende am Mitglied) höchstens bis zu diesem Alter. Leer = keine Verlängerung."
+Beitragsart,typ,Auswahl,ja,tarif_typ,intern,"einzel = Einzelbeitrag je Person; ehegatten/familie = Kombibeitrag (gilt einmal für alle zugeordneten Personen im Beitragsverhältnis)."
+Beitragsart,max_erwachsene,Ganzzahl,nein,,intern,"Nur bei Kombibeitrag (ehegatten/familie): Höchstzahl Erwachsener (z. B. 2). Leer = unbegrenzt."
+Beitragsart,max_kinder,Ganzzahl,nein,,intern,"Nur bei Kombibeitrag: Höchstzahl Kinder. Leer = unbegrenzt, 0 = keine Kinder (Ehegattenbeitrag)."
+Beitragsart,kinder_bis_alter,Ganzzahl,nein,,intern,"Nur bei Kombibeitrag: Kinder gehören bis zu diesem Alter (einschließlich) dazu, z. B. 17 = bis 18. Leer = _Konfig.familie_kinder_bis_alter."
+Beitragsart,ausbildung_bis_alter,Ganzzahl,nein,,intern,"Nur bei Kombibeitrag: mit Schule/Studium/Ausbildung (voraussichtliches Ende am Mitglied) höchstens bis zu diesem Alter. Leer = keine Verlängerung."
 Beitragsart,bemerkung,Langtext,nein,,intern,—
 Beitragsart,version,Ganzzahl,auto,,intern,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
 Beitragsart,geaendert_am,Zeitpunkt,auto,,intern,Letzte Änderung. Nur vom Skript. (V1)
 Beitragsart,geaendert_von,Text,auto,,intern,E-Mail des Bearbeiters. Nur vom Skript. (V1)
-Beitragsgemeinschaft,beitragsgemeinschaft_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
-Beitragsgemeinschaft,bezeichnung,Text,ja,,finanz,z. B. „Familie Wagner“.
-Beitragsgemeinschaft,beitragsart_id,FK,nein,,finanz,"→ Beitragsart mit als_gemeinschaft (Familien-/Ehegattenbeitrag). Deren Regeln (Erwachsene, Kinder, Altersgrenzen) werden geprüft, Abweichungen gemeldet. Leer = ohne Regeln."
-Beitragsgemeinschaft,festbetrag,Dezimal,nein,,finanz,"Pauschale, EINMAL je Gemeinschaft gezogen. Leer = Mitglieder zahlen Einzeltarife. Gilt ab festbetrag_ab."
-Beitragsgemeinschaft,festbetrag_vorher,Dezimal,nein,,finanz,"Pauschale vor festbetrag_ab. Gesetzt von „Beitragsänderung“ in Finanzen."
-Beitragsgemeinschaft,festbetrag_ab,Datum,nein,,finanz,"Ab wann festbetrag gilt; davor festbetrag_vorher. Leer = festbetrag galt schon immer."
-Beitragsgemeinschaft,aktiv,ja/nein,ja,ja_nein,finanz,—
-Beitragsgemeinschaft,bemerkung,Langtext,nein,,finanz,—
-Beitragsgemeinschaft,version,Ganzzahl,auto,,finanz,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
-Beitragsgemeinschaft,geaendert_am,Zeitpunkt,auto,,finanz,Letzte Änderung. Nur vom Skript. (V1)
-Beitragsgemeinschaft,geaendert_von,Text,auto,,finanz,E-Mail des Bearbeiters. Nur vom Skript. (V1)
+Beitragsverhaeltnis,verhaeltnis_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
+Beitragsverhaeltnis,beitragsart_id,FK,ja,,finanz,→ Beitragsart (Einzel-, Ehegatten- oder Familientarif). Preis und Regeln kommen zentral aus der Beitragsart.
+Beitragsverhaeltnis,beitragskonto_id,FK,nein,,finanz,"→ Beitragskonto (WER zahlt). Genau ein Konto pro Verhältnis; leer nur bei „Zahlweg offen“ (Klärliste)."
+Beitragsverhaeltnis,bezeichnung,Text,nein,,finanz,"z. B. „Familie Wagner“ oder „Ehepaar Huber“; bei Einzelbeitrag optional."
+Beitragsverhaeltnis,sonderbetrag,Dezimal,nein,,finanz,"Optionaler individueller Abweichungsbetrag (Härtefall). Leer = es gilt der Betrag der Beitragsart."
+Beitragsverhaeltnis,gueltig_von,Datum,ja,,finanz,Beginn dieses Beitragsverhältnisses.
+Beitragsverhaeltnis,gueltig_bis,Datum,nein,,finanz,Ende dieses Beitragsverhältnisses (leer = laufend). Ermöglicht lückenlose Historie.
+Beitragsverhaeltnis,bemerkung,Langtext,nein,,finanz,—
+Beitragsverhaeltnis,version,Ganzzahl,auto,,finanz,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
+Beitragsverhaeltnis,geaendert_am,Zeitpunkt,auto,,finanz,Letzte Änderung. Nur vom Skript. (V1)
+Beitragsverhaeltnis,geaendert_von,Text,auto,,finanz,E-Mail des Bearbeiters. Nur vom Skript. (V1)
+Beitragszuordnung,zuordnung_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
+Beitragszuordnung,verhaeltnis_id,FK,ja,,finanz,→ Beitragsverhaeltnis.
+Beitragszuordnung,mitglied_id,FK,ja,,finanz,→ Mitglied.
+Beitragszuordnung,rolle,Auswahl,ja,beitragsrolle,finanz,"Rolle der Person im Verhältnis: einzel, erwachsener oder kind (explizit statt Alters-Heuristik)."
+Beitragszuordnung,gueltig_von,Datum,ja,,finanz,Beginn der Zugehörigkeit zu diesem Beitragsverhältnis.
+Beitragszuordnung,gueltig_bis,Datum,nein,,finanz,Ende der Zugehörigkeit (leer = laufend).
+Beitragszuordnung,bemerkung,Langtext,nein,,finanz,—
+Beitragszuordnung,version,Ganzzahl,auto,,finanz,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
+Beitragszuordnung,geaendert_am,Zeitpunkt,auto,,finanz,Letzte Änderung. Nur vom Skript. (V1)
+Beitragszuordnung,geaendert_von,Text,auto,,finanz,E-Mail des Bearbeiters. Nur vom Skript. (V1)
 Beitragskonto,beitragskonto_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
 Beitragskonto,kontoinhaber_name,Text,ja,,finanz,"Auch bei externem Zahler, der nicht Mitglied ist."
 Beitragskonto,kontoinhaber_mitglied_id,FK,nein,,finanz,"→ Mitglied, falls der Zahler selbst Mitglied ist."
@@ -196,8 +202,9 @@ Beitragskonto,version,Ganzzahl,auto,,finanz,"Zähler für optimistische Sperre, 
 Beitragskonto,geaendert_am,Zeitpunkt,auto,,finanz,Letzte Änderung. Nur vom Skript. (V1)
 Beitragskonto,geaendert_von,Text,auto,,finanz,E-Mail des Bearbeiters. Nur vom Skript. (V1)
 Sollstellung,sollstellung_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
-Sollstellung,beitragskonto_id,FK,ja,,finanz,"→ Beitragskonto. Eindeutig je (beitragskonto_id, jahr)."
+Sollstellung,beitragskonto_id,FK,ja,,finanz,→ Beitragskonto.
 Sollstellung,jahr,Ganzzahl,ja,,finanz,Beitragsjahr.
+Sollstellung,art,Auswahl,ja,sollstellung_art,finanz,"jahreslauf (höchstens einmal nicht-storniert je Konto und Jahr), nachlauf (unterjähriger Zuzug) oder korrektur (nach Storno)."
 Sollstellung,soll_betrag,Dezimal,ja,,finanz,Errechneter Einzug als Schnappschuss — wird später nie nachgerechnet.
 Sollstellung,ist_betrag,Dezimal,nein,,finanz,Tatsächlich eingegangen. Weicht bei Teilzahlung und Überweisern ab.
 Sollstellung,gebuehr,Dezimal,nein,,finanz,Rücklastschrift- oder Mahngebühr.
@@ -250,7 +257,7 @@ Ehrungsregel,geaendert_am,Zeitpunkt,auto,,intern,Letzte Änderung. Nur vom Skrip
 Ehrungsregel,geaendert_von,Text,auto,,intern,E-Mail des Bearbeiters. Nur vom Skript. (V1)
 Ehrung,ehrung_id,Ganzzahl,PK,,intern,Vom Skript vergeben.
 Ehrung,mitglied_id,FK,ja,,intern,→ Mitglied.
-Ehrung,ehrungsregel_id,FK,ja,,intern,"→ Ehrungsregel. Eindeutig je (mitglied_id, ehrungsregel_id)."
+Ehrung,ehrungsregel_id,FK,ja,,intern,"→ Ehrungsregel. Eindeutig je (mitglied_id, ehrungsregel_id, funktion_id)."
 Ehrung,funktion_id,FK,nein,,intern,"→ Funktion, nur bei Funktionsjubiläen."
 Ehrung,faellig_jahr,Ganzzahl,ja,,intern,"Jahr, in dem die Stufe erreicht wurde."
 Ehrung,status,Auswahl,ja,ehrung_status,intern,"fällig, verliehen, verschoben oder abgelehnt."
@@ -261,17 +268,24 @@ Ehrung,version,Ganzzahl,auto,,intern,"Zähler für optimistische Sperre, +1 je �
 Ehrung,geaendert_am,Zeitpunkt,auto,,intern,Letzte Änderung. Nur vom Skript. (V1)
 Ehrung,geaendert_von,Text,auto,,intern,E-Mail des Bearbeiters. Nur vom Skript. (V1)
 Benutzer,benutzer_id,Ganzzahl,PK,,verwaltung,Vom Skript vergeben.
-Benutzer,email,Text,ja,,verwaltung,Google-Konto. Grundlage für Session.getActiveUser().getEmail().
+Benutzer,email,Text,ja,,verwaltung,Google-Konto (eindeutig). Grundlage für Session.getActiveUser().getEmail().
 Benutzer,name,Text,nein,,verwaltung,Klartextname für Anzeige und Protokoll.
-Benutzer,rolle,Auswahl,ja,rolle,verwaltung,Bestimmt Zeilen- und Feldsicht.
-Benutzer,abteilung_id,FK,nein,,verwaltung,→ Abteilung. Nur bei Abteilungsleiter: der Sichtbereich.
 Benutzer,mitglied_id,FK,nein,,verwaltung,"→ Mitglied, falls der Benutzer selbst Mitglied ist."
-Benutzer,aktiv,ja/nein,ja,ja_nein,verwaltung,"Zugang entziehen heißt „nein“ setzen, nicht löschen."
+Benutzer,aktiv,ja/nein,ja,ja_nein,verwaltung,"Zugang entziehen heißt „nein“ setzen, nicht löschen — sperrt sofort alle Rollen."
 Benutzer,angelegt_am,Datum,nein,,verwaltung,—
 Benutzer,bemerkung,Langtext,nein,,verwaltung,—
 Benutzer,version,Ganzzahl,auto,,verwaltung,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
 Benutzer,geaendert_am,Zeitpunkt,auto,,verwaltung,Letzte Änderung. Nur vom Skript. (V1)
 Benutzer,geaendert_von,Text,auto,,verwaltung,E-Mail des Bearbeiters. Nur vom Skript. (V1)
+Benutzerrolle,benutzerrolle_id,Ganzzahl,PK,,verwaltung,Vom Skript vergeben.
+Benutzerrolle,benutzer_id,FK,ja,,verwaltung,→ Benutzer.
+Benutzerrolle,rolle,Auswahl,ja,rolle,verwaltung,Bestimmt Zeilen- und Feldsicht.
+Benutzerrolle,abteilung_id,FK,nein,,verwaltung,→ Abteilung. Nur bei Abteilungsleiter: der Sichtbereich.
+Benutzerrolle,aktiv,ja/nein,ja,ja_nein,verwaltung,"Einzelne Rolle entziehen heißt „nein“ setzen, nicht löschen."
+Benutzerrolle,bemerkung,Langtext,nein,,verwaltung,—
+Benutzerrolle,version,Ganzzahl,auto,,verwaltung,"Zähler für optimistische Sperre, +1 je Änderung. Nur vom Skript. (V1)"
+Benutzerrolle,geaendert_am,Zeitpunkt,auto,,verwaltung,Letzte Änderung. Nur vom Skript. (V1)
+Benutzerrolle,geaendert_von,Text,auto,,verwaltung,E-Mail des Bearbeiters. Nur vom Skript. (V1)
 Einwilligung,einwilligung_id,Ganzzahl,PK,,kontakt,Vom Skript vergeben.
 Einwilligung,mitglied_id,FK,ja,,kontakt,→ Mitglied.
 Einwilligung,art,Auswahl,ja,einwilligung_art,kontakt,Wofür die Einwilligung gilt.
@@ -384,6 +398,7 @@ Vorlage,geaendert_von,Text,auto,,intern,E-Mail des Bearbeiters. Nur vom Skript. 
 Anschreiben,anschreiben_id,Ganzzahl,PK,,finanz,Vom Skript vergeben.
 Anschreiben,mitglied_id,FK,nein,,finanz,→ Mitglied (Empfänger).
 Anschreiben,beitragskonto_id,FK,nein,,finanz,→ Beitragskonto (z. B. bei Rechnung/Mahnung an den Zahler).
+Anschreiben,sollstellung_id,FK,nein,,finanz,"→ Sollstellung (z. B. bei Rechnung, Mahnung oder SEPA-Vorabinformation)."
 Anschreiben,vorlage_id,FK,nein,,finanz,"→ Vorlage, aus der das Schreiben erzeugt wurde."
 Anschreiben,anlass,Auswahl,ja,vorlage_anlass,finanz,Anlass zum Zeitpunkt der Erstellung.
 Anschreiben,datum,Datum,ja,,finanz,Briefdatum.

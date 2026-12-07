@@ -86,6 +86,18 @@ function apiDatenschutzProtokollBereinigen() {
   });
 }
 
+function apiDatenschutzArchivVorschau(jahr) {
+  return Api.ausfuehren('apiDatenschutzArchivVorschau', 'datenschutz_bearbeiten', function (ktx) {
+    return Datenschutz.archivVorschau(ktx, jahr);
+  });
+}
+
+function apiDatenschutzArchivBereinigen(jahr, quittung) {
+  return Api.ausfuehren('apiDatenschutzArchivBereinigen', 'datenschutz_bearbeiten', function (ktx) {
+    return Datenschutz.archivBereinigen(ktx, jahr, quittung);
+  });
+}
+
 /** Zeit-Trigger (z. B. monatlich): Protokollwerte nach Frist leeren. Nur als Funktionskonto. */
 function protokollBereinigenTrigger() {
   try {

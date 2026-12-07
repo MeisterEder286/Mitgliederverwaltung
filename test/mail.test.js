@@ -46,9 +46,8 @@ function mitKonfig(tabs, werte) {
 const AN = { mail_aktiv: 'ja', mail_antwort_an: 'verwaltung@tsv-ergoldsbach.de', mail_antwort_an_finanzen: 'kassier@tsv-ergoldsbach.de' };
 
 function als(rolle, tabs, fakeOpt) {
-  const b = V.tabs.Benutzer, kb = b[0];
-  const z = b.slice(1).find(r => r[kb.indexOf('rolle')] === rolle);
-  const f = erzeugeFakes(Object.assign({ tabs: tabs || V.tabs, email: z[kb.indexOf('email')] }, fakeOpt || {}));
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes(Object.assign({ tabs: tabs || V.tabs, email: emailFuerRolle(V.tabs, rolle) }, fakeOpt || {}));
   const g = ladeProjekt(f.globale);
   const obj = tab => { const d = f.daten(tab); return d.slice(1).map(r => Object.fromEntries(d[0].map((h, i) => [h, r[i]]))); };
   const alleTabs = () => { const t = {}; Object.keys(V.tabs).forEach(n => { t[n] = f.daten(n).map(r => r.slice()); }); return t; };
@@ -199,10 +198,15 @@ test('Teilfehlschlag: andere werden gesendet, fehlgeschlagene erneut senden; ohn
   // bereits gesendete dürfen nicht erneut gesendet werden
   const gesendet = u.obj('Anschreiben').find(z => z.mail_status === 'gesendet');
   fehler(u.g.apiMailErneutSenden([gesendet.anschreiben_id]), 'fachlich');
-  // neuer Lauf ohne Störung
+  // doppelte IDs dürfen nur einmal gesendet werden; > 500 IDs und ungültige IDs werden klar abgewiesen
+  const zuViele = Array.from({ length: 501 }, (_, idx) => idx + 1);
+  fehler(u.g.apiMailErneutSenden(zuViele), 'fachlich');
+  fehler(u.g.apiMailErneutSenden([1.5, Infinity]), 'fachlich');
+  // neuer Lauf ohne Störung (mit doppelter ID → nur 1 Versand)
   const u2 = als('Mitgliederverwalter', u.alleTabs());
-  const r2 = ok(u2.g.apiMailErneutSenden([fehl[0].anschreiben_id]));
+  const r2 = ok(u2.g.apiMailErneutSenden([fehl[0].anschreiben_id, fehl[0].anschreiben_id]));
   assert.strictEqual(r2.gesendet, 1);
+  assert.strictEqual(u2.f.mails.length, 1);
   assert.strictEqual(u2.f.mails[0].to, ms[1].email);
   assert.match(u2.f.mails[0].body, /Kündigung/);
   assert.strictEqual(u2.obj('Anschreiben').find(z => z.anschreiben_id === fehl[0].anschreiben_id).mail_status, 'gesendet');
@@ -282,28 +286,50 @@ test('Postausgang: Umstellung auf Einzelbeitrag mit Elternkonto → Rückfrage Z
   const o = tab => t[tab].slice(1).map(r => Object.fromEntries(t[tab][0].map((h, i) => [h, r[i]])));
   const konten = Object.fromEntries(o('Beitragskonto').map(k => [k.beitragskonto_id, k]));
   const mitglieder = Object.fromEntries(o('Mitglied').map(m => [m.mitglied_id, m]));
-  const kind = o('Mitglied').find(m => m.status === 'aktiv' && m.beitragsgemeinschaft_id && konten[m.beitragskonto_id] &&
-    konten[m.beitragskonto_id].kontoinhaber_mitglied_id && konten[m.beitragskonto_id].kontoinhaber_mitglied_id !== m.mitglied_id &&
-    (mitglieder[konten[m.beitragskonto_id].kontoinhaber_mitglied_id] || {}).email);
-  assert.ok(kind, 'Testdaten: Kind über Elternkonto');
-  const inhaber = mitglieder[konten[kind.beitragskonto_id].kontoinhaber_mitglied_id];
-  const mk = t.Mitglied[0];
-  const zeile = t.Mitglied.find(r => r[mk.indexOf('mitglied_id')] === kind.mitglied_id);
-  zeile[mk.indexOf('beitragsgemeinschaft_id')] = '';
-  zeile[mk.indexOf('beitragsart_id')] = o('Beitragsart')[0].beitragsart_id;
+  const arten = Object.fromEntries(o('Beitragsart').map(a => [a.beitragsart_id, a]));
+  const verhaeltnisse = Object.fromEntries(o('Beitragsverhaeltnis').map(v => [v.verhaeltnis_id, v]));
+  const kindZuordnung = o('Beitragszuordnung').find(z => {
+    if (z.gueltig_bis) return false;
+    const m = mitglieder[z.mitglied_id];
+    const v = verhaeltnisse[z.verhaeltnis_id];
+    const a = v && arten[v.beitragsart_id];
+    const k = v && konten[v.beitragskonto_id];
+    return m && m.status === 'aktiv' && a && a.typ !== 'einzel' && k &&
+      k.kontoinhaber_mitglied_id && k.kontoinhaber_mitglied_id !== m.mitglied_id &&
+      (mitglieder[k.kontoinhaber_mitglied_id] || {}).email;
+  });
+  assert.ok(kindZuordnung, 'Testdaten: Kind über Elternkonto');
+  const kind = mitglieder[kindZuordnung.mitglied_id];
+  const altV = verhaeltnisse[kindZuordnung.verhaeltnis_id];
+  const inhaber = mitglieder[konten[altV.beitragskonto_id].kontoinhaber_mitglied_id];
+  const einzelArt = o('Beitragsart').find(a => a.typ === 'einzel');
+  const wirksam = (new Date().getFullYear() + 1) + '-01-01';
+  const bzk = t.Beitragszuordnung[0];
+  const altZ = t.Beitragszuordnung.find(r => r[bzk.indexOf('zuordnung_id')] === kindZuordnung.zuordnung_id);
+  altZ[bzk.indexOf('gueltig_bis')] = isoZuSerial(heute(-3));
+  const bvk = t.Beitragsverhaeltnis[0];
+  const neueVId = Math.max(...o('Beitragsverhaeltnis').map(v => Number(v.verhaeltnis_id))) + 1;
+  t.Beitragsverhaeltnis.push(bvk.map(h => ({ verhaeltnis_id: neueVId, beitragsart_id: einzelArt.beitragsart_id,
+    beitragskonto_id: altV.beitragskonto_id, gueltig_von: isoZuSerial(heute(-2)), gueltig_bis: '', version: 1 })[h] ?? ''));
+  const neueZId = Math.max(...o('Beitragszuordnung').map(z => Number(z.zuordnung_id))) + 1;
+  t.Beitragszuordnung.push(bzk.map(h => ({ zuordnung_id: neueZId, verhaeltnis_id: neueVId, mitglied_id: kind.mitglied_id,
+    rolle: 'einzel', gueltig_von: isoZuSerial(heute(-2)), gueltig_bis: '', version: 1 })[h] ?? ''));
   const pk = t._Protokoll[0];
   t._Protokoll.push(pk.map(h => ({ protokoll_id: t._Protokoll.length, zeitpunkt: isoZuSerial(heute(-2) + 'T10:00:00'), benutzer_email: 'mv@tsv-ergoldsbach.de',
-    aktion: 'geändert', tabelle: 'Mitglied', datensatz_id: String(kind.mitglied_id), feld: 'beitragsgemeinschaft_id', alt_wert: String(kind.beitragsgemeinschaft_id),
-    neu_wert: '', kommentar: 'Umstellung auf Einzelbeitrag zum ' + (new Date().getFullYear() + 1) + '-01-01', bereinigt_am: '' })[h]));
+    aktion: 'beendet', tabelle: 'Beitragszuordnung', datensatz_id: String(kindZuordnung.zuordnung_id), feld: '', alt_wert: '',
+    neu_wert: '', kommentar: 'Umstellung auf Einzelbeitrag zum ' + wirksam, bereinigt_am: '' })[h]));
   const u = als('Mitgliederverwalter', t);
   const v = ok(u.g.apiMailVorschlaege());
   const g = v.gruppen.find(x => x.id === 'rueckfrage');
   assert.ok(g && g.auswahl.mitglied_ids.includes(kind.mitglied_id), 'Rückfrage-Vorschlag fehlt');
   assert.strictEqual(g.anlass, 'Rückfrage Zahler');
-  assert.strictEqual(g.zusatz.wirksam, (new Date().getFullYear() + 1) + '-01-01');
+  assert.strictEqual(g.zusatz.wirksam, wirksam);
   // eigenes Konto → kein Vorschlag
+  const verhJetzt = Object.fromEntries(o('Beitragsverhaeltnis').map(x => [x.verhaeltnis_id, x]));
   assert.ok(!(v.gruppen.find(x => x.id === 'rueckfrage').auswahl.mitglied_ids.some(id => {
-    const m = mitglieder[id]; return konten[m.beitragskonto_id].kontoinhaber_mitglied_id === id;
+    const z = o('Beitragszuordnung').find(x => x.mitglied_id === id && !x.gueltig_bis);
+    const k = z && verhJetzt[z.verhaeltnis_id] && konten[verhJetzt[z.verhaeltnis_id].beitragskonto_id];
+    return k && k.kontoinhaber_mitglied_id === id;
   })));
   const vid = vorlageId(u, 'Rückfrage Zahler');
   const vs = ok(u.g.apiKorrespondenzVorschau(vid, { mitglied_ids: [kind.mitglied_id] }, g.zusatz));

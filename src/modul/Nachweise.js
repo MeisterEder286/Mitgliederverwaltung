@@ -19,7 +19,7 @@
  */
 var NachweiseModul = (function () {
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   function funktionsText(f, arten, abteilungen) {
     var a = arten[f.funktionsart_id] || {};
@@ -27,9 +27,9 @@ var NachweiseModul = (function () {
     return (a.bezeichnung || 'Funktion') + (ab ? ' ' + ab.bezeichnung : '') + (f.zusatz ? ' (' + f.zusatz + ')' : '');
   }
 
-  /** Übersicht für ktx (Sichtkreis beachtet). */
+  /** Übersicht für ktx (Sichtkreis beachtet – bei Mehrfachrollen strikt für Sichtklasse hochsensibel, A-08). */
   function uebersicht(ktx) {
-    var bd = Bereichsdaten.fuer(ktx);
+    var bd = Bereichsdaten.fuer(ktx, { sichtklasse: 'hochsensibel' });
     var d = bd.daten;
     var u = Fristen.uebersicht(d, bd.heute, bd.konfig);
     var mitglieder = Bereichsdaten.index(d.Mitglied, 'mitglied_id');
@@ -97,6 +97,7 @@ var NachweiseModul = (function () {
     if (!id) throw Fehler.fachlich('Bitte Eingaben prüfen.', [{ feld: 'mitglied_id', meldung: 'Bitte eine Person wählen.' }]);
     return DB.mitSperre(function () {
       Snapshot.pruefeMitglied(ktx, id);
+      Snapshot.pruefeZeile(ktx, 'Qualifikation', { mitglied_id: id });
       var basis = Snapshot.basis();
       var art = Bereichsdaten.index(basis.tabs.Qualifikationsart, 'qualifikationsart_id')[Number(eingabe.qualifikationsart_id)];
       var istFz = !!art && art.kategorie === 'Führungszeugnis';
@@ -180,7 +181,7 @@ var NachweiseModul = (function () {
 
   /** wiedervorlage_am und zu_loeschen_ab aller FZ-Vermerke neu berechnen (z. B. nach Funktionsende). Nur Zeilensicht „alle“. */
   function fristenAktualisieren(ktx) {
-    if (!Rechte.zeilenSicht(ktx).alle) throw Fehler.keinZugriff();
+    if (!Rechte.zeilenSichtFuerAktion(ktx, 'qualifikation_erfassen').alle) throw Fehler.keinZugriff();
     return DB.mitSperre(function () {
       var basis = Snapshot.basis();
       var h = heute();

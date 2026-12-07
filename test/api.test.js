@@ -40,8 +40,14 @@ function umgebung({ email = 'al@tsv.de', effektiv = 'owner@tsv.de', benutzer } =
     CacheService: { getScriptCache: () => cache }
   });
   g.DB = {
-    lese: (tabs) => { leseAufrufe++; sheets++; return tabs.includes('Benutzer') ? { Benutzer: benutzer || [
-      { email: 'al@tsv.de', rolle: 'Abteilungsleiter', abteilung_id: 1, aktiv: true }] } : { _Messung: [] }; },
+    lese: (tabs) => {
+      leseAufrufe++; sheets++;
+      if (!tabs.includes('Benutzer')) return { _Messung: [] };
+      const bListe = benutzer || [{ benutzer_id: 1, email: 'al@tsv.de', rolle: 'Abteilungsleiter', abteilung_id: 1, aktiv: true }];
+      const bOut = bListe.map((b, i) => ({ benutzer_id: b.benutzer_id || (i + 1), email: b.email, name: b.name || null, aktiv: b.aktiv }));
+      const rOut = bListe.map((b, i) => ({ benutzerrolle_id: i + 1, benutzer_id: b.benutzer_id || (i + 1), rolle: b.rolle, abteilung_id: b.abteilung_id || null, aktiv: b.aktiv }));
+      return { Benutzer: bOut, Benutzerrolle: rOut };
+    },
     blatt: (tab) => (tab === '_Protokoll' ? protokoll : messungBlatt),
     kopf: (b) => { sheets += 2; return b.getRange(1, 1, 1, b.getLastColumn()).getValues()[0].map(String); },
     jetzt: () => '2026-10-25T12:00:00',
@@ -219,6 +225,63 @@ test('Protokoll: fortlaufende IDs, ein Schreibzugriff, Kürzung und Formelschutz
   assert.equal(d[2][8].length, 500);
   assert.equal(d[3][7], '');
   assert.equal(u.g.Protokoll.schreibe(ktx, []), 0);
+});
+
+test('A-09 (H5): Protokoll maskiert IBAN, iban_vorher und BIC automatisch', () => {
+  const u = umgebung();
+  const ktx = { email: 'mv@tsv.de' };
+  u.g.Protokoll.schreibe(ktx, u.g.Protokoll.ausDiff('Beitragskonto', 7, [
+    { feld: 'iban', alt: 'DE89370400440532013000', neu: 'DE22740500000012345678' },
+    { feld: 'iban_vorher', alt: null, neu: 'DE89370400440532013000' },
+    { feld: 'bic', alt: 'COBADEFFXXX', neu: 'BYLADEM1ERG' }
+  ]));
+  const d = u.protokoll.daten.slice(1);
+  assert.equal(d[0][7], 'DE89 •••• •••• 3000');
+  assert.equal(d[0][8], 'DE22 •••• •••• 5678');
+  assert.equal(d[1][8], 'DE89 •••• •••• 3000');
+  assert.equal(d[2][7], '••••');
+  assert.equal(d[2][8], '••••');
+  assert.ok(!JSON.stringify(d).includes('37040044053201'), 'keine Klartext-IBAN im Protokoll');
+  assert.ok(!JSON.stringify(d).includes('COBADEFFXXX'), 'kein Klartext-BIC im Protokoll');
+});
+
+test('A-10: protokoll_id bleibt nach Entfernen alter Zeilen über _Konfig.protokoll_id_naechste streng monoton steigend', () => {
+  const { erzeugeFakes } = require('./hilfe/gas-fakes');
+  const { erzeugeVerein } = require('./daten/generator');
+  const f = erzeugeFakes({ tabs: erzeugeVerein({ mitglieder: 10 }).tabs, email: 'verwaltung@tsv-ergoldsbach.de', eigentuemer: 'verwaltung@tsv-ergoldsbach.de' });
+  const g = ladeProjekt(Object.assign({}, f.globale, { __protokollNachgelagert: true }));
+  const ktx = { email: 'verwaltung@tsv-ergoldsbach.de' };
+
+  // 3 Einträge nachgelagert schreiben und übertragen
+  g.Protokoll.schreibe(ktx, [
+    { aktion: 'angelegt', tabelle: 'Mitglied', datensatz_id: 1 },
+    { aktion: 'geändert', tabelle: 'Mitglied', datensatz_id: 1, feld: 'ort', alt_wert: 'A', neu_wert: 'B' },
+    { aktion: 'geändert', tabelle: 'Mitglied', datensatz_id: 1, feld: 'ort', alt_wert: 'B', neu_wert: 'C' }
+  ]);
+  g.Protokoll.nachtragen();
+  const idsVorher = f.daten('_Protokoll').slice(1).map(z => Number(z[0]));
+  const maxVorher = Math.max(...idsVorher);
+  assert.ok(idsVorher.length >= 3);
+
+  // Alle bisherigen Protokollzeilen entfernen (Blatt ist danach leer)
+  g.DB.mitSperre(() => {
+    const b = g.DB.blatt('_Protokoll');
+    const letzte = b.getLastRow();
+    const zeilen = [];
+    for (let r = 2; r <= letzte; r++) zeilen.push(r);
+    g.DB.zeilenEntfernen(b, zeilen);
+  });
+  assert.equal(f.daten('_Protokoll').length, 1, 'nur noch Kopfzeile im Blatt');
+
+  // Neue Einträge (auch nachgelagert in einer frischen Instanz) müssen streng > maxVorher sein
+  const g2 = ladeProjekt(Object.assign({}, f.globale, { __protokollNachgelagert: true }));
+  g2.Protokoll.schreibe(ktx, [
+    { aktion: 'angelegt', tabelle: 'Mitglied', datensatz_id: 2 },
+    { aktion: 'geändert', tabelle: 'Mitglied', datensatz_id: 2, feld: 'ort', alt_wert: 'X', neu_wert: 'Y' }
+  ]);
+  g2.Protokoll.nachtragen();
+  const idsNachher = f.daten('_Protokoll').slice(1).map(z => Number(z[0]));
+  assert.deepEqual(idsNachher, [maxVorher + 1, maxVorher + 2]);
 });
 
 test('nurFunktionskonto: nur wenn aktiver = effektiver Nutzer', () => {

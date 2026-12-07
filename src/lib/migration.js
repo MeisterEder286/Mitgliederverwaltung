@@ -3,7 +3,7 @@
  *
  * Zweck:      Einmalige Übernahme. Aus jeder Daten16-Zeile entstehen Mitglied, Mitgliedschaftszeitraum(e),
  *             Abteilungszugehörigkeiten; aus dem Feld „Zahler“ (= MitglNr des Zahlers) entstehen Beitragskonten und
- *             – nach der Heuristik aus dem Übergabe-Dokument §6 – Beitragsgemeinschaften; „Zahlung = NG“ wird zur
+ *             – nach der Heuristik aus dem Übergabe-Dokument §6 – Beitragsverhältnisse und Beitragszuordnungen; „Zahlung = NG“ wird zur
  *             Sollstellung mit Status ruecklastschrift. Alles, was nicht eindeutig ist, landet in der PRÜFLISTE –
  *             es wird nicht geraten.
  * Datenquelle: Zeilen als Objekte (Kopfzeile des CSV-Exports als Schlüssel). Aufruf lokal über
@@ -236,10 +236,11 @@ var Migration = (function () {
     var heute = optionen.stichtag || new Date().toISOString().slice(0, 10);
     var jahr = Number(optionen.beitragsjahr || heute.slice(0, 4));
     var abteilungen = optionen.abteilungen || [];      // [{ abteilung_id, bezeichnung, blsv_sportart }]
-    // Gemeinschaftstarife (Familie/Ehepaar) sind nie Einzelbeitrag, ihr Betrag ist aber eine bekannte Pauschale
-    var beitragsarten = (optionen.beitragsarten || []).filter(function (a) { return a.aktiv !== false && !a.als_gemeinschaft; });
-    var gemeinschaftsBetraege = (optionen.beitragsarten || []).filter(function (a) { return a.aktiv !== false && a.als_gemeinschaft; })
-      .map(function (a) { return Number(a.betrag); });
+    // Kombitarife (Familie/Ehegatten) sind nie Einzelbeitrag, ihr Betrag ist aber eine bekannte Pauschale
+    function istKombiArt(a) { return !!(a && (a.typ === 'familie' || a.typ === 'ehegatten')); }
+    var beitragsarten = (optionen.beitragsarten || []).filter(function (a) { return a.aktiv !== false && !istKombiArt(a); });
+    var kombiArten = (optionen.beitragsarten || []).filter(function (a) { return a.aktiv !== false && istKombiArt(a); });
+    var kombiBetraege = kombiArten.map(function (a) { return Number(a.betrag); });
     var pauschalen = (optionen.pauschalbetraege || []).map(Number);
     var muster = optionen.mandatsreferenzMuster || 'TSV-{jahr}-{mitglnr}';
     var pruefliste = [];
@@ -391,7 +392,6 @@ var Migration = (function () {
         telefon: rufnummer(wert(z, 'telefon')), handy: rufnummer(wert(z, 'handy')), email: mail.wert,
         versandart: mail.wert ? 'E-Mail' : 'Post', adresse_ungueltig: false, adresse_ungueltig_am: null,
         ehrenmitglied: false, ehrenmitglied_seit: null, nur_funktionstraeger: false, sterbedatum: null, status: null,
-        beitragsart_id: null, beitragskonto_id: null, beitragsgemeinschaft_id: null,
         vertreter_mitglied_id: null, vertreter_name: null, vertreter_kontakt: null,
         bemerkung: text(wert(z, 'bemerkung')), geaendert_am: arbeit ? arbeit + 'T00:00:00' : null, geaendert_von: 'migration',
         verarbeitung_eingeschraenkt: false, sperre_grund: null, loeschbar_ab: null, anonymisiert: false, anonymisiert_am: null, version: 1
@@ -435,15 +435,39 @@ var Migration = (function () {
     });
     // Zahler gehört immer zu seinem Cluster (auch wenn er selbst anderswo zahlt, steht er dort zusätzlich als Inhaber)
 
-    var konten = [], gemeinschaften = [], sollstellungen = [];
-    var nextKonto = 1, nextGem = 1, nextSoll = 1;
+    var konten = [], verhaeltnisse = [], zuordnungen = [], sollstellungen = [];
+    var nextKonto = 1, nextVerh = 1, nextZuord = 1, nextSoll = 1;
     var referenzen = {};
     var maxEinzel = beitragsarten.reduce(function (m, a) { return Math.max(m, Number(a.betrag) || 0); }, 0);
     function istPauschale(b) {
       if (b === null || b === 0) return false;
       if (pauschalen.length) return pauschalen.indexOf(b) >= 0;
-      if (gemeinschaftsBetraege.indexOf(b) >= 0) return true;
+      if (kombiBetraege.indexOf(b) >= 0) return true;
       return maxEinzel > 0 && b > maxEinzel && !beitragsarten.some(function (a) { return Number(a.betrag) === b; });
+    }
+    function kombiArtFuer(b, istEhepaar) {
+      var zielTyp = istEhepaar ? 'ehegatten' : 'familie';
+      var nachBetrag = kombiArten.filter(function (a) { return Number(a.betrag) === b; });
+      var exakt = nachBetrag.filter(function (a) { return a.typ === zielTyp; })[0];
+      if (exakt) return exakt;
+      if (nachBetrag.length === 1) return nachBetrag[0];
+      return kombiArten.filter(function (a) { return a.typ === zielTyp; })[0] || kombiArten[0] || null;
+    }
+    function legeEinzelAn(x, artId, kontoId) {
+      var von = x.eintritt || heute;
+      var v = {
+        verhaeltnis_id: nextVerh++, beitragsart_id: artId, beitragskonto_id: kontoId,
+        bezeichnung: null, sonderbetrag: null, gueltig_von: von, gueltig_bis: null,
+        bemerkung: null, version: 1, geaendert_am: null, geaendert_von: 'migration'
+      };
+      verhaeltnisse.push(v);
+      zuordnungen.push({
+        zuordnung_id: nextZuord++, verhaeltnis_id: v.verhaeltnis_id, mitglied_id: x.id,
+        rolle: 'einzel', gueltig_von: von, gueltig_bis: null,
+        bemerkung: null, version: 1, geaendert_am: null, geaendert_von: 'migration'
+      });
+      x.verhaeltnisId = v.verhaeltnis_id;
+      x.beitragsartId = artId;
     }
     function beitragsartFuer(p) {
       var passend = beitragsarten.filter(function (a) { return Number(a.betrag) === p.beitrag; });
@@ -507,7 +531,7 @@ var Migration = (function () {
         aktiv: aktive.length > 0, bemerkung: c.personen.length > 1 ? 'Migration: Zahler-Cluster ' + zahler.mitglnr + ' (' + c.personen.length + ' Personen)' : null,
         version: 1, geaendert_am: null, geaendert_von: 'migration'
       });
-      c.personen.forEach(function (p) { p.m.beitragskonto_id = kontoId; });
+      c.personen.forEach(function (p) { p.kontoId = kontoId; });
       c.konto = konten[konten.length - 1];
 
       // Waise: Zahler nicht mehr aktiv, Abhängige schon
@@ -515,83 +539,102 @@ var Migration = (function () {
         pruefe('zahler_ausgetreten', 'fehler', zahler, 'Zahler ist ' + (zahler.m.status || 'nicht aktiv') + ', ' + aktive.length + ' aktive Person(en) zahlen weiter über sein Konto.', 'Neuen Zahler mit Mandat bestimmen, Selbstzahler oder Austritt (Übergabe §4)');
       }
 
-      // ---- 4. Gemeinschaft oder nur gemeinsames Konto (Übergabe §6)
+      // ---- 4. Kombi-Beitragsverhältnis oder Einzel-Beitragsverhältnisse auf gemeinsamem Konto (Übergabe §6)
       var pauschal = aktive.filter(function (p) { return istPauschale(p.beitrag); });
       var ohne = aktive.filter(function (p) { return p.beitrag === null || p.beitrag === 0; });
       var mitEigenem = aktive.filter(function (p) { return p.beitrag !== null && p.beitrag > 0 && !istPauschale(p.beitrag); });
       if (pauschal.length === 1 && ohne.length >= 1) {
         var pz = pauschal[0];
         var glieder = [pz].concat(ohne);
-        var g = { beitragsgemeinschaft_id: nextGem++, bezeichnung: (glieder.length === 2 && glieder.every(function (x) { return x.alter === null || x.alter >= 18; }) ? 'Ehepaar ' : 'Familie ') + (pz.nachname || zahler.nachname),
-          festbetrag: pz.beitrag, aktiv: true, bemerkung: 'Migration: Pauschale aus Gesamtbeitrag von ' + pz.mitglnr, version: 1, geaendert_am: null, geaendert_von: 'migration' };
-        gemeinschaften.push(g);
-        glieder.forEach(function (x) { x.m.beitragsgemeinschaft_id = g.beitragsgemeinschaft_id; x.m.beitragsart_id = null; x.m.beitragskonto_id = kontoId; });
-        mitEigenem.forEach(function (x) { x.m.beitragsart_id = beitragsartFuer(x); });
-        if (pz !== zahler && zahler.aktiv) pruefe('cluster_mischfall', 'hinweis', pz, 'Pauschale steht nicht beim Zahler ' + zahler.mitglnr + ' – Gemeinschaft trotzdem gebildet.');
-        zaehler.gemeinschaften = (zaehler.gemeinschaften || 0) + 1;
+        var istEhepaar = glieder.length === 2 && glieder.every(function (x) { return x.alter === null || x.alter >= 18; });
+        var kArt = kombiArtFuer(pz.beitrag, istEhepaar);
+        var bez = (istEhepaar ? 'Ehepaar ' : 'Familie ') + (pz.nachname || zahler.nachname);
+        var von = glieder.map(function (x) { return x.eintritt; }).filter(Boolean).sort()[0] || heute;
+        var sonder = kArt && Number(kArt.betrag) === pz.beitrag ? null : pz.beitrag;
+        var v = {
+          verhaeltnis_id: nextVerh++, beitragsart_id: kArt ? kArt.beitragsart_id : null, beitragskonto_id: kontoId,
+          bezeichnung: bez, sonderbetrag: sonder, gueltig_von: von, gueltig_bis: null,
+          bemerkung: 'Migration: Pauschale aus Gesamtbeitrag von ' + pz.mitglnr,
+          version: 1, geaendert_am: null, geaendert_von: 'migration'
+        };
+        verhaeltnisse.push(v);
+        glieder.forEach(function (x) {
+          var rolle = (!istEhepaar && x.alter !== null && x.alter < 18) ? 'kind' : 'erwachsener';
+          zuordnungen.push({
+            zuordnung_id: nextZuord++, verhaeltnis_id: v.verhaeltnis_id, mitglied_id: x.id,
+            rolle: rolle, gueltig_von: x.eintritt || von, gueltig_bis: null,
+            bemerkung: null, version: 1, geaendert_am: null, geaendert_von: 'migration'
+          });
+          x.verhaeltnisId = v.verhaeltnis_id;
+          x.beitragsartId = v.beitragsart_id;
+        });
+        mitEigenem.forEach(function (x) {
+          var artId = beitragsartFuer(x);
+          if (artId) legeEinzelAn(x, artId, kontoId);
+        });
+        if (pz !== zahler && zahler.aktiv) pruefe('cluster_mischfall', 'hinweis', pz, 'Pauschale steht nicht beim Zahler ' + zahler.mitglnr + ' – Kombi-Beitragsverhältnis trotzdem gebildet.');
+        zaehler.kombi = (zaehler.kombi || 0) + 1;
       } else {
         if (pauschal.length > 1) {
-          pruefe('cluster_mischfall', 'warnung', zahler, 'Mehrere Pauschalen im Konto-Cluster (' + pauschal.map(function (x) { return x.mitglnr; }).join(', ') + ') – keine Gemeinschaft gebildet.', 'Gemeinschaft(en) von Hand anlegen');
+          pruefe('cluster_mischfall', 'warnung', zahler, 'Mehrere Pauschalen im Konto-Cluster (' + pauschal.map(function (x) { return x.mitglnr; }).join(', ') + ') – kein Kombi-Beitragsverhältnis gebildet.', 'Beitragsverhältnis(se) von Hand anlegen');
         } else if (pauschal.length === 1 && !ohne.length) {
-          pruefe('cluster_mischfall', 'warnung', pauschal[0], 'Pauschale ' + pauschal[0].beitrag.toFixed(2).replace('.', ',') + ' €, aber niemand im Cluster ohne eigenen Beitrag – keine Gemeinschaft gebildet.', 'Beitrag prüfen');
+          pruefe('cluster_mischfall', 'warnung', pauschal[0], 'Pauschale ' + pauschal[0].beitrag.toFixed(2).replace('.', ',') + ' €, aber niemand im Cluster ohne eigenen Beitrag – kein Kombi-Beitragsverhältnis gebildet.', 'Beitrag prüfen');
         } else if (!pauschal.length && ohne.length && aktive.length > 1) {
-          pruefe('cluster_mischfall', 'warnung', zahler, ohne.length + ' Person(en) ohne Beitrag auf dem Konto, aber keine Pauschale erkennbar.', 'Pauschalbeträge über --pauschalen angeben oder Gemeinschaft von Hand anlegen');
+          pruefe('cluster_mischfall', 'warnung', zahler, ohne.length + ' Person(en) ohne Beitrag auf dem Konto, aber keine Pauschale erkennbar.', 'Pauschalbeträge über --pauschalen angeben oder Beitragsverhältnis von Hand anlegen');
         }
         aktive.forEach(function (x) {
           if (x.beitrag === null || x.beitrag === 0) {
-            if (aktive.length === 1 || !(pauschal.length > 1 || (!pauschal.length && ohne.length && aktive.length > 1))) pruefe('ohne_beitrag', 'warnung', x, 'Aktives Mitglied ohne Gesamtbeitrag.', 'Beitragsart zuordnen oder in eine Gemeinschaft aufnehmen');
+            if (aktive.length === 1 || !(pauschal.length > 1 || (!pauschal.length && ohne.length && aktive.length > 1))) pruefe('ohne_beitrag', 'warnung', x, 'Aktives Mitglied ohne Gesamtbeitrag.', 'Beitragsart zuordnen oder in ein Kombi-Beitragsverhältnis aufnehmen');
             return;
           }
           if (istPauschale(x.beitrag)) return;
-          x.m.beitragsart_id = beitragsartFuer(x);
+          var artId = beitragsartFuer(x);
+          if (artId) legeEinzelAn(x, artId, kontoId);
         });
       }
     });
 
-    // Abschlusskontrolle: jedes aktive Mitglied braucht Beitragsart oder Gemeinschaft (Prüfregel aus dem Datenmodell).
+    // Abschlusskontrolle: jedes aktive Mitglied braucht ein Beitragsverhältnis (Prüfregel aus dem Datenmodell).
     // Wer durch einen Mischfall ohne Beitrag bleibt, wird einzeln gemeldet, sofern er noch nicht auf der Liste steht.
     var gemeldetOhne = {};
     pruefliste.forEach(function (x) { if (x.art === 'ohne_beitrag' || x.art === 'beitrag_unbekannt' || x.art === 'beitragsart_mehrdeutig') gemeldetOhne[x.id] = true; });
     personen.forEach(function (p) {
-      if (!p.m || !p.aktiv || p.m.beitragsart_id || p.m.beitragsgemeinschaft_id || gemeldetOhne[p.id]) return;
-      pruefe('ohne_beitrag', 'warnung', p, 'Nach der Übernahme ohne Beitragsart und ohne Gemeinschaft (Konto-Cluster von ' +
-        (nachIdx[p.id] && p.m.beitragskonto_id ? 'Konto ' + p.m.beitragskonto_id : '–') + ').', 'Beitragsart zuordnen oder in eine Gemeinschaft aufnehmen');
+      if (!p.m || !p.aktiv || p.verhaeltnisId || gemeldetOhne[p.id]) return;
+      pruefe('ohne_beitrag', 'warnung', p, 'Nach der Übernahme ohne Beitragsverhältnis (Konto-Cluster von ' +
+        (p.kontoId ? 'Konto ' + p.kontoId : '–') + ').', 'Beitragsart zuordnen oder in ein Kombi-Beitragsverhältnis aufnehmen');
     });
 
     // ---- 5. Zahlung = NG → Sollstellung ruecklastschrift
     var tabs = { Mitglied: mitglieder, Mitgliedschaftszeitraum: zeitraeume, Abteilungszugehoerigkeit: zugehoerigkeiten,
-      Beitragskonto: konten, Beitragsgemeinschaft: gemeinschaften, Sollstellung: sollstellungen };
+      Beitragskonto: konten, Beitragsverhaeltnis: verhaeltnisse, Beitragszuordnung: zuordnungen, Sollstellung: sollstellungen };
     var ngKonten = {};
     personen.forEach(function (p) {
-      if (!p.m) return;
+      if (!p.m || !p.kontoId) return;
       var zahlung = text(wert(p.roh, 'zahlung'));
       if (!zahlung) return;
       if (falte(zahlung) !== 'ng') { pruefe('zahlung_unbekannt', 'hinweis', p, 'Zahlung „' + zahlung + '“ unbekannt (erwartet nur NG) – ignoriert.'); return; }
-      ngKonten[p.m.beitragskonto_id] = ngKonten[p.m.beitragskonto_id] || [];
-      ngKonten[p.m.beitragskonto_id].push(p);
+      ngKonten[p.kontoId] = ngKonten[p.kontoId] || [];
+      ngKonten[p.kontoId].push(p);
     });
+    var artNachId = {};
+    (optionen.beitragsarten || []).forEach(function (a) { artNachId[a.beitragsart_id] = a; });
     Object.keys(ngKonten).forEach(function (kid) {
       kid = Number(kid);
       var soll = null;
       if (typeof Beitrag !== 'undefined' && Beitrag.sollJeKonto) {
         var daten = { Mitglied: mitglieder, Mitgliedschaftszeitraum: zeitraeume, Beitragsart: optionen.beitragsarten || [],
-          Beitragsgemeinschaft: gemeinschaften, Beitragskonto: konten, Sollstellung: [], _Konfig: [] };
+          Beitragsverhaeltnis: verhaeltnisse, Beitragszuordnung: zuordnungen, Beitragskonto: konten, Sollstellung: [], _Konfig: [] };
         try { soll = Beitrag.sollJeKonto(kid, daten, jahr, { konfig: optionen.konfig || {} }).betrag; } catch (e) { soll = null; }
       }
       if (soll === null) {
         soll = 0;
-        var gezaehlt = {};
-        mitglieder.forEach(function (m) {
-          if (m.beitragskonto_id !== kid) return;
-          if (m.beitragsgemeinschaft_id) {
-            if (!gezaehlt[m.beitragsgemeinschaft_id]) {
-              gezaehlt[m.beitragsgemeinschaft_id] = true;
-              gemeinschaften.forEach(function (g) { if (g.beitragsgemeinschaft_id === m.beitragsgemeinschaft_id) soll += Number(g.festbetrag) || 0; });
-            }
-          } else nachIdx[m.mitglied_id] && (soll += nachIdx[m.mitglied_id].beitrag || 0);
+        verhaeltnisse.forEach(function (v) {
+          if (v.beitragskonto_id !== kid) return;
+          if (v.sonderbetrag !== null && v.sonderbetrag !== undefined) soll += Number(v.sonderbetrag) || 0;
+          else if (v.beitragsart_id && artNachId[v.beitragsart_id]) soll += Number(artNachId[v.beitragsart_id].betrag) || 0;
         });
       }
-      sollstellungen.push({ sollstellung_id: nextSoll++, beitragskonto_id: kid, jahr: jahr, soll_betrag: soll, ist_betrag: 0, gebuehr: null,
+      sollstellungen.push({ sollstellung_id: nextSoll++, beitragskonto_id: kid, jahr: jahr, art: 'jahreslauf', soll_betrag: soll, ist_betrag: 0, gebuehr: null,
         status: 'ruecklastschrift', sepa_sequenz: null, einzugsdatum: null, buchungsdatum: null, mahnstufe: 0,
         ruecklastschrift_grund: 'Migration: Daten16.Zahlung = NG (beim Einzug nicht gezahlt)',
         bemerkung: 'Migration – Personen: ' + ngKonten[kid].map(function (p) { return p.mitglnr; }).join(', '), version: 1, geaendert_am: null, geaendert_von: 'migration' });
@@ -606,7 +649,9 @@ var Migration = (function () {
     zaehler.zugehoerigkeiten = zugehoerigkeiten.length;
     zaehler.konten = konten.length;
     zaehler.lastschrift = konten.filter(function (k) { return k.zahlweg === 'Lastschrift'; }).length;
-    zaehler.gemeinschaften = gemeinschaften.length;
+    zaehler.verhaeltnisse = verhaeltnisse.length;
+    zaehler.zuordnungen = zuordnungen.length;
+    zaehler.kombi = zaehler.kombi || 0;
     zaehler.sollstellungen_ng = sollstellungen.length;
     zaehler.pruefliste = { fehler: 0, warnung: 0, hinweis: 0 };
     pruefliste.forEach(function (x) { zaehler.pruefliste[x.schwere]++; });
@@ -619,13 +664,14 @@ var Migration = (function () {
       next_id_Mitgliedschaftszeitraum: maxId(zeitraeume, 'zeitraum_id') + 1,
       next_id_Abteilungszugehoerigkeit: maxId(zugehoerigkeiten, 'zugehoerigkeit_id') + 1,
       next_id_Beitragskonto: maxId(konten, 'beitragskonto_id') + 1,
-      next_id_Beitragsgemeinschaft: maxId(gemeinschaften, 'beitragsgemeinschaft_id') + 1,
+      next_id_Beitragsverhaeltnis: maxId(verhaeltnisse, 'verhaeltnis_id') + 1,
+      next_id_Beitragszuordnung: maxId(zuordnungen, 'zuordnung_id') + 1,
       next_id_Sollstellung: maxId(sollstellungen, 'sollstellung_id') + 1,
       mitgliedsnummer_naechste: String(maxNr + 1)
     };
     var annahmen = [
       'Mandatsreferenz nach Muster „' + muster + '“ ({jahr} = Eintrittsjahr des Zahlers) und Mandatsdatum = Eintrittsdatum des Zahlers – Daten16 enthält KEINE Mandatsspalten. Vor dem Echtlauf mit dem Schema des bisherigen Access-Exports abgleichen (sonst gilt jedes Mandat als neu → FRST bzw. neue Unterschrift).',
-      pauschalen.length ? 'Pauschalbeträge (Gemeinschaft): ' + pauschalen.join(', ') + ' €.' :
+      pauschalen.length ? 'Pauschalbeträge (Kombitarife): ' + pauschalen.join(', ') + ' €.' :
         'Pauschalen erkannt als: Gesamtbeitrag größer als die höchste Einzel-Beitragsart (' + maxEinzel + ' €) und keiner Beitragsart gleich. Besser: --pauschalen mit den echten Beträgen angeben (Rückfrage M8).',
       'Versandart = E-Mail, wenn eine E-Mail-Adresse vorhanden ist, sonst Post.',
       'Abteilung 2–4: Status „aktiv“ (nur für Abteilung 1 gibt es einen Status).',
@@ -637,7 +683,7 @@ var Migration = (function () {
         var c = cluster[k];
         return { konto: c.konto.beitragskonto_id, zahler: c.zahler.mitglnr, inhaber: c.konto.kontoinhaber_name, zahlweg: c.konto.zahlweg,
           personen: c.personen.map(function (p) { return { mitglnr: p.mitglnr, name: [p.nachname, p.vorname].filter(Boolean).join(', '), status: p.m.status,
-            beitrag: p.beitrag, gemeinschaft: p.m.beitragsgemeinschaft_id, beitragsart: p.m.beitragsart_id }; }) };
+            beitrag: p.beitrag, verhaeltnis: p.verhaeltnisId || null, beitragsart: p.beitragsartId || null }; }) };
       }).filter(function (c) { return c.personen.length > 1; }) } };
   }
 

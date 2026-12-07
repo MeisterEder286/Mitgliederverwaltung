@@ -72,13 +72,17 @@ test('Wagner-Fall: Pauschale 180 für Michael, Sabine, Lena; Felix eigener Beitr
   assert.strictEqual(k.zahlweg, 'Lastschrift');
   assert.strictEqual(k.mandatsreferenz, 'TSV-2001-1042');
   assert.strictEqual(k.kontoinhaber_mitglied_id, 1);
-  assert.strictEqual(e.tabs.Beitragsgemeinschaft.length, 1);
-  assert.strictEqual(e.tabs.Beitragsgemeinschaft[0].festbetrag, 180);
+  assert.strictEqual(e.tabs.Beitragsverhaeltnis.length, 2);
+  const kombiV = e.tabs.Beitragsverhaeltnis.find(v => v.beitragsart_id === 4);
+  const einzelV = e.tabs.Beitragsverhaeltnis.find(v => v.beitragsart_id === 1);
+  assert.ok(kombiV && einzelV);
+  assert.strictEqual(g.Beitrag.verhaeltnisBetrag(kombiV, OPT.beitragsarten.find(a => a.beitragsart_id === 4), '2026-10-25'), 180);
   const m = id => e.tabs.Mitglied.find(x => x.mitglied_id === id);
-  [1, 2, 3].forEach(id => assert.strictEqual(m(id).beitragsgemeinschaft_id, 1));
-  assert.strictEqual(m(4).beitragsgemeinschaft_id, null);
-  assert.strictEqual(m(4).beitragsart_id, 1);
-  assert.ok(e.tabs.Mitglied.every(x => x.beitragskonto_id === 1));
+  const zVon = id => e.tabs.Beitragszuordnung.find(x => x.mitglied_id === id);
+  [1, 2, 3].forEach(id => assert.strictEqual(zVon(id).verhaeltnis_id, kombiV.verhaeltnis_id));
+  assert.strictEqual(zVon(4).verhaeltnis_id, einzelV.verhaeltnis_id);
+  assert.strictEqual(zVon(4).rolle, 'einzel');
+  assert.ok(e.tabs.Beitragsverhaeltnis.every(v => v.beitragskonto_id === 1));
   // NG → Sollstellung mit dem Konto-Soll 180 + 100
   assert.strictEqual(e.tabs.Sollstellung.length, 1);
   assert.strictEqual(e.tabs.Sollstellung[0].soll_betrag, 280);
@@ -144,7 +148,7 @@ test('CLI: cp1252-Datei mit Semikolon, Ausgabe lässt sich ins Sheet übernehmen
   s.setup();
   const tabs = {};
   e.datei.getSheets().forEach(b => { tabs[b.getName()] = e.daten(b.getName()).map(z => z.slice()); });
-  ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Beitragskonto', 'Beitragsgemeinschaft', 'Sollstellung'].forEach(tab => {
+  ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Beitragskonto', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Sollstellung'].forEach(tab => {
     const [kopf, ...zeilen] = fs.readFileSync(path.join(aus, tab + '.tsv'), 'utf8').trim().split(/\r?\n/).map(z => z.split('\t'));
     const spalten = Object.fromEntries(s.Schema.TABELLEN[tab].spalten.map(sp => [sp.name, sp]));
     const ziel = tabs[tab][0];
@@ -154,7 +158,9 @@ test('CLI: cp1252-Datei mit Semikolon, Ausgabe lässt sich ins Sheet übernehmen
   const werte = Object.fromEntries(fs.readFileSync(path.join(aus, 'konfig_werte.txt'), 'utf8').trim().split(/\r?\n/).map(z => z.split('\t')));
   tabs._Konfig.forEach(z => { if (werte[z[kk.indexOf('schluessel')]] !== undefined) z[kk.indexOf('wert')] = werte[z[kk.indexOf('schluessel')]]; });
   const bk = tabs.Benutzer[0];
-  tabs.Benutzer.push(bk.map(k => ({ benutzer_id: 1, email: 'mv@tsv-ergoldsbach.de', rolle: 'Mitgliederverwalter', aktiv: 'ja' })[k] ?? ''));
+  tabs.Benutzer.push(bk.map(k => ({ benutzer_id: 1, email: 'mv@tsv-ergoldsbach.de', aktiv: 'ja' })[k] ?? ''));
+  const rk = tabs.Benutzerrolle[0];
+  tabs.Benutzerrolle.push(rk.map(k => ({ benutzerrolle_id: 1, benutzer_id: 1, rolle: 'Mitgliederverwalter', aktiv: 'ja' })[k] ?? ''));
   const f = erzeugeFakes({ tabs, email: 'mv@tsv-ergoldsbach.de', eigentuemer: EIG });
   const app = ladeProjekt(f.globale);
   const start = rein(app.apiStart());

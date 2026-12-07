@@ -4,7 +4,8 @@
  * Zweck:      Nachfolger des Access-Moduls „BeitrittsXmlImportieren“. Ein Antrag = eine XML-Datei mit einem oder
  *             mehreren <Daten16>-Einträgen. Person 1 zahlt selbst, alle weiteren zahlen über Person 1. Daraus wird
  *             geplant: neue Mitglieder (mit NEUER Mitgliedsnummer, höchste vergebene + 1 – keine Lücken), ein
- *             Beitragskonto aus den Bankdaten der Person 1, ggf. eine Beitragsgemeinschaft (Familie/Ehepaar),
+ *             Beitragskonto aus den Bankdaten der Person 1, Beitragsverhältnisse und Beitragszuordnungen (Kombi-
+ *             Verhältnis für Familie/Ehepaar oder Einzel-Verhältnisse),
  *             Mitgliedschaftszeitraum und Abteilungszugehörigkeiten. Dubletten im Bestand werden gemeldet; der
  *             Benutzer entscheidet je Person „neu anlegen“ oder „Wiedereintritt“ (bestehende Nummer).
  * Datenquelle: Der Browser liest die XML-Datei (nur dort, nichts wird gespeichert) und schickt je Person die Felder
@@ -19,7 +20,7 @@
  *   - Mandatsdatum: beim Online-Antrag das Unterschriftsdatum (antrag.unterschrift_am), sonst vorläufig der Eintritt
  *     mit Warnung „bitte prüfen“.
  *   - Online-Antrag „tsv-antrag-2“ (antrag.online, src/lib/antrag2.js): Tarif-Schlüssel → Beitragsart bzw.
- *     Beitragsgemeinschaft (Beitragsart.als_gemeinschaft, Betrag aus den Stammdaten), Abteilungs-Schlüssel →
+ *     Kombi-Beitragsverhältnis (Beitragsart.typ = 'familie' | 'ehegatten', Betrag aus den Stammdaten), Abteilungs-Schlüssel →
  *     Abteilung (online_schluessel), Unterschrift durch Erziehungsberechtigte → Vertretung, Kontoinhaber ohne
  *     Mitgliedschaft → Konto ohne Personenbezug, Einwilligungen → Zeilen in Einwilligung.
  */
@@ -157,43 +158,76 @@ var Beitritt = (function () {
     return r + '-' + n;
   }
 
+  function istKombiArt(a) { return !!(a && (a.typ === 'familie' || a.typ === 'ehegatten')); }
+
+  function eintrittVon(tabs, mitgliedId, stichtag) {
+    var z = (tabs.Mitgliedschaftszeitraum || []).filter(function (x) { return x.mitglied_id === mitgliedId; })[0];
+    return (z && z.eintrittsdatum) || stichtag;
+  }
+
   /**
-   * Tarif des Online-Antrags anwenden (verändert tabs): Gemeinschaftstarif → eine Beitragsgemeinschaft mit dem
-   * Betrag aus den Stammdaten für alle Personen; sonst die Beitragsart für jede Person. Liefert die Anzeige
-   * { schluessel, beitragsart, gemeinschaft } oder null (dann bleibt der Vorschlag nach Alter).
+   * Tarif des Online-Antrags anwenden (verändert tabs): Kombitarif ('familie'|'ehegatten') → ein Kombi-
+   * Beitragsverhältnis mit Rollen ('erwachsener'|'kind') für alle Personen; sonst je Person ein Einzel-
+   * Beitragsverhältnis (rolle = 'einzel'). Liefert die Anzeige { schluessel, beitragsart, verhaeltnis, typ, betrag }
+   * oder null (dann bleibt der Vorschlag nach Alter).
    */
   function tarifAnwenden(online, tabs, kontext, stichtag, warnungen) {
     var arten = (kontext.beitragsarten || []).filter(function (a) {
       return a.aktiv !== false && online.tarif && Antrag2.schluesselListe(a.online_schluessel).indexOf(online.tarif) >= 0;
     });
-    // ohne zugeordneten Tarif: keine Gemeinschaft aus einer Betrags-Heuristik
-    tabs.Beitragsgemeinschaft = [];
-    tabs.Mitglied.forEach(function (mm) { mm.beitragsgemeinschaft_id = null; mm.beitragsart_id = null; });
+    // ohne zugeordneten Tarif: keine Verhältnisse aus einer Betrags-Heuristik
+    tabs.Beitragsverhaeltnis = [];
+    tabs.Beitragszuordnung = [];
     if (!online.tarif) { warnungen.push('Kein Tarif im Online-Antrag – Beitragsart bitte wählen.'); return null; }
     if (arten.length !== 1) {
       warnungen.push(arten.length ? 'Tarif „' + online.tarif + '“ ist mehreren Beitragsarten zugeordnet (' + arten.map(function (a) { return a.bezeichnung; }).join(', ') + ') – bitte eindeutig machen.'
         : 'Tarif „' + online.tarif + '“ ist keiner Beitragsart zugeordnet (Stammdaten → Beitragsart → Schlüssel im Online-Formular) – Beitragsart bitte wählen.');
-      return { schluessel: online.tarif, beitragsart: null, gemeinschaft: null };
+      return { schluessel: online.tarif, beitragsart: null, verhaeltnis: null, typ: null };
     }
     var art = arten[0];
     var betrag = typeof Beitrag !== 'undefined' ? Beitrag.betragAm(art, stichtag) : Number(art.betrag || 0);
-    if (art.als_gemeinschaft) {
+    var kontoId = tabs.Beitragskonto[0] ? tabs.Beitragskonto[0].beitragskonto_id : null;
+    if (istKombiArt(art)) {
       var p1 = tabs.Mitglied[0];
-      tabs.Beitragsgemeinschaft = [{ beitragsgemeinschaft_id: 1, bezeichnung: art.als_gemeinschaft + ' ' + (p1.nachname || ''), beitragsart_id: art.beitragsart_id, festbetrag: betrag,
-        aktiv: true, bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null }];
-      tabs.Mitglied.forEach(function (mm) { mm.beitragsgemeinschaft_id = 1; });
-      if (art.als_gemeinschaft === 'Ehepaar' && tabs.Mitglied.length !== 2) warnungen.push('Ehegattenbeitrag mit ' + tabs.Mitglied.length + ' Person(en) – bitte prüfen.');
+      var bez = (art.typ === 'ehegatten' ? 'Ehepaar ' : 'Familie ') + (p1.nachname || '');
+      var von = eintrittVon(tabs, p1.mitglied_id, stichtag);
+      tabs.Beitragsverhaeltnis = [{
+        verhaeltnis_id: 1, beitragsart_id: art.beitragsart_id, beitragskonto_id: kontoId,
+        bezeichnung: bez, sonderbetrag: null, gueltig_von: von, gueltig_bis: null,
+        bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+      }];
+      tabs.Mitglied.forEach(function (mm, idx) {
+        var alter = typeof Mitgliedschaft !== 'undefined' && mm.geburtsdatum ? Mitgliedschaft.alter(mm.geburtsdatum, stichtag) : null;
+        var istKind = art.typ === 'familie' && ((alter !== null && alter < 18) || (idx > 0 && !!(mm.vertreter_mitglied_id || mm.vertreter_name)));
+        tabs.Beitragszuordnung.push({
+          zuordnung_id: idx + 1, verhaeltnis_id: 1, mitglied_id: mm.mitglied_id,
+          rolle: istKind ? 'kind' : 'erwachsener', gueltig_von: eintrittVon(tabs, mm.mitglied_id, stichtag), gueltig_bis: null,
+          bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+        });
+      });
+      if (art.typ === 'ehegatten' && tabs.Mitglied.length !== 2) warnungen.push('Ehegattenbeitrag mit ' + tabs.Mitglied.length + ' Person(en) – bitte prüfen.');
       if (tabs.Mitglied.length < 2) warnungen.push(art.bezeichnung + ' mit nur einer Person – bitte prüfen.');
-      return { schluessel: online.tarif, beitragsart: art.bezeichnung, gemeinschaft: tabs.Beitragsgemeinschaft[0].bezeichnung, betrag: betrag };
+      return { schluessel: online.tarif, beitragsart: art.bezeichnung, verhaeltnis: bez, typ: art.typ, betrag: betrag };
     }
-    tabs.Mitglied.forEach(function (mm) {
-      mm.beitragsart_id = art.beitragsart_id;
+    tabs.Mitglied.forEach(function (mm, idx) {
+      var von = eintrittVon(tabs, mm.mitglied_id, stichtag);
+      var vid = idx + 1;
+      tabs.Beitragsverhaeltnis.push({
+        verhaeltnis_id: vid, beitragsart_id: art.beitragsart_id, beitragskonto_id: kontoId,
+        bezeichnung: null, sonderbetrag: null, gueltig_von: von, gueltig_bis: null,
+        bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+      });
+      tabs.Beitragszuordnung.push({
+        zuordnung_id: idx + 1, verhaeltnis_id: vid, mitglied_id: mm.mitglied_id,
+        rolle: 'einzel', gueltig_von: von, gueltig_bis: null,
+        bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+      });
       var alter = typeof Mitgliedschaft !== 'undefined' && mm.geburtsdatum ? Mitgliedschaft.alter(mm.geburtsdatum, stichtag) : null;
       if (alter !== null && typeof Beitrag !== 'undefined' && !Beitrag.altersbereichPasst(art, alter)) {
         warnungen.push([mm.nachname, mm.vorname].filter(Boolean).join(', ') + ': Alter ' + alter + ' passt nicht zu „' + art.bezeichnung + '“ – bitte prüfen.');
       }
     });
-    return { schluessel: online.tarif, beitragsart: art.bezeichnung, gemeinschaft: null, betrag: betrag };
+    return { schluessel: online.tarif, beitragsart: art.bezeichnung, verhaeltnis: null, typ: art.typ || 'einzel', betrag: betrag };
   }
 
   /** Ist der Kontoinhaber eine andere Person als die im Antrag? (Name in beiden Schreibweisen verglichen) */
@@ -315,10 +349,16 @@ var Beitritt = (function () {
       if (konto && konto.zahlweg === 'Lastschrift' && !online.bestaetigt.sepa_mandat) warnungen.push('SEPA-Mandat im Formular nicht bestätigt – vor dem ersten Einzug klären.');
       if (online.bemerkung) warnungen.push('Bemerkung im Antrag: ' + online.bemerkung);
     }
-    var gem = tabs.Beitragsgemeinschaft[0] || null;
-    if (gem) gem.bemerkung = (online ? 'Online-Antrag: ' : 'Beitritt aus XML: ') + antrag.datei;
+    tabs.Beitragsverhaeltnis = tabs.Beitragsverhaeltnis || [];
+    tabs.Beitragszuordnung = tabs.Beitragszuordnung || [];
+    var artNachId = {};
+    (kontext.beitragsarten || []).forEach(function (a) { artNachId[a.beitragsart_id] = a; });
+    var kombiVerh = tabs.Beitragsverhaeltnis.filter(function (v) { return istKombiArt(artNachId[v.beitragsart_id]); })[0] || null;
+    if (kombiVerh) kombiVerh.bemerkung = (online ? 'Online-Antrag: ' : 'Beitritt aus XML: ') + antrag.datei;
 
     // Personen nachbearbeiten: Beitragsart nach Alter (falls nichts erkannt), Vertretung für Minderjährige
+    var nextVerhId = tabs.Beitragsverhaeltnis.reduce(function (mx, v) { return Math.max(mx, Number(v.verhaeltnis_id) || 0); }, 0) + 1;
+    var nextZuordId = tabs.Beitragszuordnung.reduce(function (mx, z) { return Math.max(mx, Number(z.zuordnung_id) || 0); }, 0) + 1;
     var ersterErwachsen = null;
     var personen = tabs.Mitglied.map(function (mm, i) {
       var alter = typeof Mitgliedschaft !== 'undefined' ? Mitgliedschaft.alter(mm.geburtsdatum, heute) : null;
@@ -326,12 +366,30 @@ var Beitritt = (function () {
       if (i === 0) ersterErwachsen = alter === null || alter >= 18;
       mm.status = 'aktiv';
       mm.geaendert_von = null; mm.geaendert_am = null;
-      if (!mm.beitragsgemeinschaft_id && !mm.beitragsart_id) {
+      var zuord = tabs.Beitragszuordnung.filter(function (z) { return z.mitglied_id === mm.mitglied_id; })[0] || null;
+      var verh = zuord ? tabs.Beitragsverhaeltnis.filter(function (v) { return v.verhaeltnis_id === zuord.verhaeltnis_id; })[0] || null : null;
+      if (!verh) {
         var passend = (kontext.beitragsarten || []).filter(function (a) {
-          return a.aktiv !== false && !a.als_gemeinschaft && alter !== null && (a.alter_von === null || a.alter_von === undefined || alter >= a.alter_von) &&
+          return a.aktiv !== false && !istKombiArt(a) && alter !== null && (a.alter_von === null || a.alter_von === undefined || alter >= a.alter_von) &&
             (a.alter_bis === null || a.alter_bis === undefined || alter <= a.alter_bis);
         });
-        if (passend.length === 1) { mm.beitragsart_id = passend[0].beitragsart_id; w.push('Beitragsart nach Alter vorgeschlagen: ' + passend[0].bezeichnung + '.'); }
+        if (passend.length === 1) {
+          var von = eintrittVon(tabs, mm.mitglied_id, stichtag);
+          verh = {
+            verhaeltnis_id: nextVerhId++, beitragsart_id: passend[0].beitragsart_id,
+            beitragskonto_id: konto ? konto.beitragskonto_id : null,
+            bezeichnung: null, sonderbetrag: null, gueltig_von: von, gueltig_bis: null,
+            bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+          };
+          zuord = {
+            zuordnung_id: nextZuordId++, verhaeltnis_id: verh.verhaeltnis_id, mitglied_id: mm.mitglied_id,
+            rolle: 'einzel', gueltig_von: von, gueltig_bis: null,
+            bemerkung: null, version: 1, geaendert_am: null, geaendert_von: null
+          };
+          tabs.Beitragsverhaeltnis.push(verh);
+          tabs.Beitragszuordnung.push(zuord);
+          w.push('Beitragsart nach Alter vorgeschlagen: ' + passend[0].bezeichnung + '.');
+        }
       }
       if (i > 0 && alter !== null && alter < 18) {
         if (ersterErwachsen) mm.vertreter_mitglied_id = tabs.Mitglied[0].mitglied_id;
@@ -342,11 +400,16 @@ var Beitritt = (function () {
         else w.push('Unterschrieben von Erziehungsberechtigten, Name fehlt – gesetzliche Vertretung bitte eintragen.');
       }
       if (i === 0 && alter !== null && alter < 18 && !mm.vertreter_name) w.push('Person 1 (Zahler) ist minderjährig – Kontoinhaber/Vertretung prüfen.');
+      if (zuord && verh && (artNachId[verh.beitragsart_id] || {}).typ === 'familie' && i > 0 && (mm.vertreter_mitglied_id || mm.vertreter_name)) {
+        zuord.rolle = 'kind';
+      }
       var dub = dubletten(mm, kontext.bestand || {}, heute);
       return {
         index: i, name: [mm.nachname, mm.vorname].filter(Boolean).join(', '), geburtsdatum: mm.geburtsdatum,
         alter: alter, rolle: i === 0 ? 'zahlt selbst' : 'Zahler: Person 1',
-        beitragsart_id: mm.beitragsart_id || null, in_gemeinschaft: !!mm.beitragsgemeinschaft_id,
+        beitragsrolle: zuord ? zuord.rolle : null,
+        beitragsart_id: verh ? verh.beitragsart_id : null,
+        in_kombi: !!(verh && istKombiArt(artNachId[verh.beitragsart_id])),
         abteilungen: tabs.Abteilungszugehoerigkeit.filter(function (z) { return z.mitglied_id === mm.mitglied_id; })
           .map(function (z) { return { abteilung_id: z.abteilung_id, status: z.status }; }),
         dubletten: dub, warnungen: w
@@ -365,13 +428,16 @@ var Beitritt = (function () {
         });
       });
     }
+    var kombiArt = kombiVerh ? artNachId[kombiVerh.beitragsart_id] : null;
+    var kombiBetrag = kombiVerh ? (typeof Beitrag !== 'undefined' ? Beitrag.verhaeltnisBetrag(kombiVerh, kombiArt, stichtag)
+      : (kombiVerh.sonderbetrag !== null && kombiVerh.sonderbetrag !== undefined ? Number(kombiVerh.sonderbetrag) : Number((kombiArt || {}).betrag || 0))) : null;
     return {
       datei: antrag.datei, erwartet: rohe.length,
       tarif: tarif, einwilligungen: online ? online.einwilligungen : [], konto_extern: kontoExtern,
       personen: personen,
       konto: konto ? { inhaber: konto.kontoinhaber_name, zahlweg: konto.zahlweg, iban_maskiert: maskiere(konto.iban), bic: konto.bic || null,
         mandatsdatum: konto.mandatsdatum } : null,
-      gemeinschaft: gem ? { bezeichnung: gem.bezeichnung, festbetrag: gem.festbetrag } : null,
+      verhaeltnis: kombiVerh ? { bezeichnung: kombiVerh.bezeichnung, beitragsart_id: kombiVerh.beitragsart_id, betrag: kombiBetrag } : null,
       warnungen: warnungen,
       tabs: tabs
     };

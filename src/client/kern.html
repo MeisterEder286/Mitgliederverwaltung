@@ -217,6 +217,40 @@
     }
   }
 
+  // ------------------------------------------------------------------ Browser-Lesecache (Reiterwechsel ohne Server-Wartezeit)
+  // Reine Aggregat-/Lese-Endpunkte ohne Seiteneffekte (kein Exportvermerk, keine Klartext-IBAN).
+  // Wird bei jeder Schreibaktion, App.daten.uebernehme() und App.ladeNeu() sofort geleert; im Messmodus umgangen.
+  var LESE_CACHE_MS = 5 * 60 * 1000;
+  var CACHEBAR = {
+    apiDashboard: true,
+    apiFinanzenUebersicht: true, apiFinanzenKonto: true, apiFinanzenRechnungen: true,
+    apiFinanzenJahresuebersicht: true, apiFinanzenKlaerliste: true, apiFinanzenTarifwechsel: true, apiFinanzenBuchhaltung: true,
+    apiBerichteBlsv: true, apiBerichteBlsvNachmeldung: true, apiBerichteJahresvergleich: true,
+    apiBerichteGeburtstage: true, apiBerichteJubilaeen: true, apiBerichteAbteilungen: true, apiBerichteBewegungen: true,
+    apiAuswertungen: true,
+    apiFamilieUebersicht: true, apiFamilieAusscheider: true, apiFamilieAbweichungen: true,
+    apiFamilieBezahlhistorie: true, apiFamilieKontohistorie: true,
+    apiEhrungenListe: true, apiNachweiseUebersicht: true,
+    apiMailVorschlaege: true, apiKorrespondenzVorlagen: true,
+    apiVerwaltungBenutzer: true, apiVerwaltungKonfig: true, apiVerwaltungStammdaten: true, apiVerwaltungPruefregeln: true,
+    apiDatenschutzAnfragen: true, apiDatenschutzLoeschliste: true,
+    apiStartZusatz: true
+  };
+  var NEUTRAL = {
+    apiStart: true, apiSnapshot: true, apiPing: true, apiNachlauf: true, apiClientMessungen: true, apiMessungen: true,
+    apiFinanzenIbanAufdecken: true, apiFinanzenIbanSuchen: true, apiFinanzenSepaProbelauf: true, apiFinanzenBeitragsaenderungVorschau: true,
+    apiDatenschutzProtokoll: true, apiDatenschutzAuskunft: true, apiDatenschutzAnonymisierungsplan: true,
+    apiBeitrittEingang: true, apiBeitrittEingangAnzahl: true, apiBeitrittEingangVorschau: true, apiBeitrittVorschau: true,
+    apiMailStatus: true, apiMailVorschlaegeAnzahl: true, apiKorrespondenzAnschreiben: true, apiKorrespondenzVorschau: true,
+    apiKorrespondenzAntragsLinks: true, apiKorrespondenzSerienExport: true,
+    apiMitgliedSucheExakt: true, apiMitgliedDublettenPruefen: true, apiMitgliedAustrittVorbereiten: true,
+    apiVerwaltungSystem: true, apiVerwaltungHinweise: true, apiVerwaltungPruefregelnZusammenfassung: true, apiDatenschutzUebersicht: true
+  };
+  var leseCache = {}, laufendeCache = {};
+  App.cacheLeeren = function () { leseCache = {}; laufendeCache = {}; };
+
+  function kopieJson(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+
   /**
    * Ruft eine öffentliche Server-Funktion auf → Promise mit antwort.daten.
    * Abgelehnt mit Error (err.art, err.nr, err.felder) bei ok:false oder Verbindungsfehler.
@@ -226,6 +260,18 @@
     var args = Array.prototype.slice.call(arguments, 1);
     var still = false;
     if (args.length && args[args.length - 1] && args[args.length - 1].__still) { still = true; args.pop(); }
+    // Schreibaufrufe (alles außer CACHEBAR/NEUTRAL/Export-Vermerk) leeren den Lesecache sofort.
+    var cachebar = !!CACHEBAR[name] && !messModus;
+    if (!CACHEBAR[name] && !NEUTRAL[name] && !/Export|Vermerken|Protokollieren/.test(name)) App.cacheLeeren();
+    var cacheKey = null;
+    if (cachebar) {
+      try { cacheKey = name + ':' + JSON.stringify(args); } catch (e) { cacheKey = null; }
+      if (cacheKey) {
+        var treffer = leseCache[cacheKey];
+        if (treffer && Date.now() - treffer.am < LESE_CACHE_MS) return Promise.resolve(kopieJson(treffer.daten));
+        if (laufendeCache[cacheKey]) return laufendeCache[cacheKey].then(kopieJson);
+      }
+    }
     // Messmodus: über apiMessen umleiten, damit der Server seinen Bericht (_mess) anhängt (nur mit messung_lesen).
     var ziel = name, zielArgs = args;
     if (messModus && name !== 'apiClientMessungen') { ziel = 'apiMessen'; zielArgs = [name, args]; }
@@ -235,7 +281,12 @@
         .withSuccessHandler(function (antwort) {
           merke(name, performance.now() - t0, antwort);
           if (antwort && antwort.nachlauf && name !== 'apiNachlauf' && App.nachlauf) App.nachlauf();
-          if (antwort && antwort.ok) { resolve(antwort.daten); return; }
+          if (antwort && antwort.ok) {
+            if (cacheKey) { leseCache[cacheKey] = { am: Date.now(), daten: kopieJson(antwort.daten) }; delete laufendeCache[cacheKey]; }
+            resolve(antwort.daten);
+            return;
+          }
+          if (cacheKey) delete laufendeCache[cacheKey];
           var f = (antwort && antwort.fehler) || { art: 'intern', meldung: 'Unerwartete Antwort vom Server.' };
           if (!still) {
             if (f.art === 'konflikt') {
@@ -249,6 +300,7 @@
           reject(err);
         })
         .withFailureHandler(function (fehler) {
+          if (cacheKey) delete laufendeCache[cacheKey];
           merke(name, performance.now() - t0, null);
           if (!still) App.fehler({ meldung: 'Keine Verbindung zum Server. Bitte erneut versuchen.' });
           var err = new Error('netz'); err.art = 'netz'; err.ursache = fehler;
@@ -256,6 +308,7 @@
         });
       runner[ziel].apply(runner, zielArgs);
     });
+    if (cacheKey) laufendeCache[cacheKey] = p;
     if (sammler) sammler.push(p);
     if (!HINTERGRUND[name] && (!still || sammler)) {
       taetigkeit(1);
@@ -369,7 +422,7 @@
   var ID_FELD = {
     mitglieder: 'mitglied_id', zeitraeume: 'zeitraum_id', abteilungen: 'abteilung_id', zugehoerigkeiten: 'zugehoerigkeit_id',
     funktionsarten: 'funktionsart_id', funktionen: 'funktion_id', beitragsarten: 'beitragsart_id',
-    gemeinschaften: 'beitragsgemeinschaft_id', konten: 'beitragskonto_id', sollstellungen: 'sollstellung_id',
+    verhaeltnisse: 'verhaeltnis_id', zuordnungen: 'zuordnung_id', konten: 'beitragskonto_id', sollstellungen: 'sollstellung_id',
     qualifikationsarten: 'qualifikationsart_id', qualifikationen: 'qualifikation_id', ehrungsregeln: 'ehrungsregel_id',
     ehrungen: 'ehrung_id', einwilligungen: 'einwilligung_id', vorlagen: 'vorlage_id', dokumente: 'dokument_id',
     anschreiben: 'anschreiben_id', notizen: 'notiz_id'
@@ -377,7 +430,7 @@
   function idFeldVon(liste, zeile) {
     return ID_FELD[liste] || (zeile && zeile.id !== undefined ? 'id' : Object.keys(zeile || {}).filter(function (f) { return /_id$/.test(f); })[0]);
   }
-  var LISTE_BEREICH = { gemeinschaften: 'finanzen', konten: 'finanzen', sollstellungen: 'finanzen', zeitraeume: 'historie', einwilligungen: 'historie', dokumente: 'korrespondenz', anschreiben: 'korrespondenz' };
+  var LISTE_BEREICH = { verhaeltnisse: 'finanzen', zuordnungen: 'finanzen', konten: 'finanzen', sollstellungen: 'finanzen', zeitraeume: 'historie', einwilligungen: 'historie', dokumente: 'korrespondenz', anschreiben: 'korrespondenz' };
 
   /** Spaltenform { liste: { k: [..], z: [[..]] } } → { liste: [objekte] } (Gegenstück zu SnapshotKern.packe). */
   function entpacke(listen) {
@@ -410,7 +463,7 @@
     },
     /**
      * Bereich nachladen (einmal je Sitzung), z. B. App.daten.lade('finanzen').then(…).
-     * Bereiche: 'kern' (beim Start), 'finanzen' (konten, gemeinschaften, sollstellungen), 'historie' (zeitraeume, einwilligungen).
+     * Bereiche: 'kern' (beim Start), 'finanzen' (verhaeltnisse, zuordnungen, konten, sollstellungen), 'historie' (zeitraeume, einwilligungen).
      * Letztes Argument App.still: ohne Fehlermeldung (Vorladen im Hintergrund).
      */
     lade: function () {
@@ -454,6 +507,7 @@
      */
     uebernehme: function (antwort) {
       if (!antwort) return;
+      App.cacheLeeren();
       if (antwort.snapshot) { App.daten.setze(antwort.snapshot); return; }
       var s = App.daten.snapshot = App.daten.snapshot || {};
       var akt = antwort.aktualisiert || {};
@@ -482,6 +536,7 @@
 
   /** Snapshot komplett neu vom Server holen (z. B. nach Versionskonflikt oder auf Wunsch). */
   App.ladeNeu = function () {
+    App.cacheLeeren();
     return App.rufe('apiSnapshot', App.daten.bereiche).then(function (snap) { App.daten.setze(snap); App.neuZeichnen(); return snap; });
   };
 

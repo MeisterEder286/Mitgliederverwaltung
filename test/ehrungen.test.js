@@ -10,8 +10,8 @@ const { erzeugeVerein } = require('./daten/generator');
 
 const VEREIN = erzeugeVerein({ seed: 3, mitglieder: 300 });
 function mail(rolle) {
-  const b = VEREIN.tabs.Benutzer, k = b[0];
-  return b.slice(1).find(z => z[k.indexOf('rolle')] === rolle)[k.indexOf('email')];
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  return emailFuerRolle(VEREIN.tabs, rolle);
 }
 function als(rolle, tabs) {
   const f = erzeugeFakes({ tabs: tabs || JSON.parse(JSON.stringify(VEREIN.tabs)), email: mail(rolle) });

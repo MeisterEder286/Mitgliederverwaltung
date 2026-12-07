@@ -55,10 +55,9 @@ async function starteOberflaeche(opt) {
   const tabs = opt.tabs || erzeugeVerein({ seed: opt.seed || 1, mitglieder: opt.mitglieder || 300 }).tabs;
   let email = opt.email;
   if (!email) {
-    const k = tabs.Benutzer[0];
-    const z = tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === (opt.rolle || 'Mitgliederverwalter'));
-    if (!z) throw new Error('Keine Benutzerzeile mit Rolle ' + opt.rolle);
-    email = z[k.indexOf('email')];
+    const { emailFuerRolle } = require('../hilfe/projekt');
+    email = emailFuerRolle(tabs, opt.rolle || 'Mitgliederverwalter');
+    if (!email) throw new Error('Keine Benutzerzeile mit Rolle ' + opt.rolle);
   }
   const f = erzeugeFakes({ tabs, email, eigentuemer: 'verwaltung@tsv-ergoldsbach.de', properties: opt.properties, weitereDateien: opt.weitereDateien });
   const g = ladeProjekt(f.globale);

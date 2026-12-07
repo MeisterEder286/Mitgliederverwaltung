@@ -25,10 +25,8 @@
     vorgeladen = true;
     var bereiche = ['historie'];
     if (A.sieht('finanz')) bereiche.push('korrespondenz');
-    setTimeout(function naechster() {
-      var b = bereiche.shift();
-      if (!b) return;
-      A.daten.lade(b, A.still).catch(function () { /* still – die Ansicht lädt bei Bedarf erneut */ }).then(naechster);
+    setTimeout(function () {
+      A.daten.lade.apply(A.daten, bereiche.concat([A.still])).catch(function () { /* still – die Ansicht lädt bei Bedarf erneut */ });
     }, 1500);
   });
   A.starte();

@@ -47,6 +47,14 @@ var EingangPruefung = (function () {
     return d === 0 && soll.length > 0;
   }
 
+  function istIsoDatum(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+    if (!m) return false;
+    var y = Number(m[1]), mo = Number(m[2]), t = Number(m[3]);
+    var dt = new Date(Date.UTC(y, mo - 1, t));
+    return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === t;
+  }
+
   function nein(code) { return { ok: false, fehler: code }; }
 
   /**
@@ -78,7 +86,7 @@ var EingangPruefung = (function () {
     var pdf = typeof anfrage.pdf_base64 === 'string' ? anfrage.pdf_base64.replace(/\s+/g, '') : '';
     if (pdf && (!/^[A-Za-z0-9+\/]+={0,2}$/.test(pdf) || pdf.length > Math.ceil(MAX_PDF_BYTES * 4 / 3))) return nein('ungueltig');
     var u = String(anfrage.unterschrift_am || datumAusAntrag || '');
-    if (u && !/^\d{4}-\d{2}-\d{2}$/.test(u)) return nein('ungueltig');
+    if (u && !istIsoDatum(u)) return nein('ungueltig');
     return { ok: true, antrag: { antrag_id: id, format: format, inhalt: inhalt, endung: endung, typ: typ, pdf_base64: pdf,
       unterschrift_am: u || '', dateiname: basisname(anfrage.dateiname, id) } };
   }
@@ -166,15 +174,22 @@ function eingangAnnehmen_(e) {
     if (zahl >= P.MAX_JE_STUNDE) return { ok: false, fehler: 'zu_viele' };
     cache.put(stunde, String(zahl + 1), 3600);
 
-    var datei = dateiAnlegen_(a.dateiname + a.endung, a.typ, Utilities.newBlob(a.inhalt, a.typ, a.dateiname + a.endung), ordnerId);
-    var pdfDatei = pdfBytes ? dateiAnlegen_(a.dateiname + '.pdf', 'application/pdf', Utilities.newBlob(pdfBytes, 'application/pdf', a.dateiname + '.pdf'), ordnerId) : null;
-    blatt.appendRow(P.zeile(kopf, {
-      eingang_id: a.antrag_id,
-      eingang_am: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss"),
-      format: a.format, dateiname: a.dateiname + a.endung, inhalt: a.inhalt,
-      drive_link: datei.webViewLink, pdf_link: pdfDatei ? pdfDatei.webViewLink : '',
-      unterschrift_am: a.unterschrift_am, status: 'neu'
-    }));
+    var datei = null, pdfDatei = null;
+    try {
+      datei = dateiAnlegen_(a.dateiname + a.endung, a.typ, Utilities.newBlob(a.inhalt, a.typ, a.dateiname + a.endung), ordnerId);
+      pdfDatei = pdfBytes ? dateiAnlegen_(a.dateiname + '.pdf', 'application/pdf', Utilities.newBlob(pdfBytes, 'application/pdf', a.dateiname + '.pdf'), ordnerId) : null;
+      blatt.appendRow(P.zeile(kopf, {
+        eingang_id: a.antrag_id,
+        eingang_am: Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss"),
+        format: a.format, dateiname: a.dateiname + a.endung, inhalt: a.inhalt,
+        drive_link: datei.webViewLink, pdf_link: pdfDatei ? pdfDatei.webViewLink : '',
+        unterschrift_am: a.unterschrift_am, status: 'neu'
+      }));
+    } catch (err) {
+      dateiEntfernen_(pdfDatei);
+      dateiEntfernen_(datei);
+      throw err;
+    }
     return { ok: true, eingang_id: a.antrag_id };
   } finally {
     sperre.releaseLock();
@@ -184,6 +199,15 @@ function eingangAnnehmen_(e) {
 function dateiAnlegen_(name, typ, blob, ordnerId) {
   return Drive.Files.create({ name: name, mimeType: typ, parents: [ordnerId] }, blob,
     { fields: 'id,webViewLink', supportsAllDrives: true });
+}
+
+function dateiEntfernen_(datei) {
+  if (!datei || !datei.id) return;
+  try {
+    Drive.Files.update({ trashed: true }, datei.id, null, { supportsAllDrives: true });
+  } catch (e) {
+    console.error('Eingang: Datei-Bereinigung fehlgeschlagen: ' + (e && e.message));
+  }
 }
 
 // ================================================================== Nur im Editor (Funktionskonto)

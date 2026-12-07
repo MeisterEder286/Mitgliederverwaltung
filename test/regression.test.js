@@ -35,16 +35,19 @@ function fehler(a) { a = rein(a); assert.strictEqual(a.ok, false, 'Fehler erwart
 
 // ------------------------------------------------------------------ Mitglieder
 
-test('Bearbeiten: Mitglied einer Gemeinschaft kann nicht auf ein anderes Konto gelegt werden', () => {
+test('Bearbeiten: Mitglied eines gemeinsamen Beitragsverhältnisses kann nicht ohne Bestätigung auf ein anderes Konto gelegt werden', () => {
   const u = als(MV);
-  const mitglieder = u.obj('Mitglied');
-  const inGem = mitglieder.find(m => m.beitragsgemeinschaft_id && m.beitragskonto_id &&
-    mitglieder.some(x => x.mitglied_id !== m.mitglied_id && x.beitragsgemeinschaft_id === m.beitragsgemeinschaft_id));
-  assert.ok(inGem, 'Testdaten: keine Gemeinschaft mit zwei Mitgliedern');
-  const anderes = u.obj('Beitragskonto').find(k => k.beitragskonto_id !== inGem.beitragskonto_id);
-  const f = fehler(u.g.apiMitgliedSpeichern(inGem.mitglied_id, inGem.version, { beitragskonto_id: anderes.beitragskonto_id }));
-  assert.strictEqual(f.felder[0].feld, 'beitragskonto_id');
-  assert.strictEqual(u.obj('Mitglied').find(m => m.mitglied_id === inGem.mitglied_id).beitragskonto_id, inGem.beitragskonto_id, 'nichts gespeichert');
+  const mitglieder = Object.fromEntries(u.obj('Mitglied').map(m => [m.mitglied_id, m]));
+  const zuordnungen = u.obj('Beitragszuordnung').filter(z => !z.gueltig_bis && mitglieder[z.mitglied_id] && mitglieder[z.mitglied_id].status === 'aktiv');
+  const jeVerh = {};
+  zuordnungen.forEach(z => { (jeVerh[z.verhaeltnis_id] = jeVerh[z.verhaeltnis_id] || []).push(z); });
+  const verh = u.obj('Beitragsverhaeltnis').find(v => !v.gueltig_bis && v.beitragskonto_id && (jeVerh[v.verhaeltnis_id] || []).length >= 2);
+  assert.ok(verh, 'Testdaten: kein gemeinsames Beitragsverhältnis mit zwei aktiven Mitgliedern');
+  const inGem = mitglieder[jeVerh[verh.verhaeltnis_id][0].mitglied_id];
+  const anderes = u.obj('Beitragskonto').find(k => k.beitragskonto_id !== verh.beitragskonto_id && k.aktiv !== false);
+  const f = fehler(u.g.apiMitgliedSpeichern(inGem.mitglied_id, inGem.version, {}, { zahlung: { art: 'konto', beitragskonto_id: anderes.beitragskonto_id } }));
+  assert.strictEqual(f.felder[0].feld, 'verhaeltnis_id');
+  assert.strictEqual(u.obj('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === verh.verhaeltnis_id).beitragskonto_id, verh.beitragskonto_id, 'nichts gespeichert');
   // Andere Felder bleiben normal änderbar
   ok(u.g.apiMitgliedSpeichern(inGem.mitglied_id, inGem.version, { ort: 'Neufahrn' }));
 });
@@ -81,9 +84,8 @@ function xmlAntrag(datei, personen) {
 }
 function beitrittsUmgebung() {
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const z = v.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const f = erzeugeFakes({ tabs: v.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, 'Mitgliederverwalter') });
   const g = ladeProjekt(f.globale);
   return { g, obj: tab => alsObjekte({ [tab]: f.daten(tab) })[tab] };
 }
@@ -215,8 +217,8 @@ function setze(tabs, tab, idSpalte, id, felder) {
   Object.keys(felder).forEach(f => { z[k.indexOf(f)] = felder[f]; });
 }
 function emailMit(tabs, rolle, abt) {
-  const b = tabs.Benutzer, k = b[0];
-  return b.slice(1).find(z => z[k.indexOf('rolle')] === rolle && (!abt || z[k.indexOf('abteilung_id')] === abt))[k.indexOf('email')];
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  return emailFuerRolle(tabs, rolle, abt);
 }
 
 test('Mehrfachrollen: Kassier + Abteilungsleiter wird gewarnt, Vorstand + AL und AL + Jugendleiter nicht', () => {
@@ -238,11 +240,11 @@ test('Mehrfachrollen: Kassier + Abteilungsleiter wird gewarnt, Vorstand + AL und
 
 test('Mehrfachrollen: Warnung erscheint in der Benutzerverwaltung', () => {
   const u = mitTabs(MV, (tabs) => {
-    const b = tabs.Benutzer, k = b[0];
-    const kassier = b.slice(1).find(z => z[k.indexOf('rolle')] === 'Kassier');
+    const r = tabs.Benutzerrolle, k = r[0];
+    const kassier = r.slice(1).find(z => z[k.indexOf('rolle')] === 'Kassier');
     const neu = kassier.slice();
-    neu[k.indexOf('benutzer_id')] = 9990; neu[k.indexOf('rolle')] = 'Jugendleiter'; neu[k.indexOf('abteilung_id')] = '';
-    b.push(neu);
+    neu[k.indexOf('benutzerrolle_id')] = 9990; neu[k.indexOf('rolle')] = 'Jugendleiter'; neu[k.indexOf('abteilung_id')] = '';
+    r.push(neu);
   });
   const w = ok(u.g.apiVerwaltungBenutzer()).warnungen.filter(x => x.art === 'mehrfachrolle');
   assert.strictEqual(w.length, 1);
@@ -283,7 +285,7 @@ test('Nachweise: Abteilungsleiter kann einen Vermerk, den er nicht sieht, weder 
   }, 4);
   const al = (() => {
     const f = erzeugeFakes({ tabs: (() => { const t = {}; u.f.datei.getSheets().forEach(b => { t[b.getName()] = u.f.daten(b.getName()).map(z => z.slice()); }); return t; })(),
-      email: emailMit({ Benutzer: u.f.daten('Benutzer') }, 'Abteilungsleiter', 1), eigentuemer: MV });
+      email: emailMit({ Benutzer: u.f.daten('Benutzer'), Benutzerrolle: u.f.daten('Benutzerrolle') }, 'Abteilungsleiter', 1), eigentuemer: MV });
     return { f, g: ladeProjekt(f.globale) };
   })();
   const a = rein(al.g.apiNachweiseAendern(qid, 1, { bemerkung: 'geändert' }));
@@ -425,9 +427,9 @@ test('Funktion eintragen: dieselbe laufende Funktion ein zweites Mal wird abgele
 
 test('Benutzer: gleiche E-Mail in anderer Schreibweise gilt als derselbe Zugang (Eindeutigkeit)', () => {
   const u = als(MV);
-  const b = u.obj('Benutzer').find(x => x.rolle === 'Kassier');
+  const b = u.obj('Benutzer').find(x => x.email === 'kassier@tsv-ergoldsbach.de');
   assert.throws(() => u.g.DB.mitSperre(() => u.g.DB.einfuegen('Benutzer',
-    { email: ' ' + b.email.toUpperCase(), rolle: 'Kassier', name: 'Doppelt', aktiv: true }, { email: MV })), e => e.art === 'fachlich');
+    { email: ' ' + b.email.toUpperCase(), name: 'Doppelt', aktiv: true }, { email: MV })), e => e.art === 'fachlich');
   assert.throws(() => u.g.DB.mitSperre(() => u.g.DB.einfuegenViele('Benutzer',
     [{ email: b.email.toUpperCase(), rolle: 'Kassier', name: 'Doppelt', aktiv: true }], { email: MV })), e => e.art === 'fachlich');
   const { g } = ladeFachdaten();
@@ -501,18 +503,20 @@ test('tagImJahr: Tag wird am Monatsende gekappt (kein 29.02. in Nicht-Schaltjahr
   assert.strictEqual(g.Beitrag.tagImJahr('15.13.', 2027), '2027-01-01', 'ungültiger Monat → Jahresanfang wie bisher bei Unlesbarem');
 });
 
-test('Aufnahmeanträge: Teil der Auskunft und bei der Anonymisierung entfernt – fremde Dubletten-Hinweise bleiben', () => {
+test('Aufnahmeanträge: Teil der Auskunft und bei der Anonymisierung entfernt – fremde Dubletten und geteilte Familienanträge bleiben', () => {
   const { g, daten, konfig } = ladeFachdaten();
   const d = kopie(daten);
   d.Mitgliedschaftszeitraum.push({ zeitraum_id: 9801, mitglied_id: 14, eintrittsdatum: '1999-01-01', austrittsdatum: '2010-12-31', aufnahmeantrag_id: 502 });
+  d.Mitgliedschaftszeitraum.push({ zeitraum_id: 9802, mitglied_id: 14, eintrittsdatum: '2012-01-01', austrittsdatum: '2015-12-31', aufnahmeantrag_id: 504 });
+  d.Mitgliedschaftszeitraum.push({ zeitraum_id: 9803, mitglied_id: 1, eintrittsdatum: '2012-01-01', austrittsdatum: null, aufnahmeantrag_id: 504 });
   d.Aufnahmeantrag = [
-    { antrag_id: 501, mitglied_id: 14, vorname: 'Probe', nachname: 'Antrag', status: 'übernommen' },
-    { antrag_id: 502, mitglied_id: null, vorname: 'Früher', nachname: 'Antrag', status: 'übernommen' },
-    { antrag_id: 503, mitglied_id: null, dublette_mitglied_id: 14, vorname: 'Andere', nachname: 'Person', status: 'abgelehnt' }
+    { antrag_id: 502, vorname: 'Früher', nachname: 'Antrag', status: 'übernommen' },
+    { antrag_id: 503, dublette_mitglied_id: 14, vorname: 'Andere', nachname: 'Person', status: 'abgelehnt' },
+    { antrag_id: 504, vorname: 'Familie', nachname: 'Antrag', status: 'übernommen' }
   ];
   const m = d.Mitglied.find(x => x.mitglied_id === 14);
   const plan = kopie(g.Loeschung.anonymisierePlan(m, d, konfig || {}));
-  assert.deepStrictEqual((plan.entfernen.Aufnahmeantrag || []).sort(), [501, 502]);
+  assert.deepStrictEqual((plan.entfernen.Aufnahmeantrag || []).sort(), [502], 'nur exklusiver Antrag 502 wird entfernt, Familienantrag 504 bleibt');
   const a = kopie(g.Loeschung.auskunft(14, d));
   const abschnitt = a.abschnitte.find(x => x.titel === 'Aufnahmeanträge');
   assert.ok(abschnitt, 'Abschnitt Aufnahmeanträge');

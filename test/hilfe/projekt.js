@@ -56,4 +56,19 @@ function entpacke(snap) {
   return o;
 }
 
-module.exports = { ladeProjekt, rein, entpacke };
+/** Findet die E-Mail des ersten aktiven Benutzers mit der angegebenen Rolle (und optional Abteilung) in `tabs`. */
+function emailFuerRolle(tabs, rolle, abteilungId) {
+  const bK = tabs.Benutzer[0], rK = tabs.Benutzerrolle[0];
+  const bById = new Map();
+  tabs.Benutzer.slice(1).forEach(z => {
+    if (z[bK.indexOf('aktiv')] !== 'nein') bById.set(String(z[bK.indexOf('benutzer_id')]), z[bK.indexOf('email')]);
+  });
+  const r = tabs.Benutzerrolle.slice(1).find(z =>
+    z[rK.indexOf('rolle')] === rolle && z[rK.indexOf('aktiv')] !== 'nein' &&
+    (abteilungId === undefined || abteilungId === null || Number(z[rK.indexOf('abteilung_id')]) === Number(abteilungId)) &&
+    bById.has(String(z[rK.indexOf('benutzer_id')]))
+  );
+  return r ? bById.get(String(r[rK.indexOf('benutzer_id')])) : null;
+}
+
+module.exports = { ladeProjekt, rein, entpacke, emailFuerRolle };

@@ -21,11 +21,10 @@ var Pruefregeln = (function () {
     zeitraum_fehlt: { schwere: 'fehler', titel: 'Mitglied ohne Mitgliedschaftszeitraum' },
     lastschrift_unvollstaendig: { schwere: 'fehler', titel: 'Lastschrift ohne IBAN, Mandatsreferenz oder Mandatsdatum' },
     iban_ungueltig: { schwere: 'fehler', titel: 'IBAN mit falscher Prüfziffer' },
-    aktiv_ohne_beitrag: { schwere: 'fehler', titel: 'Aktives Mitglied ohne Beitragsart und ohne Beitragsgemeinschaft' },
+    aktiv_ohne_beitrag: { schwere: 'fehler', titel: 'Aktives Mitglied ohne aktives Beitragsverhältnis' },
+    doppel_beitrag: { schwere: 'warnung', titel: 'Mitglied gleichzeitig in mehreren aktiven Beitragsverhältnissen' },
     aktiv_ohne_konto: { schwere: 'warnung', titel: 'Aktives Mitglied ohne Beitragskonto (Zahlweg offen)' },
     konto_inaktiv: { schwere: 'fehler', titel: 'Aktives Mitglied auf stillgelegtem Beitragskonto' },
-    gemeinschaft_konten: { schwere: 'fehler', titel: 'Beitragsgemeinschaft mit mehreren Beitragskonten' },
-    gemeinschaft_und_beitragsart: { schwere: 'warnung', titel: 'Mitglied in Gemeinschaft mit Festbetrag hat zusätzlich eine Beitragsart' },
     amt_ebene: { schwere: 'fehler', titel: 'Vereinsamt mit Abteilung bzw. Abteilungsamt ohne Abteilung' },
     eindeutigkeit: { schwere: 'fehler', titel: 'Eindeutigkeit verletzt' },
     verweis_ungueltig: { schwere: 'fehler', titel: 'Verweis auf nicht vorhandenen Datensatz' },
@@ -46,7 +45,9 @@ var Pruefregeln = (function () {
     // Zeitachsen (Prüfung 10/2026): finden Altlasten aus Migration, Handänderungen und abgebrochenen Abläufen
     zeitraum_ueberlappung: { schwere: 'fehler', titel: 'Mehrere offene oder überlappende Mitgliedschaftszeiträume' },
     datum_reihenfolge: { schwere: 'fehler', titel: 'Ende liegt vor dem Beginn' },
-    funktion_doppelt: { schwere: 'warnung', titel: 'Gleiche Funktion zeitgleich mehrfach eingetragen' }
+    funktion_doppelt: { schwere: 'warnung', titel: 'Gleiche Funktion zeitgleich mehrfach eingetragen' },
+    sollstellung_doppelt: { schwere: 'fehler', titel: 'Mehrere nicht-stornierte Jahreslauf-Sollstellungen für dasselbe Konto und Jahr' },
+    bezug_fehlt: { schwere: 'warnung', titel: 'Datensatz ohne Bezug zu Person, Konto oder Abteilung' }
   };
 
   function liste(daten, tab) { return (daten && daten[tab]) || []; }
@@ -88,8 +89,13 @@ var Pruefregeln = (function () {
     liste(daten, 'Mitgliedschaftszeitraum').forEach(function (z) { (zr[z.mitglied_id] = zr[z.mitglied_id] || []).push(z); });
     Object.keys(zr).forEach(function (k) { zr[k].sort(function (a, c) { return String(a.eintrittsdatum).localeCompare(String(c.eintrittsdatum)); }); });
     var konten = nachId(liste(daten, 'Beitragskonto'), 'beitragskonto_id');
-    var gemeinschaften = nachId(liste(daten, 'Beitragsgemeinschaft'), 'beitragsgemeinschaft_id');
+    var verhaeltnisse = nachId(liste(daten, 'Beitragsverhaeltnis'), 'verhaeltnis_id');
     var beitragsarten = nachId(liste(daten, 'Beitragsart'), 'beitragsart_id');
+    var zuordnungenJeMitglied = {};
+    liste(daten, 'Beitragszuordnung').forEach(function (z) {
+      (zuordnungenJeMitglied[z.mitglied_id] = zuordnungenJeMitglied[z.mitglied_id] || []).push(z);
+    });
+    function giltAm(z, tag) { return z && (!z.gueltig_von || z.gueltig_von <= tag) && (!z.gueltig_bis || z.gueltig_bis >= tag); }
     var abteilungen = nachId(liste(daten, 'Abteilung'), 'abteilung_id');
     var fArten = nachId(liste(daten, 'Funktionsart'), 'funktionsart_id');
     var status = {};
@@ -105,11 +111,18 @@ var Pruefregeln = (function () {
       if (!zs.length && m.nur_funktionstraeger !== true) befund('zeitraum_fehlt', 'Mitglied', id, id);
       if (m.status && st && m.status !== st) befund('status_veraltet', 'Mitglied', id, id, 'Gespeichert „' + m.status + '“, abgeleitet „' + st + '“.');
       if (st === 'aktiv') {
-        var gem = m.beitragsgemeinschaft_id ? gemeinschaften[m.beitragsgemeinschaft_id] : null;
-        if (!m.beitragsart_id && !m.beitragsgemeinschaft_id && m.nur_funktionstraeger !== true) befund('aktiv_ohne_beitrag', 'Mitglied', id, id);
-        if (gem && gem.festbetrag !== null && gem.festbetrag !== undefined && m.beitragsart_id) befund('gemeinschaft_und_beitragsart', 'Mitglied', id, id);
-        if (!m.beitragskonto_id && m.nur_funktionstraeger !== true) befund('aktiv_ohne_konto', 'Mitglied', id, id);
-        else if (m.beitragskonto_id && konten[m.beitragskonto_id] && konten[m.beitragskonto_id].aktiv === false) befund('konto_inaktiv', 'Mitglied', id, id);
+        var aktiveZ = (zuordnungenJeMitglied[id] || []).filter(function (z) {
+          var v = verhaeltnisse[z.verhaeltnis_id];
+          return v && giltAm(z, heute) && giltAm(v, heute);
+        });
+        if (!aktiveZ.length && m.nur_funktionstraeger !== true) befund('aktiv_ohne_beitrag', 'Mitglied', id, id);
+        if (aktiveZ.length > 1) befund('doppel_beitrag', 'Mitglied', id, id, 'Gleichzeitig in ' + aktiveZ.length + ' aktiven Beitragsverhältnissen.');
+        aktiveZ.forEach(function (z) {
+          var v = verhaeltnisse[z.verhaeltnis_id];
+          if (!v.beitragsart_id && m.nur_funktionstraeger !== true) befund('aktiv_ohne_beitrag', 'Mitglied', id, id);
+          if (!v.beitragskonto_id && m.nur_funktionstraeger !== true) befund('aktiv_ohne_konto', 'Mitglied', id, id);
+          else if (v.beitragskonto_id && konten[v.beitragskonto_id] && konten[v.beitragskonto_id].aktiv === false) befund('konto_inaktiv', 'Mitglied', id, id);
+        });
         if (!m.geschlecht) befund('geschlecht_fehlt', 'Mitglied', id, id);
         if (!m.geburtsdatum) befund('geburtsdatum_fehlt', 'Mitglied', id, id);
         var alter = M.alter(m.geburtsdatum, heute);
@@ -122,9 +135,6 @@ var Pruefregeln = (function () {
           else if (vAlter !== null && vAlter < 18) befund('vertretung_ungueltig', 'Mitglied', id, id, 'Die eingetragene Vertretung (Mitglied ' + m.vertreter_mitglied_id + ') ist selbst minderjährig.');
         }
       }
-      if (m.beitragsart_id && !beitragsarten[m.beitragsart_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Beitragsart ' + m.beitragsart_id + ' existiert nicht.');
-      if (m.beitragskonto_id && !konten[m.beitragskonto_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Beitragskonto ' + m.beitragskonto_id + ' existiert nicht.');
-      if (m.beitragsgemeinschaft_id && !gemeinschaften[m.beitragsgemeinschaft_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Beitragsgemeinschaft ' + m.beitragsgemeinschaft_id + ' existiert nicht.');
       if (m.vertreter_mitglied_id && !mNachId[m.vertreter_mitglied_id]) befund('verweis_ungueltig', 'Mitglied', id, id, 'Vertretung (Mitglied ' + m.vertreter_mitglied_id + ') existiert nicht.');
       if (m.strasse && !m.hausnummer && /\d/.test(m.strasse)) befund('strasse_hausnummer', 'Mitglied', id, id, 'Straße „' + m.strasse + '“ enthält eine Zahl, Hausnummer ist leer.');
       if (m.plz && (!m.land || m.land === 'DE') && !/^\d{5}$/.test(String(m.plz))) befund('plz_format', 'Mitglied', id, id, 'PLZ „' + m.plz + '“.');
@@ -208,28 +218,102 @@ var Pruefregeln = (function () {
       }
     });
 
-    // ---------- Weitere Verweise (Fremdschlüssel)
+    // ---------- Weitere Verweise (Fremdschlüssel) & Sollstellungs-Jahreslauf
+    var jahreslaufGesehen = {};
     liste(daten, 'Sollstellung').forEach(function (s) {
       if (!konten[s.beitragskonto_id]) befund('verweis_ungueltig', 'Sollstellung', s.sollstellung_id, null, 'Beitragskonto ' + s.beitragskonto_id + ' existiert nicht.');
+      if (s.status !== 'storniert' && (!s.art || s.art === 'jahreslauf')) {
+        var jk = s.beitragskonto_id + '|' + s.jahr;
+        if (jahreslaufGesehen[jk]) {
+          befund('sollstellung_doppelt', 'Sollstellung', s.sollstellung_id, null,
+            'Konto ' + s.beitragskonto_id + ', Jahr ' + s.jahr + ': bereits nicht-stornierter Jahreslauf (ID ' + jahreslaufGesehen[jk] + ').');
+        } else {
+          jahreslaufGesehen[jk] = s.sollstellung_id;
+        }
+      }
     });
     liste(daten, 'Beitragskonto').forEach(function (k) {
       if (k.kontoinhaber_mitglied_id && !mNachId[k.kontoinhaber_mitglied_id]) {
         befund('verweis_ungueltig', 'Beitragskonto', k.beitragskonto_id, null, 'Kontoinhaber (Mitglied ' + k.kontoinhaber_mitglied_id + ') existiert nicht.');
       }
     });
+    var benutzerNachId = nachId(liste(daten, 'Benutzer'), 'benutzer_id');
     liste(daten, 'Benutzer').forEach(function (u) {
       if (u.mitglied_id && !mNachId[u.mitglied_id]) befund('verweis_ungueltig', 'Benutzer', u.benutzer_id, null, 'Zugang ' + u.email + ': Mitglied ' + u.mitglied_id + ' existiert nicht.');
-      if (u.abteilung_id && !abteilungen[u.abteilung_id]) befund('verweis_ungueltig', 'Benutzer', u.benutzer_id, null, 'Zugang ' + u.email + ': Abteilung ' + u.abteilung_id + ' existiert nicht.');
+    });
+    liste(daten, 'Benutzerrolle').forEach(function (r) {
+      if (!benutzerNachId[r.benutzer_id]) befund('verweis_ungueltig', 'Benutzerrolle', r.benutzerrolle_id, null, 'Benutzer ' + r.benutzer_id + ' existiert nicht.');
+      if (r.abteilung_id && !abteilungen[r.abteilung_id]) befund('verweis_ungueltig', 'Benutzerrolle', r.benutzerrolle_id, null, 'Abteilung ' + r.abteilung_id + ' existiert nicht.');
+    });
+    if (daten && daten.Aufnahmeantrag) {
+      var antraegeNachId = nachId(liste(daten, 'Aufnahmeantrag'), 'antrag_id');
+      liste(daten, 'Aufnahmeantrag').forEach(function (a) {
+        if (a.dublette_mitglied_id && !mNachId[a.dublette_mitglied_id]) {
+          befund('verweis_ungueltig', 'Aufnahmeantrag', a.antrag_id, null, 'Dublettenverweis (Mitglied ' + a.dublette_mitglied_id + ') existiert nicht.');
+        }
+      });
+      liste(daten, 'Mitgliedschaftszeitraum').forEach(function (z) {
+        if (z.aufnahmeantrag_id && !antraegeNachId[z.aufnahmeantrag_id]) {
+          befund('verweis_ungueltig', 'Mitgliedschaftszeitraum', z.zeitraum_id, z.mitglied_id, 'Aufnahmeantrag ' + z.aufnahmeantrag_id + ' existiert nicht.');
+        }
+      });
+    }
+    var sollNachId = nachId(liste(daten, 'Sollstellung'), 'sollstellung_id');
+    var vorlagenNachId = nachId(liste(daten, 'Vorlage'), 'vorlage_id');
+    var anschreibenNachId = nachId(liste(daten, 'Anschreiben'), 'anschreiben_id');
+    var funktionenNachId = nachId(liste(daten, 'Funktion'), 'funktion_id');
+    var qArtenNachId = nachId(liste(daten, 'Qualifikationsart'), 'qualifikationsart_id');
+    var eRegelnNachId = nachId(liste(daten, 'Ehrungsregel'), 'ehrungsregel_id');
+
+    liste(daten, 'Dokument').forEach(function (doc) {
+      if (doc.mitglied_id && !mNachId[doc.mitglied_id]) befund('verweis_ungueltig', 'Dokument', doc.dokument_id, null, 'Mitglied ' + doc.mitglied_id + ' existiert nicht.');
+      if (doc.beitragskonto_id && !konten[doc.beitragskonto_id]) befund('verweis_ungueltig', 'Dokument', doc.dokument_id, doc.mitglied_id || null, 'Beitragskonto ' + doc.beitragskonto_id + ' existiert nicht.');
+      if (!doc.mitglied_id && !doc.beitragskonto_id) befund('bezug_fehlt', 'Dokument', doc.dokument_id, null, 'Dokument hat weder Personen- noch Kontobezug.');
+    });
+    liste(daten, 'Anschreiben').forEach(function (a) {
+      if (a.mitglied_id && !mNachId[a.mitglied_id]) befund('verweis_ungueltig', 'Anschreiben', a.anschreiben_id, null, 'Mitglied ' + a.mitglied_id + ' existiert nicht.');
+      if (a.beitragskonto_id && !konten[a.beitragskonto_id]) befund('verweis_ungueltig', 'Anschreiben', a.anschreiben_id, a.mitglied_id || null, 'Beitragskonto ' + a.beitragskonto_id + ' existiert nicht.');
+      if (a.sollstellung_id && daten && daten.Sollstellung && !sollNachId[a.sollstellung_id]) befund('verweis_ungueltig', 'Anschreiben', a.anschreiben_id, a.mitglied_id || null, 'Sollstellung ' + a.sollstellung_id + ' existiert nicht.');
+      if (a.vorlage_id && daten && daten.Vorlage && !vorlagenNachId[a.vorlage_id]) befund('verweis_ungueltig', 'Anschreiben', a.anschreiben_id, a.mitglied_id || null, 'Vorlage ' + a.vorlage_id + ' existiert nicht.');
+      if (!a.mitglied_id && !a.beitragskonto_id && !a.sollstellung_id) befund('bezug_fehlt', 'Anschreiben', a.anschreiben_id, null, 'Anschreiben hat weder Personen-, Konto- noch Sollstellungsbezug.');
     });
     liste(daten, 'Notiz').forEach(function (n) {
       if (n.mitglied_id && !mNachId[n.mitglied_id]) befund('verweis_ungueltig', 'Notiz', n.notiz_id, null, 'Mitglied ' + n.mitglied_id + ' existiert nicht.');
       if (n.beitragskonto_id && !konten[n.beitragskonto_id]) befund('verweis_ungueltig', 'Notiz', n.notiz_id, n.mitglied_id || null, 'Beitragskonto ' + n.beitragskonto_id + ' existiert nicht.');
+      if (n.abteilung_id && !abteilungen[n.abteilung_id]) befund('verweis_ungueltig', 'Notiz', n.notiz_id, n.mitglied_id || null, 'Abteilung ' + n.abteilung_id + ' existiert nicht.');
+      if (n.anschreiben_id && daten && daten.Anschreiben && !anschreibenNachId[n.anschreiben_id]) befund('verweis_ungueltig', 'Notiz', n.notiz_id, n.mitglied_id || null, 'Anschreiben ' + n.anschreiben_id + ' existiert nicht.');
+      if (!n.mitglied_id && !n.beitragskonto_id && !n.abteilung_id) befund('bezug_fehlt', 'Notiz', n.notiz_id, null, 'Notiz hat weder Personen-, Konto- noch Abteilungsbezug.');
+    });
+    liste(daten, 'Einwilligung').forEach(function (e) {
+      if (!mNachId[e.mitglied_id]) befund('verweis_ungueltig', 'Einwilligung', e.einwilligung_id, e.mitglied_id, 'Mitglied ' + e.mitglied_id + ' existiert nicht.');
+    });
+    liste(daten, 'Betroffenenanfrage').forEach(function (ba) {
+      if (!mNachId[ba.mitglied_id]) befund('verweis_ungueltig', 'Betroffenenanfrage', ba.anfrage_id, ba.mitglied_id, 'Mitglied ' + ba.mitglied_id + ' existiert nicht.');
+    });
+    liste(daten, 'Ehrung').forEach(function (eh) {
+      if (!mNachId[eh.mitglied_id]) befund('verweis_ungueltig', 'Ehrung', eh.ehrung_id, eh.mitglied_id, 'Mitglied ' + eh.mitglied_id + ' existiert nicht.');
+      if (daten && daten.Ehrungsregel && !eRegelnNachId[eh.ehrungsregel_id]) befund('verweis_ungueltig', 'Ehrung', eh.ehrung_id, eh.mitglied_id, 'Ehrungsregel ' + eh.ehrungsregel_id + ' existiert nicht.');
+      if (eh.funktion_id && !funktionenNachId[eh.funktion_id]) befund('verweis_ungueltig', 'Ehrung', eh.ehrung_id, eh.mitglied_id, 'Funktion ' + eh.funktion_id + ' existiert nicht.');
+    });
+    liste(daten, 'Qualifikation').forEach(function (q) {
+      if (!mNachId[q.mitglied_id]) befund('verweis_ungueltig', 'Qualifikation', q.qualifikation_id, q.mitglied_id, 'Mitglied ' + q.mitglied_id + ' existiert nicht.');
+      if (daten && daten.Qualifikationsart && !qArtenNachId[q.qualifikationsart_id]) befund('verweis_ungueltig', 'Qualifikation', q.qualifikation_id, q.mitglied_id, 'Qualifikationsart ' + q.qualifikationsart_id + ' existiert nicht.');
+      if (q.funktion_id && !funktionenNachId[q.funktion_id]) befund('verweis_ungueltig', 'Qualifikation', q.qualifikation_id, q.mitglied_id, 'Funktion ' + q.funktion_id + ' existiert nicht.');
     });
 
-    // ---------- Konten und Gemeinschaften
+    // ---------- Beitragsverhältnisse, Beitragszuordnungen und Konten
+    liste(daten, 'Beitragsverhaeltnis').forEach(function (v) {
+      if (v.beitragsart_id && !beitragsarten[v.beitragsart_id]) befund('verweis_ungueltig', 'Beitragsverhaeltnis', v.verhaeltnis_id, null, 'Beitragsart ' + v.beitragsart_id + ' existiert nicht.');
+      if (v.beitragskonto_id && !konten[v.beitragskonto_id]) befund('verweis_ungueltig', 'Beitragsverhaeltnis', v.verhaeltnis_id, null, 'Beitragskonto ' + v.beitragskonto_id + ' existiert nicht.');
+      if (v.gueltig_von && v.gueltig_bis && v.gueltig_bis < v.gueltig_von) befund('datum_reihenfolge', 'Beitragsverhaeltnis', v.verhaeltnis_id, null, 'Ende ' + v.gueltig_bis + ' liegt vor dem Beginn ' + v.gueltig_von + '.');
+    });
     var kontoNutzer = {};
-    mitglieder.forEach(function (m) {
-      if (m.beitragskonto_id && status[m.mitglied_id] === 'aktiv') kontoNutzer[m.beitragskonto_id] = true;
+    liste(daten, 'Beitragszuordnung').forEach(function (z) {
+      var v = verhaeltnisse[z.verhaeltnis_id];
+      if (!v) befund('verweis_ungueltig', 'Beitragszuordnung', z.zuordnung_id, z.mitglied_id, 'Beitragsverhältnis ' + z.verhaeltnis_id + ' existiert nicht.');
+      if (!mNachId[z.mitglied_id]) befund('verweis_ungueltig', 'Beitragszuordnung', z.zuordnung_id, z.mitglied_id, 'Mitglied ' + z.mitglied_id + ' existiert nicht.');
+      if (z.gueltig_von && z.gueltig_bis && z.gueltig_bis < z.gueltig_von) befund('datum_reihenfolge', 'Beitragszuordnung', z.zuordnung_id, z.mitglied_id, 'Ende ' + z.gueltig_bis + ' liegt vor dem Beginn ' + z.gueltig_von + '.');
+      if (v && giltAm(v, heute) && giltAm(z, heute) && v.beitragskonto_id && status[z.mitglied_id] === 'aktiv') kontoNutzer[v.beitragskonto_id] = true;
     });
     liste(daten, 'Beitragskonto').forEach(function (k) {
       if (k.aktiv === false) return;
@@ -244,16 +328,6 @@ var Pruefregeln = (function () {
         befund('waise', 'Beitragskonto', k.beitragskonto_id, k.kontoinhaber_mitglied_id,
           'Inhaber (Mitglied ' + k.kontoinhaber_mitglied_id + ') ist ' + (status[k.kontoinhaber_mitglied_id] || 'kein Mitglied') + ' – neuen Zahler/Mandat zuordnen.');
       }
-    });
-    var gemKonten = {};
-    mitglieder.forEach(function (m) {
-      if (!m.beitragsgemeinschaft_id || m.anonymisiert === true || status[m.mitglied_id] !== 'aktiv') return;
-      var s = gemKonten[m.beitragsgemeinschaft_id] = gemKonten[m.beitragsgemeinschaft_id] || {};
-      s[m.beitragskonto_id === null || m.beitragskonto_id === undefined ? 'leer' : m.beitragskonto_id] = true;
-    });
-    Object.keys(gemKonten).forEach(function (g) {
-      var ks = Object.keys(gemKonten[g]);
-      if (ks.length > 1) befund('gemeinschaft_konten', 'Beitragsgemeinschaft', Number(g), null, 'Gemeinschaft ' + g + ' verteilt sich auf Konten ' + ks.join(', ') + '.');
     });
 
     // ---------- Eindeutigkeiten (Schema) und doppelte IDs
@@ -294,7 +368,7 @@ var Pruefregeln = (function () {
       });
       Familie.abweichungen(daten, konfig || {}, heute).forEach(function (a) {
         if (a.mitglied_id) befund('beitrag_' + a.regel, 'Mitglied', a.mitglied_id, a.mitglied_id, a.meldung);
-        else befund('beitrag_' + a.regel, 'Beitragsgemeinschaft', a.gemeinschaft_id, null, a.meldung);
+        else befund('beitrag_' + a.regel, 'Beitragsverhaeltnis', a.verhaeltnis_id, null, a.meldung);
       });
     }
 

@@ -228,19 +228,19 @@
     var b = d.beitragsstruktur;
     ziel.appendChild(A.el('div', null, { className: 'kacheln' }, [
       A.kachel(A.betrag(b.soll_jahr), 'Soll ' + b.jahr + ' (Sollstellungen)'),
-      A.kachel(A.zahl(b.gemeinschaften.anzahl), 'Gemeinschaften mit Festbetrag'),
-      A.kachel(A.zahl(b.gemeinschaften.personen), 'Personen in Gemeinschaften'),
+      A.kachel(A.zahl(b.gemeinschaften.anzahl), 'Familien-/Ehegattenbeiträge'),
+      A.kachel(A.zahl(b.gemeinschaften.personen), 'Personen in Kombitarifen'),
       A.kachel(A.zahl(b.ohne_beitrag), 'aktiv ohne Beitrag', b.ohne_beitrag ? 'warnung' : '')
     ]));
     abschnitt(ziel, 'Beitragsarten (aktive Einzelzahler)', 'Beitragsarten', [
       { feld: 'bezeichnung', titel: 'Beitragsart' }, { feld: 'betrag', titel: 'Betrag', zahl: true, wert: function (x) { return A.betrag(x.betrag); } },
       { feld: 'anzahl', titel: 'Personen', zahl: true }, { feld: 'summe', titel: 'Summe', zahl: true, wert: function (x) { return A.betrag(x.summe); } }
     ], b.beitragsarten, { sortiere: 'anzahl', absteigend: true });
-    var je = Object.keys(b.gemeinschaften.je_betrag).map(function (k) { return { festbetrag: Number(k), anzahl: b.gemeinschaften.je_betrag[k] }; });
-    abschnitt(ziel, 'Gemeinschaften nach Festbetrag', 'Gemeinschaften', [
-      { feld: 'festbetrag', titel: 'Festbetrag', zahl: true, wert: function (x) { return A.betrag(x.festbetrag); } }, { feld: 'anzahl', titel: 'Gemeinschaften', zahl: true }
-    ], je, { sortiere: 'festbetrag' });
-    ziel.appendChild(A.el('p', 'Rechnerische Summen aus Beitragsart × Personen (Stand ' + A.datum(b.stichtag) + '); das tatsächliche Soll steht in den Sollstellungen. Zusammenfassung „Gemeinschaften“: ' + A.betrag(b.gemeinschaften.summe) + '.', { className: 'leise' }));
+    var je = Object.keys(b.gemeinschaften.je_betrag).map(function (k) { return { betrag: Number(k), anzahl: b.gemeinschaften.je_betrag[k] }; });
+    abschnitt(ziel, 'Kombitarife nach Betrag', 'Kombitarife', [
+      { feld: 'betrag', titel: 'Betrag', zahl: true, wert: function (x) { return A.betrag(x.betrag); } }, { feld: 'anzahl', titel: 'Beitragsverhältnisse', zahl: true }
+    ], je, { sortiere: 'betrag' });
+    ziel.appendChild(A.el('p', 'Rechnerische Summen aus Beitragsart × Personen (Stand ' + A.datum(b.stichtag) + '); das tatsächliche Soll steht in den Sollstellungen. Zusammenfassung Kombitarife (Familie/Ehegatten): ' + A.betrag(b.gemeinschaften.summe) + '.', { className: 'leise' }));
   }
 
   // ------------------------------------------------------------------ Altersübergänge (Access „Jug19A“, „65neuA“)

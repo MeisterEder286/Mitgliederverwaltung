@@ -21,7 +21,7 @@ const fs = require('fs');
 const path = require('path');
 const { ladeProjekt } = require('../test/hilfe/projekt');
 
-const TABS = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Beitragskonto', 'Beitragsgemeinschaft', 'Sollstellung'];
+const TABS = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Beitragskonto', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Sollstellung'];
 
 /** Datei lesen: BOM entfernen, UTF-8 oder Windows-1252 erkennen. */
 function leseText(datei) {
@@ -70,7 +70,7 @@ function berichtHtml(e, info) {
   const zeilen = b.pruefliste.map(p => `<tr data-schwere="${esc(p.schwere)}" data-art="${esc(p.art)}"><td class="${esc(p.schwere)}">${esc(p.schwere)}</td><td>${esc(p.art)}</td><td>${esc(p.mitglnr)}</td><td>${esc(p.name)}</td><td>${esc(p.meldung)}</td><td>${esc(p.vorschlag)}</td></tr>`).join('\n');
   const arten = [...new Set(b.pruefliste.map(p => p.art))].sort();
   const cluster = b.cluster.map(c => `<tr><td>${c.konto}</td><td>${esc(c.zahler)}</td><td>${esc(c.inhaber)}</td><td>${esc(c.zahlweg)}</td><td>${c.personen.map(p =>
-    esc(p.mitglnr + ' ' + p.name + ' (' + (p.status || '–') + ', ' + (p.beitrag === null ? 'ohne Beitrag' : String(p.beitrag).replace('.', ',') + ' €') + (p.gemeinschaft ? ', Gemeinschaft ' + p.gemeinschaft : '') + ')')).join('<br>')}</td></tr>`).join('\n');
+    esc(p.mitglnr + ' ' + p.name + ' (' + (p.status || '–') + ', ' + (p.beitrag === null ? 'ohne Beitrag' : String(p.beitrag).replace('.', ',') + ' €') + (p.verhaeltnis ? ', Verhältnis ' + p.verhaeltnis : p.gemeinschaft ? ', Gemeinschaft ' + p.gemeinschaft : '') + ')')).join('<br>')}</td></tr>`).join('\n');
   return `<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Prüfbericht Migration Daten16</title>
@@ -136,7 +136,7 @@ function fuehreAus(opt) {
   const dateien = [];
   TABS.forEach(tab => {
     const spalten = g.Schema.TABELLEN[tab].spalten;
-    const zeilen = ergebnis.tabs[tab].map(o => spalten.map(sp => zelle(o[sp.name], sp)));
+    const zeilen = (ergebnis.tabs[tab] || []).map(o => spalten.map(sp => zelle(o[sp.name], sp)));
     const tsv = [spalten.map(s => s.name).join('\t')].concat(zeilen.map(z => z.join('\t'))).join('\r\n') + '\r\n';
     const csvZelle = v => /[";\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     const csvText = '﻿' + [spalten.map(s => s.name).join(';')].concat(zeilen.map(z => z.map(csvZelle).join(';'))).join('\r\n') + '\r\n';
@@ -164,7 +164,7 @@ if (require.main === module) {
     pauschalen: wert('--pauschalen') ? wert('--pauschalen').split(',').map(x => Number(x.replace(',', '.'))) : [], muster: wert('--muster') });
   const z = r.ergebnis.bericht.zaehler;
   console.log('Gelesen: ' + z.zeilen + ' Zeilen (' + r.info.zeichensatz + ', Trennzeichen „' + r.csv.trenn + '“).');
-  console.log('Ergebnis: ' + z.mitglieder + ' Mitglieder (' + z.aktiv + ' aktiv), ' + z.konten + ' Konten, ' + z.gemeinschaften + ' Gemeinschaften, ' + z.sollstellungen_ng + ' NG-Sollstellungen.');
+  console.log('Ergebnis: ' + z.mitglieder + ' Mitglieder (' + z.aktiv + ' aktiv), ' + z.konten + ' Konten, ' + (z.verhaeltnisse !== undefined ? z.verhaeltnisse : (z.gemeinschaften || 0)) + ' Verhältnisse, ' + z.sollstellungen_ng + ' NG-Sollstellungen.');
   console.log('Prüfliste: ' + z.pruefliste.fehler + ' Fehler, ' + z.pruefliste.warnung + ' Warnungen, ' + z.pruefliste.hinweis + ' Hinweise → ' + path.join(ziel, 'pruefbericht.html'));
   console.log('Werte für _Konfig:'); Object.entries(r.ergebnis.bericht.naechsteIds).forEach(([k, v]) => console.log('  ' + k + ' = ' + v));
   console.log('ACHTUNG: Der Zielordner enthält Echtdaten – nicht weitergeben, nach Abschluss löschen.');

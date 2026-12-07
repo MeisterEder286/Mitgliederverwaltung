@@ -24,15 +24,20 @@
  */
 var DB = (function () {
   var datei_ = null;
+  var dbId_ = null;
   var sheetsAufrufe = 0;
   var gesperrt = false;
   var sperrNr = 0;   // zählt jedes Betreten von mitSperre; erkennt „unter DIESER Sperre gelesen“ (Snapshot)
+  var ssaGeschrieben = false;   // wurde unter der laufenden Sperre über SpreadsheetApp geschrieben? (spart leere flushes)
+  var apiPuffer = null;         // Schreibpuffer für Sheets API v4 (aktiv bei _Konfig.schreiben_api = ja)
 
   function intern(meldung) { return new Error('DB: ' + meldung); }
 
   function dbId() {
+    if (dbId_) return dbId_;
     var id = PropertiesService.getScriptProperties().getProperty('DB_ID');
     if (!id) throw intern('Script Property DB_ID fehlt – siehe docs/BETRIEB.md');
+    dbId_ = id;
     return id;
   }
 
@@ -64,10 +69,10 @@ var DB = (function () {
       getValues: lies('getValues'),
       getDisplayValues: lies('getDisplayValues'),
       getValue: function () { return mess('lesen', { methode: 'getValue', tab: tab, zellen: 1 }, function () { return r.getValue(); }); },
-      setValues: function (w) { mess('schreiben', { methode: 'setValues', tab: tab, zellen: zellenVon(w) }, function () { return r.setValues(w); }); return h; },
-      setValue: function (v) { mess('schreiben', { methode: 'setValue', tab: tab, zellen: 1 }, function () { return r.setValue(v); }); return h; },
-      clearContent: function () { mess('schreiben', { methode: 'clearContent', tab: tab, zellen: r.getNumRows() * r.getNumColumns() }, function () { return r.clearContent(); }); return h; },
-      clearDataValidations: function () { mess('schreiben', { methode: 'clearDataValidations', tab: tab }, function () { return r.clearDataValidations(); }); return h; },
+      setValues: function (w) { ssaGeschrieben = true; mess('schreiben', { methode: 'setValues', tab: tab, zellen: zellenVon(w) }, function () { return r.setValues(w); }); return h; },
+      setValue: function (v) { ssaGeschrieben = true; mess('schreiben', { methode: 'setValue', tab: tab, zellen: 1 }, function () { return r.setValue(v); }); return h; },
+      clearContent: function () { ssaGeschrieben = true; mess('schreiben', { methode: 'clearContent', tab: tab, zellen: r.getNumRows() * r.getNumColumns() }, function () { return r.clearContent(); }); return h; },
+      clearDataValidations: function () { ssaGeschrieben = true; mess('schreiben', { methode: 'clearDataValidations', tab: tab }, function () { return r.clearDataValidations(); }); return h; },
       getRow: function () { return r.getRow(); },
       getColumn: function () { return r.getColumn(); },
       getNumRows: function () { return r.getNumRows(); },
@@ -89,16 +94,98 @@ var DB = (function () {
       // Argumente unverändert weiterreichen: getRange(z, s, undefined, undefined) lehnt Apps Script ab (F-G01)
       getRange: function () { return messBereich(b.getRange.apply(b, arguments), tab); },
       getDataRange: function () { return messBereich(mess('meta', { methode: 'getDataRange', tab: tab }, function () { return b.getDataRange(); }), tab); },
-      appendRow: function (z) { mess('schreiben', { methode: 'appendRow', tab: tab, zellen: z.length }, function () { return b.appendRow(z); }); return h; },
-      insertRowsAfter: function (n, a) { mess('schreiben', { methode: 'insertRowsAfter', tab: tab }, function () { return b.insertRowsAfter(n, a); }); return h; },
-      deleteRow: function (n) { mess('schreiben', { methode: 'deleteRow', tab: tab }, function () { return b.deleteRow(n); }); return h; },
-      deleteRows: function (n, a) { mess('schreiben', { methode: 'deleteRows', tab: tab }, function () { return b.deleteRows(n, a); }); return h; }
+      appendRow: function (z) { ssaGeschrieben = true; mess('schreiben', { methode: 'appendRow', tab: tab, zellen: z.length }, function () { return b.appendRow(z); }); return h; },
+      insertRowsAfter: function (n, a) { ssaGeschrieben = true; mess('schreiben', { methode: 'insertRowsAfter', tab: tab }, function () { return b.insertRowsAfter(n, a); }); return h; },
+      deleteRow: function (n) { ssaGeschrieben = true; mess('schreiben', { methode: 'deleteRow', tab: tab }, function () { return b.deleteRow(n); }); return h; },
+      deleteRows: function (n, a) { ssaGeschrieben = true; mess('schreiben', { methode: 'deleteRows', tab: tab }, function () { return b.deleteRows(n, a); }); return h; }
     };
     return h;
   }
 
   function flush() {
+    ssaGeschrieben = false;
     mess('flush', { methode: 'flush' }, function () { SpreadsheetApp.flush(); });
+  }
+
+  // ------------------------------------------------------------------ Gepufferter Sheets-API-Schreibpfad (_Konfig.schreiben_api = ja)
+  // Liest benötigte Tabs einmal per batchGet ins Memo, sammelt alle Änderungen unter der Sperre und schreibt am
+  // Ende mit EINEM values.batchUpdate (USER_ENTERED). Bei Fehler wird der Puffer verworfen (nichts geschrieben).
+
+  function schreibenApiAktiv() {
+    try { return typeof Konfig !== 'undefined' && Konfig.wert && Konfig.wert('schreiben_api') === 'ja'; } catch (e) { return false; }
+  }
+  function apiAktiv() { return !!(apiPuffer && apiPuffer.aktiv); }
+  function a1(tab, bereich) { return "'" + tab.replace(/'/g, "''") + "'" + (bereich ? '!' + bereich : ''); }
+
+  function apiTabLaden(tabs) {
+    var fehlend = tabs.filter(function (t) { return !apiPuffer.tabs[t]; });
+    if (fehlend.length) {
+      if (ssaGeschrieben) { flush(); sheetsAufrufe++; }
+      var id = dbId();
+      var antwort = mess('vorladen', {
+        methode: 'batchGet', tabs: fehlend,
+        zellen: function (a) { return ((a && a.valueRanges) || []).reduce(function (n, vr) { return n + zellenVon(vr.values || []); }, 0); }
+      }, function () {
+        return Sheets.Spreadsheets.Values.batchGet(id, {
+          ranges: fehlend.map(function (t) { return a1(t); }),
+          valueRenderOption: 'UNFORMATTED_VALUE',
+          dateTimeRenderOption: 'SERIAL_NUMBER'
+        });
+      });
+      sheetsAufrufe++;
+      var bereiche = (antwort && antwort.valueRanges) || [];
+      fehlend.forEach(function (tab, i) {
+        var werte = (bereiche[i] && bereiche[i].values) || [];
+        if (!werte.length) throw intern('Kopfzeile fehlt in ' + tab);
+        var kopf = werte[0].map(function (k) { return String(k).trim(); });
+        var zeilen = werte.slice(1).map(function (z) {
+          var r = z.slice();
+          while (r.length < kopf.length) r.push('');
+          return r;
+        });
+        apiPuffer.tabs[tab] = { kopf: kopf, zeilen: zeilen, naechsteZeile: zeilen.length + 2 };
+      });
+    }
+    return apiPuffer.tabs[tabs[0]];
+  }
+
+  function apiMerke(tab, range, values, bisZeile) {
+    var l = apiPuffer.aenderungen;
+    for (var i = 0; i < l.length; i++) {
+      if (l[i].range === range) { l[i].values = values; l[i].bisZeile = bisZeile || l[i].bisZeile; return; }
+    }
+    l.push({ tab: tab, range: range, values: values, bisZeile: bisZeile || 0 });
+  }
+
+  function apiFlush() {
+    if (!apiPuffer || !apiPuffer.aenderungen.length) return;
+    var posten = apiPuffer.aenderungen;
+    apiPuffer.aenderungen = [];
+    var data = posten.map(function (p) { return { range: p.range, values: p.values }; });
+    var zellen = posten.reduce(function (n, p) { return n + zellenVon(p.values); }, 0);
+    var id = dbId();
+    function sende() {
+      mess('schreiben', { methode: 'values.batchUpdate', zellen: zellen }, function () {
+        return Sheets.Spreadsheets.Values.batchUpdate({ valueInputOption: 'USER_ENTERED', data: data }, id);
+      });
+      sheetsAufrufe++;
+    }
+    try {
+      sende();
+    } catch (e) {
+      if (!/exceeds grid limits/i.test(String(e && e.message))) throw e;
+      // Rastergröße im Sheet erreicht → benötigte Tabs einmalig erweitern und erneut schreiben
+      var erweitert = {};
+      posten.forEach(function (p) {
+        if (!p.bisZeile || erweitert[p.tab]) return;
+        var b = blatt(p.tab);
+        var max = b.getMaxRows();
+        sheetsAufrufe++;
+        if (p.bisZeile > max) { b.insertRowsAfter(max, Math.max(p.bisZeile - max, 200)); sheetsAufrufe++; erweitert[p.tab] = true; }
+      });
+      if (ssaGeschrieben) { flush(); sheetsAufrufe++; }
+      sende();
+    }
   }
 
   function tabSchema(tab) {
@@ -172,9 +259,9 @@ var DB = (function () {
   }
 
   function leseVomSheet(tabs) {
-    // Die Sheets-API sieht gepufferte SpreadsheetApp-Schreibvorgänge erst nach flush(). Innerhalb der Sperre
-    // (Eindeutigkeitsprüfung nach einem Einfügen, Cache-Neubau in Snapshot.schreibe) deshalb vorher leeren.
-    if (gesperrt) { SpreadsheetApp.flush(); sheetsAufrufe++; }
+    // Gepufferte API-Schreibungen bzw. SpreadsheetApp-Schreibungen vorher übertragen, damit batchGet den aktuellen Stand sieht.
+    if (apiAktiv() && apiPuffer.aenderungen.length) apiFlush();
+    if (gesperrt && ssaGeschrieben) { flush(); sheetsAufrufe++; }
     var id = dbId();
     var antwort = mess('vorladen', {
       methode: 'batchGet', tabs: tabs,
@@ -234,13 +321,20 @@ var DB = (function () {
   function zeilenKarte(tab) {
     if (zeilenMerker[tab]) return zeilenMerker[tab];
     var m = null;
-    try { var roh = CacheService.getScriptCache().get('zeilen:' + tab); m = roh ? JSON.parse(roh) : null; } catch (e) { m = null; }
+    try {
+      var roh = mess('cache', { methode: 'get zeilen', tab: tab }, function () { return CacheService.getScriptCache().get('zeilen:' + tab); });
+      m = roh ? JSON.parse(roh) : null;
+    } catch (e) { m = null; }
     zeilenMerker[tab] = m || {};
     return zeilenMerker[tab];
   }
   function zeilenKarteSpeichern(tab, karte) {
     zeilenMerker[tab] = karte;
-    try { CacheService.getScriptCache().put('zeilen:' + tab, JSON.stringify(karte), ZEILEN_CACHE_S); } catch (e) { /* nur Beschleunigung */ }
+    try { mess('cache', { methode: 'put zeilen', tab: tab }, function () { CacheService.getScriptCache().put('zeilen:' + tab, JSON.stringify(karte), ZEILEN_CACHE_S); }); } catch (e) { /* nur Beschleunigung */ }
+  }
+  function zeilenKarteVerwerfen(tab) {
+    delete zeilenMerker[tab];
+    try { CacheService.getScriptCache().remove('zeilen:' + tab); } catch (e) { /* nur Beschleunigung */ }
   }
 
   /** Liest die Zeile mit dieser ID: { nr, werte } oder null. Mit gültigem Positionshinweis EIN Lesezugriff statt drei. */
@@ -272,6 +366,18 @@ var DB = (function () {
     var t = tabSchema(tab);
     var felder = t.idSpalte ? [t.idSpalte] : [];
     gruppen.forEach(function (g) { g.forEach(function (f) { if (felder.indexOf(f) < 0) felder.push(f); }); });
+    if (apiAktiv()) {
+      var td = apiTabLaden([tab]);
+      var idx = felder.map(function (f) { return td.kopf.indexOf(f); });
+      var aus = [];
+      for (var r = 0; r < td.zeilen.length; r++) {
+        var row = td.zeilen[r];
+        if (zeileLeer(row)) continue;
+        var teil = idx.map(function (c) { return c < 0 || row[c] === undefined ? '' : row[c]; });
+        if (!zeileLeer(teil)) aus.push(Werte.zeileZuObjekt(felder, teil, tab));
+      }
+      return aus;
+    }
     var kopf = kopfLesen(blatt(tab));
     var bestand;
     if (felder.some(function (f) { return kopf.indexOf(f) < 0; })) {
@@ -402,11 +508,25 @@ var DB = (function () {
     return konfigStand;
   }
 
-  function konfigVergessen() { konfigStand = null; }
+  function konfigVergessen() {
+    konfigStand = null;
+    if (apiAktiv()) {
+      if (apiPuffer.aenderungen.length) apiFlush();
+      delete apiPuffer.tabs._Konfig;
+    }
+  }
 
   /** Wert eines skriptverwalteten Zählers in _Konfig (Rohwert) oder null. Nur in mitSperre. */
   function zaehlerWert(schluessel) {
     nurInSperre('zaehlerWert');
+    if (apiAktiv()) {
+      var kt = apiTabLaden(['_Konfig']);
+      var iS = kt.kopf.indexOf('schluessel'), iW = kt.kopf.indexOf('wert');
+      for (var j = 0; j < kt.zeilen.length; j++) {
+        if (String(kt.zeilen[j][iS]).trim() === schluessel) return kt.zeilen[j][iW];
+      }
+      return null;
+    }
     var k = konfigUnterSperre();
     for (var i = 0; i < k.zeilen.length; i++) {
       if (String(k.zeilen[i][k.iS]).trim() === schluessel) return k.zeilen[i][k.iW];
@@ -417,6 +537,25 @@ var DB = (function () {
   /** Setzt (bzw. legt an) einen skriptverwalteten Zähler in _Konfig – ein Schreibzugriff, kein Lesen. Nur in mitSperre. */
   function zaehlerSetzen(schluessel, wert, beschreibung) {
     nurInSperre('zaehlerSetzen');
+    if (apiAktiv()) {
+      var kt = apiTabLaden(['_Konfig']);
+      var iS = kt.kopf.indexOf('schluessel'), iW = kt.kopf.indexOf('wert');
+      for (var j = 0; j < kt.zeilen.length; j++) {
+        if (String(kt.zeilen[j][iS]).trim() === schluessel) {
+          kt.zeilen[j][iW] = String(wert);
+          var sp = spaltenBuchstabe(iW + 1);
+          apiMerke('_Konfig', a1('_Konfig', sp + (j + 2)), [[String(wert)]], j + 2);
+          return;
+        }
+      }
+      var neuZ = kt.kopf.map(function (h) {
+        return h === 'schluessel' ? schluessel : h === 'wert' ? String(wert) : h === 'beschreibung' ? (beschreibung || '') : '';
+      });
+      var nr = kt.naechsteZeile++;
+      kt.zeilen.push(neuZ);
+      apiMerke('_Konfig', a1('_Konfig', 'A' + nr + ':' + spaltenBuchstabe(kt.kopf.length) + nr), [neuZ], nr);
+      return;
+    }
     var k = konfigUnterSperre();
     for (var i = 0; i < k.zeilen.length; i++) {
       if (String(k.zeilen[i][k.iS]).trim() === schluessel) {
@@ -444,6 +583,13 @@ var DB = (function () {
   function hoechsteId(tab, idSpalte) {
     if (hoechsteStand.sperre !== sperrNr) hoechsteStand = { sperre: sperrNr, je: {} };
     if (Object.prototype.hasOwnProperty.call(hoechsteStand.je, tab)) return hoechsteStand.je[tab];
+    if (apiAktiv()) {
+      var td = apiTabLaden([tab]);
+      var sp = td.kopf.indexOf(idSpalte), mx = 0;
+      if (sp >= 0) td.zeilen.forEach(function (z) { var v = Number(z[sp]); if (v > mx) mx = v; });
+      hoechsteStand.je[tab] = mx;
+      return mx;
+    }
     var b = blatt(tab);
     var letzte = b.getLastRow();
     sheetsAufrufe++;
@@ -497,6 +643,7 @@ var DB = (function () {
     var t = tabSchema(tab);
     var sauber = bereinigt(tab, obj);
     fachlichAusPruefung(Werte.pruefe(tab, sauber));
+    if (apiAktiv()) apiTabLaden(t.idSpalte && tab !== '_Konfig' ? [tab, '_Konfig'] : [tab]);
     pruefeEindeutig(tab, sauber);
     var neu = {};
     Object.keys(sauber).forEach(function (k) { neu[k] = sauber[k]; });
@@ -504,6 +651,15 @@ var DB = (function () {
     if (hatSpalte(tab, 'version')) neu.version = 1;
     if (hatSpalte(tab, 'geaendert_am')) neu.geaendert_am = jetzt();
     if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
+    if (apiAktiv()) {
+      var td = apiTabLaden([tab]);
+      pruefeSpalten(tab, td.kopf, neu);
+      var zApi = Werte.objektZuZeile(td.kopf, neu, tab);
+      var nrApi = td.naechsteZeile++;
+      td.zeilen.push(zApi);
+      apiMerke(tab, a1(tab, 'A' + nrApi + ':' + spaltenBuchstabe(td.kopf.length) + nrApi), [zApi], nrApi);
+      return Werte.zeileZuObjekt(td.kopf, zApi, tab);
+    }
     var b = blatt(tab);
     var kopf = kopfLesen(b);
     pruefeSpalten(tab, kopf, neu);
@@ -525,6 +681,36 @@ var DB = (function () {
     if (!t.idSpalte) throw intern('Tab ' + tab + ' hat keine ID-Spalte');
     var sauber = bereinigt(tab, aenderungen);
     fachlichAusPruefung(Werte.pruefe(tab, sauber, { teilweise: true }));
+    if (apiAktiv()) {
+      var td = apiTabLaden([tab]);
+      var kopfApi = td.kopf;
+      var sId = kopfApi.indexOf(t.idSpalte);
+      if (sId < 0) throw intern('ID-Spalte ' + t.idSpalte + ' fehlt in ' + tab);
+      var idxApi = -1;
+      for (var i = 0; i < td.zeilen.length; i++) {
+        if (td.zeilen[i][sId] !== '' && String(td.zeilen[i][sId]) === String(id)) { idxApi = i; break; }
+      }
+      if (idxApi < 0) throw Fehler.fachlich('Der Datensatz wurde nicht gefunden. Bitte die Ansicht neu laden.');
+      var nrApi = idxApi + 2, alteZeileApi = td.zeilen[idxApi];
+      var altApi = Werte.zeileZuObjekt(kopfApi, alteZeileApi, tab);
+      if (hatSpalte(tab, 'version') && Number(altApi.version || 0) !== Number(erwarteteVersion)) {
+        throw Fehler.konflikt(altApi);
+      }
+      var diffApi = Werte.diff(tab, altApi, sauber);
+      if (!diffApi.length) return { alt: altApi, neu: altApi, diff: [] };
+      var neuApi = {};
+      Object.keys(altApi).forEach(function (k) { neuApi[k] = altApi[k]; });
+      Object.keys(sauber).forEach(function (k) { neuApi[k] = sauber[k]; });
+      pruefeEindeutig(tab, neuApi, diffApi.map(function (d) { return d.feld; }));
+      if (hatSpalte(tab, 'version')) neuApi.version = Number(altApi.version || 0) + 1;
+      if (hatSpalte(tab, 'geaendert_am')) neuApi.geaendert_am = jetzt();
+      if (hatSpalte(tab, 'geaendert_von')) neuApi.geaendert_von = (ktx && ktx.email) || null;
+      pruefeSpalten(tab, kopfApi, neuApi);
+      var zApi = Werte.objektZuZeile(kopfApi, neuApi, tab, alteZeileApi);
+      td.zeilen[idxApi] = zApi;
+      apiMerke(tab, a1(tab, 'A' + nrApi + ':' + spaltenBuchstabe(kopfApi.length) + nrApi), [zApi], nrApi);
+      return { alt: altApi, neu: Werte.zeileZuObjekt(kopfApi, zApi, tab), diff: diffApi };
+    }
     var b = blatt(tab);
     var kopf = kopfLesen(b);
     var gelesen = zeileMitId(tab, b, kopf, t.idSpalte, id);
@@ -564,12 +750,17 @@ var DB = (function () {
     }
     gesperrt = true;
     sperrNr++;
+    ssaGeschrieben = false;
+    apiPuffer = { aktiv: schreibenApiAktiv(), tabs: {}, aenderungen: [] };
     var seit = Date.now();
     try {
-      return fn();
+      var erg = fn();
+      if (apiPuffer.aktiv && apiPuffer.aenderungen.length) apiFlush();
+      return erg;
     } finally {
+      apiPuffer = null;
       gesperrt = false;
-      try { flush(); sheetsAufrufe++; } finally {
+      try { if (ssaGeschrieben) { flush(); sheetsAufrufe++; } } finally {
         mess('sperre', { methode: 'releaseLock' }, function () { sperre.releaseLock(); });
         if (typeof Messung !== 'undefined' && Messung.sperreGehalten) Messung.sperreGehalten(Date.now() - seit);
       }
@@ -669,6 +860,49 @@ var DB = (function () {
       });
     });
     fachlichAusPruefung(fehler);
+    if (apiAktiv()) {
+      var td = apiTabLaden(t.idSpalte && tab !== '_Konfig' ? [tab, '_Konfig'] : [tab]);
+      var bestandApi = td.zeilen.filter(function (z) { return !zeileLeer(z); })
+        .map(function (z) { return Werte.zeileZuObjekt(td.kopf, z, tab); });
+      (t.eindeutig || []).forEach(function (gruppe) {
+        var gesehen = {};
+        bestandApi.forEach(function (z) { var k = gruppenSchluessel(gruppe, z); if (k) gesehen[k] = true; });
+        sauber.forEach(function (o) {
+          var k = gruppenSchluessel(gruppe, o);
+          if (!k) return;
+          if (gesehen[k]) {
+            throw Fehler.fachlich('Diesen Eintrag gibt es bereits (gleiche Angaben bei: ' + gruppe.map(Werte.feldname).join(', ') + ').',
+              gruppe.map(function (f) { return { feld: f, meldung: 'Bereits vergeben.' }; }));
+          }
+          gesehen[k] = true;
+        });
+      });
+      var startApi = null;
+      if (t.idSpalte) {
+        var maxB = 0;
+        bestandApi.forEach(function (z) { var v = Number(z[t.idSpalte]); if (v > maxB) maxB = v; });
+        var rohZ = zaehlerWert('next_id_' + tab);
+        startApi = Math.max(Number(rohZ) || 1, maxB + 1);
+        zaehlerSetzen('next_id_' + tab, startApi + sauber.length, 'ID-Zähler — nur vom Skript erhöhen');
+      }
+      var zeitApi = jetzt();
+      var zeilenApi = sauber.map(function (o, i) {
+        var neu = {};
+        Object.keys(o).forEach(function (k) { neu[k] = o[k]; });
+        if (t.idSpalte) neu[t.idSpalte] = startApi + i;
+        if (hatSpalte(tab, 'version')) neu.version = 1;
+        if (hatSpalte(tab, 'geaendert_am')) neu.geaendert_am = zeitApi;
+        if (hatSpalte(tab, 'geaendert_von')) neu.geaendert_von = (ktx && ktx.email) || null;
+        pruefeSpalten(tab, td.kopf, neu);
+        return Werte.objektZuZeile(td.kopf, neu, tab);
+      });
+      var abNr = td.naechsteZeile;
+      td.naechsteZeile += zeilenApi.length;
+      zeilenApi.forEach(function (z) { td.zeilen.push(z); });
+      var bisNr = abNr + zeilenApi.length - 1;
+      apiMerke(tab, a1(tab, 'A' + abNr + ':' + spaltenBuchstabe(td.kopf.length) + bisNr), zeilenApi, bisNr);
+      return zeilenApi.map(function (z) { return Werte.zeileZuObjekt(td.kopf, z, tab); });
+    }
     var bestand = lese([tab])[tab] || [];
     (t.eindeutig || []).forEach(function (gruppe) {
       var gesehen = {};
@@ -720,8 +954,12 @@ var DB = (function () {
     vorratLeeren();
     var t = tabSchema(tab);
     if (!t.idSpalte) throw intern('Tab ' + tab + ' hat keine ID-Spalte');
-    var b = blatt(tab);
-    var blk = leseBlock(b);
+    var viaApi = apiAktiv();
+    var b = viaApi ? null : blatt(tab);
+    var blk = viaApi ? (function () {
+      var td = apiTabLaden([tab]);
+      return { kopf: td.kopf, werte: td.zeilen, spalten: td.kopf.length };
+    })() : leseBlock(b);
     var kopf = blk.kopf, werte = blk.werte;
     var sId = kopf.indexOf(t.idSpalte);
     if (sId < 0) throw intern('ID-Spalte ' + t.idSpalte + ' fehlt in ' + tab);
@@ -778,6 +1016,16 @@ var DB = (function () {
       if (l && l.bis === i - 1) l.bis = i; else laeufe.push({ von: i, bis: i });
     });
     function zeileFuer(i) { return geaendert[i] ? neueZeilen[i] : formelschutzRoh(werte[i]); }
+    if (viaApi) {
+      var spEnde = spaltenBuchstabe(blk.spalten);
+      idx.forEach(function (i) { werte[i] = neueZeilen[i]; });
+      laeufe.forEach(function (l) {
+        var blockA = [];
+        for (var rA = l.von; rA <= l.bis; rA++) blockA.push(neueZeilen[rA]);
+        apiMerke(tab, a1(tab, 'A' + (l.von + 2) + ':' + spEnde + (l.bis + 2)), blockA, l.bis + 2);
+      });
+      return ergebnis;
+    }
     if (laeufe.length > 10) {
       var von = idx[0], bis = idx[idx.length - 1], block = [];
       for (var r = von; r <= bis; r++) block.push(zeileFuer(r));
@@ -803,6 +1051,10 @@ var DB = (function () {
     nurInSperre('entfernen');
     var liste = Array.isArray(ids) ? ids : [ids];
     if (!liste.length) return 0;
+    if (apiAktiv()) {
+      if (apiPuffer.aenderungen.length) apiFlush();
+      delete apiPuffer.tabs[tab];
+    }
     vorratLeeren();
     var t = tabSchema(tab);
     if (!t.idSpalte) throw intern('Tab ' + tab + ' hat keine ID-Spalte');
@@ -818,7 +1070,9 @@ var DB = (function () {
     liste.forEach(function (i) { gesucht[String(i)] = true; });
     var zeilen = [];
     werte.forEach(function (w, i) { if (w[0] !== '' && gesucht[String(w[0])]) zeilen.push(i + 2); });
-    return zeilenEntfernen(b, zeilen);
+    var geloescht = zeilenEntfernen(b, zeilen);
+    if (geloescht > 0) zeilenKarteVerwerfen(tab);
+    return geloescht;
   }
 
   /** Entfernt Zeilen (1-basierte Nummern) – zusammenhängende Läufe je mit einem deleteRows, von unten nach oben. */
@@ -879,6 +1133,8 @@ var DB = (function () {
     anhaengen: anhaengen,
     /** Name der Datenbank-Datei (Testdaten: Schutz „TEST im Namen“). */
     dateiName: function () { sheetsAufrufe++; return datei().getName(); },
-    jetzt: jetzt
+    jetzt: jetzt,
+    /** Heutiges Datum als 'JJJJ-MM-TT' (Skript-Zeitzone). */
+    heute: function () { return jetzt().slice(0, 10); }
   };
 })();

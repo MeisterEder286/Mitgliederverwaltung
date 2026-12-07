@@ -28,7 +28,6 @@
   .fam-person .fam-name { flex: 1 1 160px; }
   .fam-balken svg { width: 100%; max-width: 640px; height: auto; }
   .fam-balken text { font-size: 12px; fill: var(--text); }
-  .fam-zuordnung select { min-height: 44px; padding: 4px 8px; border: 1px solid var(--rand); border-radius: var(--radius); font: inherit; background: var(--grund); max-width: 100%; }
   .fam-auswahl { width: 24px; height: 24px; accent-color: var(--akzent); }
 </style>
 <script>
@@ -116,47 +115,56 @@
       A.leere(inhalt);
       var e = d.einstellungen;
       inhalt.appendChild(A.el('p', 'Planung der Umstellung zum ' + A.datum(d.stichtag) + ': Kinder bis ' + e.kinderBis + ' Jahre im Familienbeitrag, mit Schule/Studium/Ausbildung höchstens bis ' + e.ausbildungBis + '. Einstellbar unter Verwaltung → Einstellungen.', { className: 'leise' }));
-      var mitPersonen = d.gemeinschaften.filter(function (g) { return g.personen.length; });
-      var ohnePersonen = d.gemeinschaften.filter(function (g) { return !g.personen.length; });
-      var liste = mitPersonen.filter(function (g) {
-        return !zustand.nurAusscheider || g.hinweis || g.personen.some(function (p) { return p.ergebnis !== 'bleibt'; });
+      var mitPersonen = d.verhaeltnisse.filter(function (v) { return v.personen.length; });
+      var ohnePersonen = d.verhaeltnisse.filter(function (v) { return !v.personen.length; });
+      var liste = mitPersonen.filter(function (v) {
+        return !zustand.nurAusscheider || v.hinweis || v.personen.some(function (p) { return p.ergebnis !== 'bleibt'; });
       });
       var alle = [];
-      liste.forEach(function (g) { g.personen.forEach(function (p) { alle.push(Object.assign({ fam: g.bezeichnung }, p)); }); });
+      liste.forEach(function (v) { v.personen.forEach(function (p) { alle.push(Object.assign({ fam: v.bezeichnung }, p)); }); });
       var kacheln = A.el('div', null, { className: 'kacheln' }, [
-        A.kachel(A.zahl(mitPersonen.length), 'Gemeinschaften mit Festbetrag'),
+        A.kachel(A.zahl(mitPersonen.length), 'Familien-/Ehegattenbeiträge'),
         A.kachel(A.zahl(alle.filter(function (p) { return p.ergebnis === 'faellt_raus'; }).length), 'fallen ' + jahr() + ' heraus', '', function () { zustand.reiter = 'ausscheider'; A.neuZeichnen(); }),
         A.kachel(A.zahl(alle.filter(function (p) { return p.verlaengert_bis; }).length), 'verlängert (Ausbildung)', '', function () { zustand.reiter = 'ausbildung'; A.neuZeichnen(); }),
-        ohnePersonen.length ? A.kachel(A.zahl(ohnePersonen.length), 'ohne aktive Mitglieder oder Festbetrag') : null
+        ohnePersonen.length ? A.kachel(A.zahl(ohnePersonen.length), 'ohne aktive Mitglieder') : null
       ]);
       inhalt.appendChild(kacheln);
       inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, exportKnoepfe('Familienübersicht ' + jahr(), [
-        { titel: 'Gemeinschaft', feld: 'fam' }, { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' },
-        { titel: 'Rolle', feld: 'rolle' }, { titel: 'Alter', feld: 'alter' },
+        { titel: 'Beitragsverhältnis', feld: 'fam' }, { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' },
+        { titel: 'Rolle', wert: function (e) { return e.rolle === 'kind' ? 'Kind' : e.rolle === 'erwachsener' ? 'Erwachsener' : (e.rolle || ''); } },
+        { titel: 'Alter', feld: 'alter' },
         { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }, { titel: 'Grund', feld: 'grund' }
       ], alle)));
-      if (!liste.length) inhalt.appendChild(A.el('p', 'Keine Gemeinschaften für diese Auswahl.', { className: 'leise' }));
-      liste.forEach(function (g) {
+      if (!liste.length) inhalt.appendChild(A.el('p', 'Keine Beitragsverhältnisse für diese Auswahl.', { className: 'leise' }));
+      liste.forEach(function (v) {
         var karte = A.el('div', null, { className: 'fam-karte' });
-        karte.appendChild(A.el('h3', g.bezeichnung + (g.festbetrag !== null && g.festbetrag !== undefined ? ' · ' + A.betrag(g.festbetrag) : '')));
-        karte.appendChild(A.el('div', null, { className: 'leise' }, [A.el('span', g.kontoinhaber ? 'Zahler: ' + g.kontoinhaber + ' · ' : ''), g.konto_id ? kontoLink(g.konto_id) : A.el('span', g.hinweis || '')]));
-        g.personen.forEach(function (p) {
+        var betragText = v.betrag !== null && v.betrag !== undefined
+          ? ' · ' + A.betrag(v.betrag) + (v.sonderbetrag !== null && v.sonderbetrag !== undefined ? ' (Sonderbetrag)' : '')
+          : '';
+        karte.appendChild(A.el('h3', v.bezeichnung + betragText));
+        karte.appendChild(A.el('div', null, { className: 'leise' }, [
+          A.el('span', (v.tarif_name ? v.tarif_name + ' · ' : '') + (v.kontoinhaber ? 'Zahler: ' + v.kontoinhaber + ' · ' : '')),
+          v.konto_id ? kontoLink(v.konto_id) : A.el('span', v.hinweis || '')
+        ]));
+        v.personen.forEach(function (p) {
+          var rolleText = p.rolle === 'kind' ? 'Kind' : p.rolle === 'erwachsener' ? 'Erwachsener' : (p.rolle || '–');
           karte.appendChild(A.el('div', null, { className: 'fam-person' }, [
             A.el('span', null, { className: 'fam-name' }, [personLink(p.mitglied_id, p.name)]),
-            A.el('span', (p.rolle === 'kind' ? 'Kind' : 'Erwachsen') + (p.alter !== null ? ', ' + p.alter + ' J.' : '')),
+            A.el('span', rolleText + (p.alter !== null ? ', ' + p.alter + ' J.' : '')),
             ergebnis(p)
           ]));
           if (p.grund && p.ergebnis !== 'bleibt') karte.appendChild(A.el('div', p.grund, { className: 'leise' }));
         });
-        if (g.hinweis && g.konto_id) karte.appendChild(A.el('p', g.hinweis, { className: 'fam-hinweis' }));
+        if (v.hinweis && v.konto_id) karte.appendChild(A.el('p', v.hinweis, { className: 'fam-hinweis' }));
         inhalt.appendChild(karte);
       });
       if (ohnePersonen.length) {
-        inhalt.appendChild(A.el('h2', 'Ohne aktive Mitglieder oder Festbetrag (' + ohnePersonen.length + ')'));
-        inhalt.appendChild(A.el('p', 'Zählen oben nicht mit. Bitte prüfen, ob die Gemeinschaft noch gebraucht wird.', { className: 'leise' }));
+        inhalt.appendChild(A.el('h2', 'Ohne aktive Mitglieder (' + ohnePersonen.length + ')'));
+        inhalt.appendChild(A.el('p', 'Zählen oben nicht mit. Bitte prüfen, ob das Beitragsverhältnis noch gebraucht wird.', { className: 'leise' }));
         inhalt.appendChild(A.tabelle([
-          { feld: 'bezeichnung', titel: 'Gemeinschaft' },
-          { feld: 'festbetrag', titel: 'Festbetrag', zahl: true, wert: function (g) { return A.betrag(g.festbetrag); } },
+          { feld: 'bezeichnung', titel: 'Beitragsverhältnis' },
+          { feld: 'tarif_name', titel: 'Tarif' },
+          { feld: 'betrag', titel: 'Betrag', zahl: true, wert: function (v) { return A.betrag(v.betrag) + (v.sonderbetrag !== null && v.sonderbetrag !== undefined ? ' (Sonderbetrag)' : ''); } },
           { feld: 'hinweis', titel: 'Grund' }
         ], ohnePersonen, { sortiere: 'bezeichnung' }));
       }
@@ -194,7 +202,7 @@
       } });
       spalten = spalten.concat([
         { feld: 'name', titel: 'Name', wert: function (e) { return personLink(e.mitglied_id, e.name); }, sort: function (e) { return e.name; } },
-        { feld: 'gemeinschaft', titel: 'Familie' },
+        { feld: 'bezeichnung', titel: 'Familie' },
         { feld: 'alter', titel: 'Alter', zahl: true },
         { feld: 'grund', titel: 'Grund' },
         { feld: 'vorschlag', titel: 'Einzelbeitrag', sortierbar: false, wert: function (e) {
@@ -216,7 +224,7 @@
         anschreiben(raus.filter(function (e) { return gewaehlt[e.mitglied_id]; }).map(function (e) { return e.mitglied_id; }), d.stichtag);
       }, 'zweit'));
       knoepfe = knoepfe.concat(exportKnoepfe('Ausscheider Familienbeitrag ' + jahr(), [
-        { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' }, { titel: 'Familie', feld: 'gemeinschaft' }, { titel: 'Alter', feld: 'alter' },
+        { titel: 'Name', feld: 'name' }, { titel: 'Nr.', feld: 'mitgliedsnummer' }, { titel: 'Familie', feld: 'bezeichnung' }, { titel: 'Alter', feld: 'alter' },
         { titel: 'Grund', feld: 'grund' }, { titel: 'Vorschlag', wert: function (e) { return e.vorschlag ? e.vorschlag.bezeichnung : ''; } },
         { titel: 'Betrag', wert: function (e) { return e.vorschlag ? String(e.vorschlag.betrag).replace('.', ',') : ''; } }, { titel: 'Konto', feld: 'konto_id' }
       ], raus));
@@ -232,10 +240,10 @@
 
   function umstellen(raus, gewaehlt, artWahl, d) {
     var liste = raus.filter(function (e) { return gewaehlt[e.mitglied_id]; }).map(function (e) {
-      return { mitglied_id: e.mitglied_id, version: e.version, beitragsart_id: artWahl[e.mitglied_id] ? Number(artWahl[e.mitglied_id]) : null };
+      return { mitglied_id: e.mitglied_id, beitragsart_id: artWahl[e.mitglied_id] ? Number(artWahl[e.mitglied_id]) : null };
     });
     if (!liste.length) { A.meldung('Bitte mindestens eine Person auswählen.', 'fehler'); return; }
-    return A.bestaetige('Auf Einzelbeitrag umstellen', liste.length + ' Person(en) zum ' + A.datum(d.stichtag) + ' aus der Familiengemeinschaft nehmen und den gewählten Einzelbeitrag setzen? Das Konto bleibt gleich.', 'Umstellen', 'gefahr').then(function (ja) {
+    return A.bestaetige('Auf Einzelbeitrag umstellen', liste.length + ' Person(en) zum ' + A.datum(d.stichtag) + ' aus dem Familienbeitrag nehmen und den gewählten Einzelbeitrag setzen? Das Konto bleibt gleich.', 'Umstellen', 'gefahr').then(function (ja) {
       if (!ja) return;
       return A.rufe('apiFamilieUmstellen', liste, d.stichtag).then(function (r) {
         A.daten.uebernehme(r);
@@ -265,7 +273,7 @@
         A.zeige('korrespondenz', { anlass: 'Ausbildungsnachweis anfordern', jahr: Number(String(d.stichtag).slice(0, 4)), mitglied_ids: nachweis.map(function (e) { return e.mitglied_id; }) });
       }));
       knoepfe = knoepfe.concat(exportKnoepfe('Ausbildung und Studium ' + jahr(), [
-        { titel: 'Name', feld: 'name' }, { titel: 'Familie', feld: 'gemeinschaft' }, { titel: 'Alter', feld: 'alter' }, { titel: 'Art', feld: 'ausbildung_art' },
+        { titel: 'Name', feld: 'name' }, { titel: 'Familie', feld: 'bezeichnung' }, { titel: 'Alter', feld: 'alter' }, { titel: 'Art', feld: 'ausbildung_art' },
         { titel: 'voraussichtlich bis', wert: function (e) { return A.datum(e.ausbildung_bis); } },
         { titel: 'Nachweis vom', wert: function (e) { return A.datum(e.ausbildung_nachweis_am); } },
         { titel: 'Ergebnis', wert: function (e) { return (ERGEBNIS[e.ergebnis] || [null, e.ergebnis])[1]; } }
@@ -304,85 +312,24 @@
       }, 'zweit klein'));
       inhalt.appendChild(A.abschnitt('Eingestellte Regeln', kopf, 'h3'));
       inhalt.appendChild(regeln);
-      var ohneRegel = d.abweichungen.filter(function (a) { return a.regel === 'ohne_regel'; }).length;
-      if (!d.regeln.length && ohneRegel) {
-        inhalt.appendChild(A.el('p', 'Erst Regeln einstellen: Ohne Familien- oder Ehegattenbeitrag als Regel lassen sich die Gemeinschaften nicht prüfen (' +
-          ohneRegel + ' mit Festbetrag).', { className: 'fam-hinweis' }));
-      }
-      if (A.darf('konto_bearbeiten') && d.regeln.length) {
-        var zb = A.el('div', null, { className: ohneRegel ? 'fam-hinweis' : 'fam-zeile' }, [
-          A.el('p', ohneRegel ? ohneRegel + (ohneRegel === 1 ? ' Gemeinschaft hat' : ' Gemeinschaften haben') + ' noch keine Regel. Mit der Sammelzuordnung schlägt das System für alle den passenden Tarif vor.'
-            : 'Gemeinschaften ohne Regel zuordnen (Familien- oder Ehegattenbeitrag).'),
-          A.knopf('Regeln zuordnen …', function () { zeigeZuordnung(A.leere(inhalt)); }, ohneRegel ? '' : 'zweit klein')
-        ]);
-        inhalt.appendChild(zb);
-      }
-      // „ohne Regel“ ist keine Abweichung, sondern fehlende Einrichtung – steht oben als Hinweis, zählt nicht mit
-      var l = d.abweichungen.filter(function (a) { return a.regel !== 'ohne_regel'; });
+      var l = d.abweichungen;
       var je = {};
       l.forEach(function (a) { je[a.titel] = (je[a.titel] || 0) + 1; });
       inhalt.appendChild(A.el('div', null, { className: 'kacheln' }, [A.kachel(A.zahl(l.length), 'Abweichungen', l.length ? 'warnung' : '')]
         .concat(Object.keys(je).map(function (t) { return A.kachel(A.zahl(je[t]), t); }))));
       inhalt.appendChild(A.abschnitt('Abweichungen', exportKnoepfe('Abweichungen Beitragsregeln', [
-        { titel: 'Schwere', feld: 'schwere' }, { titel: 'Art', feld: 'titel' }, { titel: 'Familie', feld: 'gemeinschaft' },
+        { titel: 'Schwere', feld: 'schwere' }, { titel: 'Art', feld: 'titel' }, { titel: 'Beitragsverhältnis', feld: 'bezeichnung' },
         { titel: 'Person', feld: 'name' }, { titel: 'Meldung', feld: 'meldung' }
       ], l), 'h3'));
       inhalt.appendChild(A.tabelle([
         { feld: 'schwere', titel: 'Schwere', wert: function (a) { return A.ampel(SCHWERE[a.schwere] || 'grau', a.schwere); } },
         { feld: 'titel', titel: 'Art' },
-        { feld: 'gemeinschaft', titel: 'Familie', wert: function (a) { return a.gemeinschaft || '–'; } },
+        { feld: 'bezeichnung', titel: 'Beitragsverhältnis', wert: function (a) { return a.bezeichnung || '–'; } },
         { feld: 'meldung', titel: 'Meldung' }
-      ], l, { karten: true, kartenTitel: 'titel', leer: ohneRegel ? 'Keine weiteren Abweichungen.' : 'Keine Abweichungen – alles entspricht den Regeln.', beiKlick: function (a) {
+      ], l, { karten: true, kartenTitel: 'titel', leer: 'Keine Abweichungen – alles entspricht den Regeln.', beiKlick: function (a) {
         if (a.mitglied_id) A.zeige('mitglied', { id: a.mitglied_id, reiter: 'beitrag' });
       } }));
     }, function () { nichtGeladen(inhalt, 'Die Abweichungen konnten nicht geladen werden.'); });
-  }
-
-  /**
-   * Sammelzuordnung: je Gemeinschaft ohne Regel ein Vorschlag (Bezeichnung → Festbetrag → Zusammensetzung) mit Grund
-   * und den Abweichungen, die danach gemeldet würden. Auswählen, ggf. Regel ändern, „Zuordnen“ – setzt nur den Verweis.
-   */
-  function zeigeZuordnung(inhalt) {
-    laedt(inhalt);
-    A.rufe('apiFamilieRegelVorschlaege').then(function (d) {
-      A.leere(inhalt);
-      inhalt.appendChild(A.knopf('← Zurück zu den Abweichungen', function () { A.neuZeichnen(); }, 'zweit klein'));
-      inhalt.appendChild(A.el('h2', 'Regeln zuordnen'));
-      if (!d.vorschlaege.length) { inhalt.appendChild(A.el('p', 'Alle aktiven Gemeinschaften haben schon eine Regel.')); return; }
-      inhalt.appendChild(A.el('p', 'Vorschlag je Gemeinschaft: zuerst nach der Bezeichnung („Ehepaar …“/„Familie …“), dann nach dem Festbetrag, sonst nach der ' +
-        'Zusammensetzung. Der Festbetrag bleibt unverändert – weicht er von der Regel ab, steht das danach unter „Abweichungen“.', { className: 'leise' }));
-      var optionen = d.regeln.map(function (r) { return { wert: String(r.beitragsart_id), text: r.bezeichnung + ' (' + A.betrag(r.betrag) + ')' }; });
-      var zeilen = d.vorschlaege.map(function (v) {
-        var cb = A.el('input', null, { type: 'checkbox', className: 'fam-auswahl', checked: !!v.vorschlag && !/bitte prüfen/.test(v.grund || ''), aria: { label: 'Auswählen ' + v.bezeichnung } });
-        var sel = A.el('select', null, { aria: { label: 'Regel für ' + v.bezeichnung } });
-        optionen.forEach(function (o) { sel.appendChild(A.el('option', o.text, { value: o.wert })); });
-        if (v.vorschlag) sel.value = String(v.vorschlag);
-        sel.addEventListener('change', function () { cb.checked = true; });
-        return { v: v, cb: cb, sel: sel };
-      });
-      var alle = A.el('input', null, { type: 'checkbox', id: 'fam-alle', className: 'fam-auswahl' });
-      alle.addEventListener('change', function () { zeilen.forEach(function (z) { z.cb.checked = alle.checked; }); });
-      inhalt.appendChild(A.el('div', null, { className: 'fam-zeile' }, [A.el('label', null, { htmlFor: 'fam-alle' }, [alle, A.el('span', ' alle auswählen')])]));
-      zeilen.forEach(function (z) {
-        var v = z.v;
-        var karte = A.el('div', null, { className: 'fam-karte fam-zuordnung' });
-        karte.appendChild(A.el('label', null, { className: 'fam-zeile' }, [z.cb, A.el('strong', ' ' + v.bezeichnung + (v.festbetrag !== null ? ' · ' + A.betrag(v.festbetrag) : ' · Einzeltarife'))]));
-        karte.appendChild(A.el('p', v.personen.map(function (p) { return p.name + (p.alter !== null ? ' (' + p.alter + ')' : '') + (p.rolle === 'kind' ? ' – Kind' : ''); }).join(' · '), { className: 'leise' }));
-        karte.appendChild(A.el('div', null, { className: 'fam-zeile' }, [z.sel, A.el('span', v.grund ? 'Vorschlag: ' + v.grund : '', { className: 'leise' })]));
-        if (v.folgen.length) karte.appendChild(A.el('p', 'Danach gemeldet: ' + v.folgen.join(' '), { className: 'fam-hinweis' }));
-        inhalt.appendChild(karte);
-      });
-      var los = A.knopf('Ausgewählte zuordnen', function () {
-        var liste = zeilen.filter(function (z) { return z.cb.checked; }).map(function (z) { return { gemeinschaft_id: z.v.gemeinschaft_id, version: z.v.version, beitragsart_id: Number(z.sel.value) }; });
-        if (!liste.length) { A.meldung('Bitte mindestens eine Gemeinschaft auswählen.', 'hinweis'); return null; }
-        return A.rufe('apiFamilieRegelnZuordnen', liste).then(function (r) {
-          A.daten.uebernehme(r);
-          A.meldung(r.anzahl + (r.anzahl === 1 ? ' Gemeinschaft' : ' Gemeinschaften') + ' zugeordnet.', 'ok');
-          A.neuZeichnen();
-        }, function () {});
-      });
-      inhalt.appendChild(A.el('div', null, { className: 'knopfleiste' }, [los, A.knopf('Abbrechen', function () { A.neuZeichnen(); }, 'zweit')]));
-    }, function () { nichtGeladen(inhalt, 'Die Vorschläge konnten nicht geladen werden.'); });
   }
 
   // ------------------------------------------------------------------ Prognose
@@ -400,13 +347,13 @@
       var personen = [];
       d.prognose.forEach(function (j) { j.personen.forEach(function (p) { personen.push(Object.assign({ jahr: j.jahr }, p)); }); });
       inhalt.appendChild(A.abschnitt('Personen', exportKnoepfe('Prognose Familienbeitrag', [
-        { titel: 'Jahr', feld: 'jahr' }, { titel: 'Name', feld: 'name' }, { titel: 'Familie', feld: 'gemeinschaft' }, { titel: 'Grund', feld: 'grund' },
+        { titel: 'Jahr', feld: 'jahr' }, { titel: 'Name', feld: 'name' }, { titel: 'Familie', feld: 'bezeichnung' }, { titel: 'Grund', feld: 'grund' },
         { titel: 'Ausbildung voraussichtl. bis', wert: function (p) { return A.datum(p.ausbildung_bis); } }
       ], personen)));
       inhalt.appendChild(A.tabelle([
         { feld: 'jahr', titel: 'Jahr', zahl: true },
         { feld: 'name', titel: 'Name', wert: function (p) { return personLink(p.mitglied_id, p.name); }, sort: function (p) { return p.name; } },
-        { feld: 'gemeinschaft', titel: 'Familie' }, { feld: 'grund', titel: 'Grund' },
+        { feld: 'bezeichnung', titel: 'Familie' }, { feld: 'grund', titel: 'Grund' },
         { feld: 'ausbildung_bis', titel: 'Ende Ausbildung (prognostiziert)', wert: function (p) { return A.datum(p.ausbildung_bis); } }
       ], personen, { sortiere: 'jahr', leer: 'In den nächsten Jahren fällt niemand heraus.' }));
     }, function () { nichtGeladen(inhalt, 'Die Prognose konnte nicht geladen werden.'); });
@@ -445,7 +392,7 @@
       { feld: 'beitragskonto_id', titel: 'Konto', wert: function (z) { return kontoLink(z.beitragskonto_id); }, sort: function (z) { return z.beitragskonto_id; } },
       { feld: 'soll_betrag', titel: 'Soll', zahl: true, wert: function (z) { return A.betrag(z.soll_betrag); } }
     ];
-    if (mitAnteil) spalten.push({ feld: 'anteil', titel: 'davon Person', sortierbar: false, wert: function (z) { return z.anteil ? A.betrag(z.anteil.betrag) + (z.anteil.art === 'gemeinschaft' ? ' (Familie)' : '') : '–'; } });
+    if (mitAnteil) spalten.push({ feld: 'anteil', titel: 'davon Person', sortierbar: false, wert: function (z) { return z.anteil ? A.betrag(z.anteil.betrag) + (z.anteil.art === 'kombi' ? ' (Familie/Ehepaar)' : '') : '–'; } });
     spalten = spalten.concat([
       { feld: 'status', titel: 'Status' },
       { feld: 'einzugsdatum', titel: 'Einzug', wert: function (z) { return A.datum(z.einzugsdatum); } },
@@ -496,12 +443,32 @@
     z.appendChild(A.el('div', null, { className: 'fam-zeile' }, [knopf]));
   }
 
+  function kombiFuerMitglied(mitgliedId) {
+    var h = new Date().toISOString().slice(0, 10);
+    var vMap = {}, aMap = {};
+    A.daten.liste('verhaeltnisse').forEach(function (v) { vMap[v.verhaeltnis_id] = v; });
+    A.daten.liste('beitragsarten').forEach(function (a) { aMap[a.beitragsart_id] = a; });
+    var treffer = A.daten.liste('zuordnungen').filter(function (z) {
+      if (z.mitglied_id !== mitgliedId) return false;
+      if ((z.gueltig_von && z.gueltig_von > h) || (z.gueltig_bis && z.gueltig_bis < h)) return false;
+      var v = vMap[z.verhaeltnis_id];
+      if (!v || (v.gueltig_von && v.gueltig_von > h) || (v.gueltig_bis && v.gueltig_bis < h)) return false;
+      var a = aMap[v.beitragsart_id];
+      return !!(a && (a.typ === 'familie' || a.typ === 'ehegatten'));
+    })[0];
+    if (!treffer) return null;
+    var v = vMap[treffer.verhaeltnis_id], a = aMap[v.beitragsart_id];
+    return { verhaeltnis: v, art: a, rolle: treffer.rolle };
+  }
+
   A.erweitere('mitglied.beitrag', function (z, m) {
     if (!A.darf('konto_lesen')) return;
-    if (m.beitragsgemeinschaft_id || m.ausbildung_bis || m.ausbildung_art) {
+    var kombi = kombiFuerMitglied(m.mitglied_id);
+    if (kombi || m.ausbildung_bis || m.ausbildung_art) {
       z.appendChild(A.el('h3', 'Familienbeitrag und Ausbildung'));
+      var rolleText = kombi ? (kombi.rolle === 'kind' ? 'Kind' : kombi.rolle === 'erwachsener' ? 'Erwachsener' : (kombi.rolle || '–')) : null;
       z.appendChild(A.details([
-        ['Gemeinschaft', m.beitragsgemeinschaft_id ? 'ja (Nr. ' + m.beitragsgemeinschaft_id + ')' : 'nein'],
+        ['Beitragsverhältnis', kombi ? (kombi.verhaeltnis.bezeichnung || kombi.art.bezeichnung) + ' (' + rolleText + ')' : 'nein'],
         ['Schule/Studium/Ausbildung', m.ausbildung_art || '–'],
         ['voraussichtlich bis', A.datum(m.ausbildung_bis)],
         ['Nachweis vom', A.datum(m.ausbildung_nachweis_am)]

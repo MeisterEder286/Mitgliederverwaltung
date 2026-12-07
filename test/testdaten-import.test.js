@@ -55,7 +55,7 @@ test('reine Prüfung: Kopfdaten, Blöcke, Konfig-Schlüssel', () => {
   const T = g.Testdaten;
   const p = rein(T.pruefeKopfdaten(info(DATEI)));
   assert.deepStrictEqual(p.fehler, []);
-  assert.deepStrictEqual(p.uebersprungen, ['Benutzer']);
+  assert.deepStrictEqual(p.uebersprungen, ['Benutzer', 'Benutzerrolle']);
   assert.ok(p.tabs.includes('Mitglied') && p.tabs.includes('Sollstellung') && !p.tabs.includes('Benutzer'));
   const falsch = info(DATEI); falsch.synthetisch = false; falsch.tabs.Ehrung.kopf = falsch.tabs.Ehrung.kopf.slice().reverse();
   const f = rein(T.pruefeKopfdaten(falsch)).fehler.join(' ');
@@ -78,8 +78,8 @@ test('Einspielen: Tabs ersetzt im Zellformat des Generators, Benutzer und Stammd
   const benutzerVorher = f.daten('Benutzer').map(z => z.slice());
   const abteilungVorher = f.daten('Abteilung').map(z => z.slice());
   const r = spiele(g, DATEI);
-  assert.deepStrictEqual(r.start.uebersprungen, ['Benutzer']);
-  Object.keys(DATEI.tabs).filter(t => t !== 'Benutzer').forEach(t => {
+  assert.deepStrictEqual(r.start.uebersprungen, ['Benutzer', 'Benutzerrolle']);
+  Object.keys(DATEI.tabs).filter(t => t !== 'Benutzer' && t !== 'Benutzerrolle').forEach(t => {
     const ist = f.daten(t).filter((z, i) => i === 0 || z.some(v => v !== ''));
     assert.deepStrictEqual(ist.slice(1).map(z => z.slice(0, DATEI.tabs[t].kopf.length)), DATEI.tabs[t].zeilen, t);
   });
@@ -138,11 +138,11 @@ function spalteNachHinten(daten, name) {
 test('ältere Tabelle: von setup hinten angehängte Spalten und Zusatzspalte → Zuordnung nach Namen', () => {
   const tabs = kopie(ALT);
   tabs.Beitragskonto = spalteNachHinten(tabs.Beitragskonto, 'iban_vorher');
-  tabs.Beitragsgemeinschaft = spalteNachHinten(tabs.Beitragsgemeinschaft, 'beitragsart_id');
+  tabs.Beitragsverhaeltnis = spalteNachHinten(tabs.Beitragsverhaeltnis, 'beitragsart_id');
   tabs.Ehrung = tabs.Ehrung.map((z, i) => z.concat([i === 0 ? 'eigene_notiz' : 'x']));
   const { f, g } = aufbau({ tabs });
   spiele(g, DATEI);
-  ['Beitragskonto', 'Beitragsgemeinschaft', 'Ehrung'].forEach(t => {
+  ['Beitragskonto', 'Beitragsverhaeltnis', 'Ehrung'].forEach(t => {
     const kopfIst = f.daten(t)[0], kopfDatei = DATEI.tabs[t].kopf;
     const ist = f.daten(t).slice(1).filter(z => z.some(v => v !== ''));
     assert.strictEqual(ist.length, DATEI.tabs[t].zeilen.length, t);

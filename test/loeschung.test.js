@@ -99,9 +99,11 @@ test('F-1009: Auskunft nach Art. 15 enthält Schreiben/E-Mails und Dokument-Link
   const { ladeFachdaten, kopie } = require('./hilfe/fachdaten');
   const { g, daten } = ladeFachdaten();
   const d = kopie(daten);
-  const m = d.Mitglied.find(x => x.mitglied_id === 1);
+  const verhIds = new Set(d.Beitragszuordnung.filter(z => z.mitglied_id === 1).map(z => z.verhaeltnis_id));
+  const kontoId = (d.Beitragsverhaeltnis.find(v => verhIds.has(v.verhaeltnis_id) && v.beitragskonto_id) || {}).beitragskonto_id
+    || (d.Beitragskonto.find(k => k.kontoinhaber_mitglied_id === 1) || {}).beitragskonto_id;
   d.Anschreiben = [{ anschreiben_id: 1, mitglied_id: 1, anlass: 'Geburtstag', betreff: 'Glückwunsch', inhalt: 'Text', datum: '2026-05-01' },
-    { anschreiben_id: 2, mitglied_id: null, beitragskonto_id: m.beitragskonto_id, anlass: 'Rechnung', betreff: 'Rechnung 2026' },
+    { anschreiben_id: 2, mitglied_id: null, beitragskonto_id: kontoId, anlass: 'Rechnung', betreff: 'Rechnung 2026' },
     { anschreiben_id: 3, mitglied_id: 2, anlass: 'Geburtstag', betreff: 'Fremd' }];
   d.Dokument = [{ dokument_id: 1, mitglied_id: 1, art: 'Aufnahmeantrag', titel: 'Antrag', link: 'https://drive.google.com/x' }];
   const a = kopie(g.Loeschung.auskunft(1, d));

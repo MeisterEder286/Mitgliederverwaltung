@@ -56,17 +56,20 @@ var Api = (function () {
     try { return !!(ktx && typeof Rechte !== 'undefined' && Rechte.darf(ktx, 'messung_lesen')); } catch (e) { return false; }
   }
 
-  function ausfuehren(name, aktion, fn) {
+  function ausfuehren(name, aktion, fn, optionen) {
     var h = null, ktx = null, antwort, ok = false, diagnose = false;
+    var ohneKopie = !!(optionen && optionen.ohneKopie);
     try { diagnose = Messung.diagnoseUebernehmen ? Messung.diagnoseUebernehmen() : false; } catch (e) { diagnose = false; }
     try { h = Messung.start(name); } catch (e) { h = null; }
     var abschnitt = (Messung.abschnitt || function (n, f) { return f(); });
     try {
       if (typeof DB !== 'undefined' && DB.zaehlerZuruecksetzen) DB.zaehlerZuruecksetzen();
       if (typeof DB !== 'undefined' && DB.vorratLeeren) DB.vorratLeeren();
+      // benutzer, konfig und Snapshot-Kopf in EINEM CacheService.getAll() vorladen (spart 2 sequenzielle Cache-RPCs)
+      if (typeof Cache !== 'undefined' && Cache.vorladen) Cache.vorladen(['benutzer:v1', 'konfig:v1', 'snapshot:basis:kopf']);
       ktx = abschnitt('pruefkette', function () { return Zugriff.pruefe(aktion); });
       var roh = abschnitt('handler', function () { return fn(ktx); });
-      antwort = { ok: true, daten: abschnitt('ansicht', function () { return sauber(roh); }) };
+      antwort = { ok: true, daten: ohneKopie ? roh : abschnitt('ansicht', function () { return sauber(roh); }) };
       ok = true;
     } catch (e) {
       var art = Fehler.artVon(e);
@@ -109,4 +112,56 @@ var Api = (function () {
   }
 
   return { ausfuehren: ausfuehren };
+})();
+
+/**
+ * Zentrale Eingabe-Bereinigung für API-Endpunkte (src/api/*.js).
+ * Verhindert doppelte Validierungslogik und implizite Abhängigkeiten zwischen einzelnen API-Dateien.
+ */
+var ApiEingabe = (function () {
+  function positiveGanzzahl(v) {
+    var n = Number(v);
+    return n > 0 && Math.floor(n) === n && isFinite(n) ? n : 0;
+  }
+
+  /** ID-Liste säubern: nur positive Ganzzahlen, ohne Duplikate; optionales Limit mit fachlichem Fehler. */
+  function ids(liste, max) {
+    if (liste === null || liste === undefined) return [];
+    var roh = Array.isArray(liste) ? liste : [liste];
+    if (max && roh.length > max) {
+      throw Fehler.fachlich('Höchstens ' + max + ' Einträge je Aufruf. Bitte die Auswahl aufteilen.');
+    }
+    var gesehen = {}, aus = [];
+    roh.forEach(function (x) {
+      var n = positiveGanzzahl(x);
+      if (n > 0 && !gesehen[n]) { gesehen[n] = true; aus.push(n); }
+    });
+    return aus;
+  }
+
+  /** Empfänger-Auswahl für Korrespondenz/Mail säubern (nur positive Ganzzahlen, ohne Duplikate). */
+  function auswahl(a) {
+    a = a || {};
+    var o = {};
+    ['mitglied_ids', 'beitragskonto_ids', 'sollstellung_ids'].forEach(function (k) {
+      if (Array.isArray(a[k])) o[k] = ids(a[k]);
+    });
+    return o;
+  }
+
+  /** Zusatzangaben für Korrespondenz/Mail säubern. */
+  function zusatz(z) {
+    z = z || {};
+    var o = {};
+    if (z.jahr !== undefined && z.jahr !== null && z.jahr !== '') o.jahr = Number(z.jahr);
+    if (z.faellig_am) o.faellig_am = String(z.faellig_am).slice(0, 10);
+    if (z.mahnstufe) o.mahnstufe = Number(z.mahnstufe) || null;
+    if (z.anlass) o.anlass = String(z.anlass).slice(0, 60);
+    if (z.wirksam) o.wirksam = String(z.wirksam).slice(0, 10);
+    if (z.antwort_bis) o.antwort_bis = String(z.antwort_bis).slice(0, 10);
+    if (z.kanal === 'Brief' || z.kanal === 'E-Mail') o.kanal = z.kanal;
+    return o;
+  }
+
+  return { id: positiveGanzzahl, ids: ids, auswahl: auswahl, zusatz: zusatz };
 })();

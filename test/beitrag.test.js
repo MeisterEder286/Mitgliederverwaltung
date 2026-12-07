@@ -18,11 +18,14 @@ test('Wagner: Familie 180 € einmal + Felix 100 € = 280 € auf Konto 1', () 
   assert.match(g.Beitrag.zusammensetzung(s), /Familie Wagner 180,00 \+ Wagner, Felix \(Erwachsene\) 100,00/);
 });
 
-test('Gemeinschaft wird einmal gezogen, auch wenn Mitglieder dazukommen', () => {
+test('Kombi-Verhältnis wird einmal gezogen, auch wenn Mitglieder dazukommen', () => {
   const { g, d } = beitragsdaten();
-  d.Mitglied.push({ mitglied_id: 99, mitgliedsnummer: '9999', vorname: 'Max', nachname: 'Wagner', beitragskonto_id: 1, beitragsgemeinschaft_id: 1 });
+  d.Mitglied.push({ mitglied_id: 99, mitgliedsnummer: '9999', vorname: 'Max', nachname: 'Wagner' });
   d.Mitgliedschaftszeitraum.push({ zeitraum_id: 99, mitglied_id: 99, eintrittsdatum: '2025-01-01' });
-  assert.strictEqual(g.Beitrag.sollJeKonto(1, d, 2026).betrag, 280);
+  d.Beitragszuordnung.push({ zuordnung_id: 999, verhaeltnis_id: 1, mitglied_id: 99, rolle: 'kind', gueltig_von: '2025-01-01' });
+  const s = rein(g.Beitrag.sollJeKonto(1, d, 2026));
+  assert.strictEqual(s.betrag, 280);
+  assert.ok(s.positionen[0].mitglied_ids.includes(99));
 });
 
 test('Wer zählt: verstorben vor Fälligkeit, Eintritt im Jahr, ausgetreten im Vorjahr, Ehrenmitglied zahlt', () => {
@@ -42,44 +45,52 @@ test('Beitragsart: zum Jahr gültige Zeile gleicher Bezeichnung (Preisänderung)
   assert.strictEqual(g.Beitrag.sollJeKonto(2, d, 2027).betrag, 120);
 });
 
-test('Beitragsänderung ab 2027: Vorschau je Konto, Felder mit Stichtag, frühere Jahre rechnen mit altem Betrag', () => {
+test('Beitragsänderung ab 2027: Vorschau je Konto, Felder mit Stichtag, wirkt sofort auf Kombi-Verhältnisse ohne Sonderbetrag', () => {
   const { g, d } = beitragsdaten();
   const r = rein(g.Beitrag.beitragsaenderung(d, 2027, {
-    arten: [{ beitragsart_id: 1, betrag: 110 }, { beitragsart_id: 2, betrag: 45 }],
-    festbetraege: [{ alt: 180, neu: 200 }]
+    arten: [{ beitragsart_id: 1, betrag: 110 }, { beitragsart_id: 2, betrag: 45 }, { beitragsart_id: 4, betrag: 200 }]
   }));
   assert.deepStrictEqual(r.fehler, []);
-  // unveränderte Jugend fehlt; die Regel „Familienbeitrag“ (bisher 180) zieht mit der Pauschale 180 → 200 mit (F-0707)
-  assert.deepStrictEqual(r.arten, [{ beitragsart_id: 1, bezeichnung: 'Erwachsene', alt: 100, neu: 110 },
-    { beitragsart_id: 4, bezeichnung: 'Familienbeitrag', alt: 180, neu: 200, mit_pauschale: true }]);
-  assert.deepStrictEqual(r.aenderungen.Beitragsart[4], { betrag: 200, betrag_vorher: 180, gueltig_ab: '2027-01-01' });
-  assert.deepStrictEqual(r.gemeinschaften.map(x => [x.beitragsgemeinschaft_id, x.alt, x.neu]), [[1, 180, 200]]);
+  // unveränderte Jugend (45 €) fehlt; Erwachsene und Familienbeitrag stehen zentral in Beitragsart
+  assert.deepStrictEqual(r.arten, [
+    { beitragsart_id: 1, bezeichnung: 'Erwachsene', alt: 100, neu: 110 },
+    { beitragsart_id: 4, bezeichnung: 'Familienbeitrag', alt: 180, neu: 200 }
+  ]);
   assert.deepStrictEqual(r.aenderungen.Beitragsart[1], { betrag: 110, betrag_vorher: 100, gueltig_ab: '2027-01-01' });
-  assert.deepStrictEqual(r.aenderungen.Beitragsgemeinschaft[1], { festbetrag: 200, festbetrag_vorher: 180, festbetrag_ab: '2027-01-01' });
+  assert.deepStrictEqual(r.aenderungen.Beitragsart[4], { betrag: 200, betrag_vorher: 180, gueltig_ab: '2027-01-01' });
   const wagner = r.konten.find(k => k.beitragskonto_id === 1);
   assert.deepStrictEqual([wagner.alt, wagner.neu, wagner.differenz], [280, 310, 30]);
   assert.ok(r.konten.every(k => k.differenz !== 0));
   assert.strictEqual(r.summe_neu - r.summe_alt, r.konten.reduce((n, k) => n + k.differenz, 0));
 
-  // Felder übernehmen: 2026 bleibt 280 (Nachlauf/Rechnung), 2027 rechnet 310 – eine Zeile je Tarif
-  Object.assign(d.Beitragsart[0], r.aenderungen.Beitragsart[1]);
-  Object.assign(d.Beitragsgemeinschaft[0], r.aenderungen.Beitragsgemeinschaft[1]);
+  // Felder übernehmen: 2026 bleibt 280 (Nachlauf/Rechnung), 2027 rechnet 310 – ohne Änderung am Beitragsverhältnis
+  const art1 = d.Beitragsart.find(a => a.beitragsart_id === 1);
+  const art4 = d.Beitragsart.find(a => a.beitragsart_id === 4);
+  Object.assign(art1, r.aenderungen.Beitragsart[1]);
+  Object.assign(art4, r.aenderungen.Beitragsart[4]);
   assert.strictEqual(g.Beitrag.sollJeKonto(1, d, 2026).betrag, 280);
   assert.strictEqual(g.Beitrag.sollJeKonto(1, d, 2027).betrag, 310);
   assert.strictEqual(d.Beitragsart.filter(a => a.bezeichnung === 'Erwachsene').length, 1);
+
+  // Mit individuellem Sonderbetrag bleibt das Kombi-Verhältnis vom Tarifwechsel unberührt
+  const famWagner = d.Beitragsverhaeltnis.find(v => v.verhaeltnis_id === 1);
+  famWagner.sonderbetrag = 160;
+  assert.strictEqual(g.Beitrag.sollJeKonto(1, d, 2027).betrag, 270, 'Sonderbetrag 160 + Felix 110');
+  famWagner.sonderbetrag = null;
+
   // erneut planen für dasselbe Jahr: der ursprüngliche Vorjahresbetrag bleibt betrag_vorher
   const r2 = rein(g.Beitrag.beitragsaenderung(d, 2027, { arten: [{ beitragsart_id: 1, betrag: 115 }] }));
   assert.deepStrictEqual(r2.aenderungen.Beitragsart[1], { betrag: 115, betrag_vorher: 100, gueltig_ab: '2027-01-01' });
   // Tarifwechsel und Familien-Vorschlag finden die Art auch vor dem Stichtag (mit altem Betrag)
-  assert.strictEqual(g.Beitrag.artVerfuegbar(d.Beitragsart[0], '2026-06-01'), true);
-  assert.strictEqual(g.Beitrag.betragAm(d.Beitragsart[0], '2026-06-01'), 100);
+  assert.strictEqual(g.Beitrag.artVerfuegbar(art1, '2026-06-01'), true);
+  assert.strictEqual(g.Beitrag.betragAm(art1, '2026-06-01'), 100);
 });
 
 test('Beitragsänderung: gesperrt bei vorhandenen Sollstellungen, Eingabefehler', () => {
   const { g, d } = beitragsdaten();
   const r = rein(g.Beitrag.beitragsaenderung(d, 2026, { arten: [{ beitragsart_id: 1, betrag: 110 }] }));
   assert.match(r.fehler.join(' '), /bereits \d+ Sollstellung/);
-  const f = rein(g.Beitrag.beitragsaenderung(d, 2027, { arten: [{ beitragsart_id: 1, betrag: -5 }, { beitragsart_id: 77, betrag: 1 }], festbetraege: [{ alt: 180, neu: null }] }));
+  const f = rein(g.Beitrag.beitragsaenderung(d, 2027, { arten: [{ beitragsart_id: 1, betrag: -5 }, { beitragsart_id: 77, betrag: 1 }, { beitragsart_id: 4, betrag: null }] }));
   assert.strictEqual(f.fehler.length, 3);
 });
 
@@ -97,21 +108,23 @@ test('Mandatsverfall nach 36 Monaten ohne Nutzung (Fischer ohne Einzug seit Mand
   assert.strictEqual(k[0].konto_id, 4);
 });
 
-test('Klärliste: Waisen, Gemeinschaft auf zwei Konten, ohne Beitrag, Lastschrift unvollständig, IBAN', () => {
+test('Klärliste: Waisen, Doppelbeitrag, ohne Beitrag, Lastschrift unvollständig, IBAN', () => {
   const { g, d } = beitragsdaten({ gueltigeIbans: true });
   const vorher = rein(g.Beitrag.klaerliste(d, 2026, '2026-10-25'));
   assert.deepStrictEqual(vorher.filter(e => e.schwere === 'fehler').map(e => e.art), [], JSON.stringify(vorher));
-  const lena = d.Mitglied.find(m => m.mitglied_id === 3);
-  lena.beitragskonto_id = 2;                        // Gemeinschaft Wagner auf zwei Konten
-  const felix = d.Mitglied.find(m => m.mitglied_id === 4);
-  felix.beitragsart_id = null;                      // weder Art noch Gemeinschaft
-  const obermeier = d.Mitglied.find(m => m.mitglied_id === 8);
-  obermeier.beitragskonto_id = null;                // Waise
+  // Lena zusätzlich in ein zweites Verhältnis → doppel_beitrag
+  d.Beitragsverhaeltnis.push({ verhaeltnis_id: 901, beitragsart_id: 2, beitragskonto_id: 2, gueltig_von: '2026-01-01' });
+  d.Beitragszuordnung.push({ zuordnung_id: 901, verhaeltnis_id: 901, mitglied_id: 3, rolle: 'einzel', gueltig_von: '2026-01-01' });
+  // Felix ohne aktives Beitragsverhältnis → ohne_beitrag
+  d.Beitragszuordnung = d.Beitragszuordnung.filter(z => z.mitglied_id !== 4);
+  // Obermeier (mitglied_id 8): Verhältnis ohne Beitragskonto → waise
+  const oberZ = d.Beitragszuordnung.find(z => z.mitglied_id === 8);
+  d.Beitragsverhaeltnis.find(v => v.verhaeltnis_id === oberZ.verhaeltnis_id).beitragskonto_id = null;
   const lehner = d.Beitragskonto.find(k => k.beitragskonto_id === 10);
   lehner.mandatsreferenz = null;
   d.Beitragskonto.find(k => k.beitragskonto_id === 7).iban = 'DE00740500000005556677';
   const arten = g.Beitrag.klaerliste(d, 2026, '2026-10-25').map(e => e.art);
-  ['gemeinschaft_konto', 'ohne_beitrag', 'waise', 'lastschrift_unvollstaendig', 'iban_ungueltig'].forEach(a =>
+  ['doppel_beitrag', 'ohne_beitrag', 'waise', 'lastschrift_unvollstaendig', 'iban_ungueltig'].forEach(a =>
     assert.ok(arten.includes(a), a + ' fehlt in ' + arten.join(',')));
 });
 
@@ -124,15 +137,17 @@ test('Klärliste: Kontoinhaber verstorben / ausgetreten → Abhängige melden', 
 
 test('Tarifwechsel: Jugend → Erwachsene zum 01.01. nach dem 18. Geburtstag', () => {
   const { g, d } = beitragsdaten();
-  d.Mitglied.push({ mitglied_id: 50, mitgliedsnummer: '5000', vorname: 'Tim', nachname: 'Jung', geburtsdatum: '2008-05-01', beitragsart_id: 2, beitragskonto_id: 2 });
+  d.Mitglied.push({ mitglied_id: 50, mitgliedsnummer: '5000', vorname: 'Tim', nachname: 'Jung', geburtsdatum: '2008-05-01' });
   d.Mitgliedschaftszeitraum.push({ zeitraum_id: 50, mitglied_id: 50, eintrittsdatum: '2015-01-01' });
+  d.Beitragsverhaeltnis.push({ verhaeltnis_id: 500, beitragsart_id: 2, beitragskonto_id: 2, gueltig_von: '2015-01-01' });
+  d.Beitragszuordnung.push({ zuordnung_id: 500, verhaeltnis_id: 500, mitglied_id: 50, rolle: 'einzel', gueltig_von: '2015-01-01' });
   assert.strictEqual(g.Beitrag.tarifwechsel(d, 2026).filter(v => v.mitglied_id === 50).length, 0, 'am 01.01.2026 erst 17');
   const v = g.Beitrag.tarifwechsel(d, 2027).find(x => x.mitglied_id === 50);
   assert.strictEqual(v.von, 2);
   assert.strictEqual(v.nach, 1);
   assert.strictEqual(v.alter, 18);
   // Fördermitglied (ohne Altersgrenze) bleibt
-  d.Mitglied.find(m => m.mitglied_id === 50).beitragsart_id = 3;
+  d.Beitragsverhaeltnis.find(x => x.verhaeltnis_id === 500).beitragsart_id = 3;
   assert.strictEqual(g.Beitrag.tarifwechsel(d, 2027).filter(x => x.mitglied_id === 50).length, 0);
 });
 

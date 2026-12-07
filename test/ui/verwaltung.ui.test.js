@@ -26,7 +26,8 @@ test('Mitgliederverwalter: Benutzer, Einstellungen, Stammdaten, Datenqualität, 
     await d.getByLabel('Abteilung').selectOption({ label: 'Tennis' });
     await d.getByRole('button', { name: 'Speichern' }).click();
     await p.getByRole('cell', { name: 'neu.leitung@tsv-ergoldsbach.de' }).waitFor();
-    assert.ok(ui.objekte('Benutzer').some(b => b.email === 'neu.leitung@tsv-ergoldsbach.de' && b.abteilung_id === 3));
+    const neuB = ui.objekte('Benutzer').find(b => b.email === 'neu.leitung@tsv-ergoldsbach.de');
+    assert.ok(neuB && ui.objekte('Benutzerrolle').some(r => r.benutzer_id === neuB.benutzer_id && r.abteilung_id === 3));
 
     await p.getByRole('tab', { name: 'Einstellungen' }).click();
     const bereiche = p.getByRole('navigation', { name: 'Bereiche der Einstellungen' });
@@ -59,7 +60,7 @@ test('Mitgliederverwalter: Benutzer, Einstellungen, Stammdaten, Datenqualität, 
     await p.locator('dialog').getByRole('button', { name: 'Speichern' }).click();
     await p.getByRole('cell', { name: 'Volleyball', exact: true }).waitFor();
     assert.ok(await p.evaluate(() => App.daten.liste('abteilungen').some(a => a.bezeichnung === 'Volleyball')), 'Snapshot im Browser aktualisiert');
-    // Gliederung: Beitragsarten in Einzel- und Familienbeiträge; Familienfelder nur bei „als Gemeinschaft“
+    // Gliederung: Beitragsarten in Einzel- und Familienbeiträge; Familienfelder nur bei Tariftyp familie/ehegatten
     const arten = p.getByRole('navigation', { name: 'Arten der Stammdaten' });
     await arten.getByRole('button', { name: 'Beitragsarten' }).click();
     await p.getByRole('heading', { name: /^Einzelbeiträge \(\d+\)$/ }).waitFor();
@@ -68,7 +69,7 @@ test('Mitgliederverwalter: Benutzer, Einstellungen, Stammdaten, Datenqualität, 
     const dlg = p.locator('dialog');
     await dlg.getByRole('heading', { name: 'Familien- oder Ehegattenbeitrag' }).waitFor();
     assert.ok(!(await dlg.getByLabel('Höchstens Kinder').isVisible()), 'Familienfelder erst bei Familie/Ehepaar');
-    await dlg.getByLabel('Als Gemeinschaft (Familie/Ehepaar)').selectOption('Familie');
+    await dlg.getByLabel('Tariftyp *').selectOption('familie');
     assert.ok(await dlg.getByLabel('Höchstens Kinder').isVisible());
     await dlg.getByRole('button', { name: 'Abbrechen' }).click();
     await arten.getByRole('button', { name: 'Abteilungen' }).click();

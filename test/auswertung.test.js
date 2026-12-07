@@ -21,10 +21,10 @@ function kleinerVerein() {
       { abteilung_id: 2, bezeichnung: 'Turnen', blsv_sportart: 'Turnen', meldepflichtig: true }
     ],
     Mitglied: [
-      { mitglied_id: 1, nachname: 'Alt', vorname: 'Anton', geburtsdatum: '1960-03-01', geschlecht: 'm', plz: '84061', ort: 'Ergoldsbach', beitragsart_id: 1 },
-      { mitglied_id: 2, nachname: 'Jung', vorname: 'Jana', geburtsdatum: '2008-05-05', geschlecht: 'w', plz: '84061', ort: 'Ergoldsbach', beitragsart_id: 2 },
-      { mitglied_id: 3, nachname: 'Weg', vorname: 'Willi', geburtsdatum: '1990-01-01', geschlecht: 'm', plz: '84028', ort: 'Landshut', beitragsart_id: 1 },
-      { mitglied_id: 4, nachname: 'Wieder', vorname: 'Wanda', geburtsdatum: '1980-07-07', geschlecht: 'w', plz: '84061', ort: 'Ergoldsbach', beitragsart_id: 1 },
+      { mitglied_id: 1, nachname: 'Alt', vorname: 'Anton', geburtsdatum: '1960-03-01', geschlecht: 'm', plz: '84061', ort: 'Ergoldsbach' },
+      { mitglied_id: 2, nachname: 'Jung', vorname: 'Jana', geburtsdatum: '2008-05-05', geschlecht: 'w', plz: '84061', ort: 'Ergoldsbach' },
+      { mitglied_id: 3, nachname: 'Weg', vorname: 'Willi', geburtsdatum: '1990-01-01', geschlecht: 'm', plz: '84028', ort: 'Landshut' },
+      { mitglied_id: 4, nachname: 'Wieder', vorname: 'Wanda', geburtsdatum: '1980-07-07', geschlecht: 'w', plz: '84061', ort: 'Ergoldsbach' },
       { mitglied_id: 5, nachname: 'Extern', vorname: 'Ernst', geburtsdatum: '1975-01-01', geschlecht: 'm', nur_funktionstraeger: true }
     ],
     Mitgliedschaftszeitraum: [
@@ -47,12 +47,24 @@ function kleinerVerein() {
       { funktion_id: 3, mitglied_id: 3, funktionsart_id: 10, abteilung_id: 1, von: '2012-01-01', bis: '2020-01-01' }
     ],
     Beitragsart: [
-      { beitragsart_id: 1, bezeichnung: 'Erwachsene', betrag: 100, alter_von: 18, alter_bis: null, aktiv: true },
-      { beitragsart_id: 2, bezeichnung: 'Jugendliche', betrag: 45, alter_von: 0, alter_bis: 17, aktiv: true },
-      { beitragsart_id: 3, bezeichnung: 'Senioren', betrag: 60, alter_von: 65, alter_bis: null, aktiv: true },
-      { beitragsart_id: 4, bezeichnung: 'Fördermitglied', betrag: 50, aktiv: true }
+      { beitragsart_id: 1, typ: 'einzel', bezeichnung: 'Erwachsene', betrag: 100, alter_von: 18, alter_bis: null, aktiv: true },
+      { beitragsart_id: 2, typ: 'einzel', bezeichnung: 'Jugendliche', betrag: 45, alter_von: 0, alter_bis: 17, aktiv: true },
+      { beitragsart_id: 3, typ: 'einzel', bezeichnung: 'Senioren', betrag: 60, alter_von: 65, alter_bis: null, aktiv: true },
+      { beitragsart_id: 4, typ: 'einzel', bezeichnung: 'Fördermitglied', betrag: 50, aktiv: true }
     ],
-    Beitragsgemeinschaft: [], Sollstellung: [{ jahr: 2026, soll_betrag: 100, status: 'bezahlt' }, { jahr: 2026, soll_betrag: 45, status: 'storniert' }]
+    Beitragsverhaeltnis: [
+      { verhaeltnis_id: 1, beitragsart_id: 1, beitragskonto_id: 1, gueltig_von: '1990-01-01' },
+      { verhaeltnis_id: 2, beitragsart_id: 2, beitragskonto_id: 2, gueltig_von: '2024-04-01' },
+      { verhaeltnis_id: 3, beitragsart_id: 1, beitragskonto_id: 3, gueltig_von: '2010-01-01', gueltig_bis: '2025-12-31' },
+      { verhaeltnis_id: 4, beitragsart_id: 1, beitragskonto_id: 4, gueltig_von: '2025-03-01' }
+    ],
+    Beitragszuordnung: [
+      { zuordnung_id: 1, verhaeltnis_id: 1, mitglied_id: 1, rolle: 'einzel', gueltig_von: '1990-01-01' },
+      { zuordnung_id: 2, verhaeltnis_id: 2, mitglied_id: 2, rolle: 'einzel', gueltig_von: '2024-04-01' },
+      { zuordnung_id: 3, verhaeltnis_id: 3, mitglied_id: 3, rolle: 'einzel', gueltig_von: '2010-01-01', gueltig_bis: '2025-12-31' },
+      { zuordnung_id: 4, verhaeltnis_id: 4, mitglied_id: 4, rolle: 'einzel', gueltig_von: '2025-03-01' }
+    ],
+    Sollstellung: [{ jahr: 2026, soll_betrag: 100, status: 'bezahlt' }, { jahr: 2026, soll_betrag: 45, status: 'storniert' }]
   };
 }
 const HEUTE = '2026-10-25';
@@ -119,9 +131,17 @@ test('Gesamt, Kreuztabelle, Dauer, Wohnorte, Funktionen, Schiedsrichter', () => 
 
 test('Altersübergänge: werden 18/19/65 mit künftiger Beitragsart; Fördermitglied ohne Wechsel', () => {
   const d = kleinerVerein();
-  d.Mitglied.push({ mitglied_id: 6, nachname: 'Rentner', vorname: 'Rudi', geburtsdatum: '1962-02-02', beitragsart_id: 1 });
-  d.Mitglied.push({ mitglied_id: 7, nachname: 'Foerder', vorname: 'Frieda', geburtsdatum: '1962-09-09', beitragsart_id: 4 });
+  d.Mitglied.push({ mitglied_id: 6, nachname: 'Rentner', vorname: 'Rudi', geburtsdatum: '1962-02-02' });
+  d.Mitglied.push({ mitglied_id: 7, nachname: 'Foerder', vorname: 'Frieda', geburtsdatum: '1962-09-09' });
   d.Mitgliedschaftszeitraum.push({ mitglied_id: 6, eintrittsdatum: '2000-01-01' }, { mitglied_id: 7, eintrittsdatum: '2000-01-01' });
+  d.Beitragsverhaeltnis.push(
+    { verhaeltnis_id: 6, beitragsart_id: 1, beitragskonto_id: 6, gueltig_von: '2000-01-01' },
+    { verhaeltnis_id: 7, beitragsart_id: 4, beitragskonto_id: 7, gueltig_von: '2000-01-01' }
+  );
+  d.Beitragszuordnung.push(
+    { zuordnung_id: 6, verhaeltnis_id: 6, mitglied_id: 6, rolle: 'einzel', gueltig_von: '2000-01-01' },
+    { zuordnung_id: 7, verhaeltnis_id: 7, mitglied_id: 7, rolle: 'einzel', gueltig_von: '2000-01-01' }
+  );
   d.Mitglied[1].geburtsdatum = '2009-05-05';   // Jung wird 2027 18
   const u = rein(A.uebergaenge(d, 2027, [18, 65], HEUTE));
   const jung = u.find(x => x.mitglied_id === 2), rudi = u.find(x => x.mitglied_id === 6), frieda = u.find(x => x.mitglied_id === 7);
@@ -162,9 +182,8 @@ test('BLSV-Nachmeldung: Neumitglieder und neue Sportart seit Stichtag', () => {
 
 const verein = erzeugeVerein({ seed: 5, mitglieder: 250 });
 function als(rolle) {
-  const k = verein.tabs.Benutzer[0];
-  const z = verein.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === rolle);
-  const f = erzeugeFakes({ tabs: verein.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: verein.tabs, email: emailFuerRolle(verein.tabs, rolle) });
   return { f, g: ladeProjekt(f.globale) };
 }
 
@@ -200,6 +219,7 @@ test('apiAuswertungen: ungültige Eingaben → Feldfehler; Export-Vermerk berein
   assert.strictEqual(rein(s.apiAuswertungen({ stichtag: 'gestern' })).fehler.art, 'fachlich');
   assert.strictEqual(rein(s.apiAuswertungen({ grenzen: ['x'] })).fehler.felder[0].feld, 'grenzen');
   assert.strictEqual(rein(s.apiAuswertungExportVermerken('=Liste<b>', 12)).ok, true);
+  s.Protokoll.nachtragen();
   const p = f.daten('_Protokoll');
   const z = p[p.length - 1];
   assert.strictEqual(z[p[0].indexOf('aktion')], 'exportiert');

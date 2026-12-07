@@ -67,7 +67,7 @@
   // ================================================================== Hilfen
 
   var TITEL = {
-    online_schluessel: 'Schlüssel im Online-Formular', als_gemeinschaft: 'Als Gemeinschaft (Familie/Ehepaar)',
+    online_schluessel: 'Schlüssel im Online-Formular',
     betrag_vorher: 'Betrag vor „gültig ab“', gueltig_ab: 'Gültig ab', blsv_sportart: 'BLSV-Sportart', fz_pflichtig: 'Führungszeugnis nötig',
     ehrungsfaehig: 'Zählt für Funktionsjubiläum', wiedervorlage_monate: 'Wiedervorlage nach Monaten', max_alter_zeugnis_monate: 'Zeugnis höchstens Monate alt',
     loeschfrist_monate: 'Löschfrist nach Tätigkeitsende (Monate)', betrifft_tab: 'Betrifft', dauer_monate: 'Dauer (Monate)', schwelle: 'Ab Jahren',
@@ -77,11 +77,11 @@
   /** Erklärungen in den Stammdaten-Formularen je Tab und Feld. */
   var HILFE = {
     Beitragsart: {
-      als_gemeinschaft: { hilfe: 'Leer = Einzelbeitrag je Person. Familie/Ehepaar: Der Betrag gilt einmal für alle (Familien-/Ehegattenbeitrag); dann gelten die Regeln darunter.' },
-      max_erwachsene: { hilfe: 'Nur für Familie/Ehepaar: z. B. 2. Leer = unbegrenzt.' },
-      max_kinder: { hilfe: 'Nur für Familie/Ehepaar: leer = beliebig viele, 0 = keine Kinder (Ehegattenbeitrag).' },
-      kinder_bis_alter: { hilfe: 'Nur für Familie/Ehepaar: 17 heißt bis zum 18. Geburtstag. Leer = Einstellung familie_kinder_bis_alter.' },
-      ausbildung_bis_alter: { hilfe: 'Nur für Familie/Ehepaar: mit Schule/Studium/Ausbildung (voraussichtliches Ende am Mitglied) höchstens bis zu diesem Alter. Leer = keine Verlängerung.' },
+      typ: { titel: 'Tariftyp', hilfe: 'einzel = Einzelbeitrag je Person. ehegatten / familie: Der Betrag gilt einmal für alle Personen im Beitragsverhältnis; dann gelten die Regeln darunter.' },
+      max_erwachsene: { hilfe: 'Nur für Familie/Ehegatten: z. B. 2. Leer = unbegrenzt.' },
+      max_kinder: { hilfe: 'Nur für Familie/Ehegatten: leer = beliebig viele, 0 = keine Kinder (Ehegattenbeitrag).' },
+      kinder_bis_alter: { hilfe: 'Nur für Familie/Ehegatten: 17 heißt bis zum 18. Geburtstag. Leer = Einstellung familie_kinder_bis_alter.' },
+      ausbildung_bis_alter: { hilfe: 'Nur für Familie/Ehegatten: mit Schule/Studium/Ausbildung (voraussichtliches Ende am Mitglied) höchstens bis zu diesem Alter. Leer = keine Verlängerung.' },
       online_schluessel: { hilfe: 'Tarif-Schlüssel im Online-Aufnahmeantrag der Homepage, z. B. „familienbeitrag“ (mehrere durch Komma).' }
     }
   };
@@ -179,16 +179,36 @@
     ]);
   }
 
-  // ================================================================== Benutzer
+  // ================================================================== Benutzer & Rollen
+
+  function rolleDialog(b, r, daten, fertig) {
+    var felder = felderAus('Benutzerrolle', ['rolle', 'abteilung_id', 'aktiv', 'bemerkung'], {
+      rolle: { pflicht: true, liste: daten.rollen },
+      abteilung_id: { hilfe: 'Nur bei Abteilungsleitern: welche Abteilung sie sehen.' }
+    });
+    var form = A.formular(felder, r || { aktiv: true });
+    var formMitBenutzer = {
+      element: form.element, setzeFehler: form.setzeFehler,
+      werte: function () { var w = form.werte(); if (!r) w.benutzer_id = b.benutzer_id; return w; }
+    };
+    speicherDialog((r ? 'Rolle bearbeiten' : 'Rolle hinzufügen') + ' – ' + b.email, formMitBenutzer, 'apiVerwaltungBenutzerRolleSpeichern',
+      [r ? r.benutzerrolle_id : null, r ? r.version : null], fertig);
+  }
 
   function benutzerDialog(b, daten, fertig) {
     var person = b && b.mitglied_id ? A.daten.hole('mitglieder', b.mitglied_id) : null;
     var gewaehlt = b ? b.mitglied_id || null : null;
-    var felder = felderAus('Benutzer', ['email', 'name', 'rolle', 'abteilung_id', 'aktiv', 'bemerkung'], {
-      email: { pflicht: true, typ: 'email', hilfe: 'Google-Konto der Vereinsdomain @' + daten.eigene_domain },
-      rolle: { pflicht: true, liste: daten.rollen },
-      abteilung_id: { hilfe: 'Nur bei Abteilungsleitern: welche Abteilung sie sehen.' }
+    var felder = felderAus('Benutzer', ['email', 'name', 'aktiv', 'bemerkung'], {
+      email: { pflicht: true, typ: 'email', hilfe: 'Google-Konto der Vereinsdomain @' + daten.eigene_domain }
     });
+    if (!b) {
+      felder = felder.slice(0, 2).concat(
+        felderAus('Benutzerrolle', ['rolle', 'abteilung_id'], {
+          rolle: { pflicht: true, liste: daten.rollen },
+          abteilung_id: { hilfe: 'Nur bei Abteilungsleitern: welche Abteilung sie sehen.' }
+        })
+      ).concat(felder.slice(2));
+    }
     var form = A.formular(felder, b || { aktiv: true });
     var wahl = personWahl(function (m) { gewaehlt = m ? m.mitglied_id : null; }, 'Person (für die Prüfung „Zugang ohne Amt“)', person ? A.name(person) : '');
     var formMitPerson = {
@@ -196,6 +216,24 @@
       werte: function () { var w = form.werte(); w.mitglied_id = gewaehlt; return w; }
     };
     form.element.appendChild(wahl);
+    if (b) {
+      var abt = {};
+      A.daten.liste('abteilungen').forEach(function (a) { abt[a.abteilung_id] = a.bezeichnung; });
+      var rollenBox = A.el('div', null, { style: 'margin-top:12px;padding-top:10px;border-top:1px solid var(--rand)' }, [
+        A.el('div', null, { style: 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px' }, [
+          A.el('strong', 'Rollen dieses Zugangs'),
+          A.knopf('Rolle hinzufügen', function () { rolleDialog(b, null, daten, fertig); }, 'zweit klein')
+        ])
+      ]);
+      (b.rollen || []).forEach(function (r) {
+        var text = r.rolle + (r.abteilung_id ? ' (' + (abt[r.abteilung_id] || r.abteilung_id) + ')' : '') + (r.aktiv === true ? '' : ' [deaktiviert]');
+        rollenBox.appendChild(A.el('div', null, { style: 'display:flex;justify-content:space-between;align-items:center;padding:4px 0' }, [
+          A.el('span', text),
+          A.knopf('Bearbeiten', function () { rolleDialog(b, r, daten, fertig); }, 'zweit klein')
+        ]));
+      });
+      form.element.appendChild(rollenBox);
+    }
     speicherDialog(b ? 'Zugang bearbeiten' : 'Zugang anlegen', formMitPerson, 'apiVerwaltungBenutzerSpeichern',
       [b ? b.benutzer_id : null, b ? b.version : null], fertig);
   }
@@ -214,11 +252,16 @@
       ziel.appendChild(A.tabelle([
         { feld: 'email', titel: 'Google-Konto' },
         { feld: 'name', titel: 'Name' },
-        { feld: 'rolle', titel: 'Rolle' },
-        { feld: 'abteilung_id', titel: 'Abteilung', wert: function (b) { return b.abteilung_id ? abt[b.abteilung_id] || b.abteilung_id : '–'; } },
+        { feld: 'rollen', titel: 'Rollen', wert: function (b) {
+          var aktive = (b.rollen || []).filter(function (r) { return r.aktiv === true; });
+          if (!aktive.length) return '–';
+          return aktive.map(function (r) {
+            return r.rolle + (r.abteilung_id ? ' (' + (abt[r.abteilung_id] || r.abteilung_id) + ')' : '');
+          }).join(', ');
+        } },
         { feld: 'aktiv', titel: 'Status', wert: function (b) { return b.aktiv === true ? A.ampel('gruen', 'aktiv') : A.ampel('grau', 'deaktiviert'); } }
       ], d.benutzer, { sortiere: 'email', beiKlick: function (b) { benutzerDialog(b, d, neu); } }));
-      ziel.appendChild(A.el('p', 'Zugang entziehen = „aktiv: nein“ setzen (nicht löschen). Wer zwei Rollen hat, bekommt zwei Zeilen.', { className: 'leise' }));
+      ziel.appendChild(A.el('p', 'Zugang entziehen = „aktiv: nein“ setzen (sperrt sofort alle Rollen dieses Kontos). Weitere Rollen werden direkt im Zugang hinzugefügt.', { className: 'leise' }));
 
       ziel.appendChild(A.el('h2', 'Rechte je Rolle'));
       ziel.appendChild(A.el('p', 'Welche Rolle was sehen und ändern darf, ist fest im Programm hinterlegt und wird nur über eine geprüfte Programmänderung angepasst. Hier vergeben Sie nur, wer welche Rolle hat.', { className: 'leise' }));
@@ -280,7 +323,7 @@
       { titel: 'Konto und Sicherung', schluessel: ['sheet_eigentuemer', 'backup_intervall'] },
       { titel: 'Leistung', schluessel: ['snapshot_einbetten', 'snapshot_sollstellung_jahre', 'cache_warmhalten', 'protokoll_nachgelagert', 'messung_puffer_max', 'sperre_wartezeit_ms'] }
     ] },
-    { id: 'zaehler', titel: 'Systemzähler', text: 'Fortlaufende Nummern, die das System selbst vergibt – nur zur Ansicht.', muster: /^next_id_/ }
+    { id: 'zaehler', titel: 'Systemzähler', text: 'Fortlaufende Nummern, die das System selbst vergibt – nur zur Ansicht.', muster: /^(next_id_|protokoll_id_naechste$)/ }
   ];
   var KONFIG_WEITERE = { id: 'weitere', titel: 'Weitere', text: 'Einstellungen, die noch keinem Bereich zugeordnet sind.' };
 
@@ -295,6 +338,7 @@
     ausbildungsnachweis_vorlauf_monate: 'Ausbildungsnachweis anfordern (Monate vorher)', verein_glaeubiger_id: 'Gläubiger-ID',
     verein_iban: 'IBAN Vereinskonto', verein_bic: 'BIC Vereinskonto', sepa_format: 'Dateiformat', sepa_faelligkeit: 'Fälligkeit (Tag und Monat)',
     sepa_vier_augen: 'Vier-Augen-Freigabe', mandat_verfall_monate: 'Mandat verfällt nach Monaten', mitgliedsnummer_naechste: 'Nächste Mitgliedsnummer',
+    protokoll_id_naechste: 'Nächste Protokoll-ID',
     mitgliedsnummer_wiederverwendung: 'Nummern Ausgetretener neu vergeben', jugend_bis_alter: 'Jugendmitglied bis Alter (einschließlich)',
     statistik_einfrieren_am: 'Jahresstatistik einfrieren am', antrag_eingangsdatei: 'Eingangsdatei (Datei-ID)', antrag_endpunkt_regel: 'Regel für den öffentlichen Endpunkt',
     antrag_drive_ordner: 'Drive-Ordner für Anträge (Ordner-ID)', antrag_dateiname: 'Dateiname der Anträge', antrag_abholung: 'Abruf der Anträge',
@@ -532,8 +576,8 @@
         { gruppe: 'Sonstiges', felder: ['bemerkung'] }
       ] },
     { tab: 'Beitragsart', titel: 'Beitragsarten', name: 'bezeichnung',
-      text: 'Tarife mit Betrag und Altersgrenzen. Familien- und Ehegattenbeiträge gelten einmal für alle Personen der Gemeinschaft.',
-      unterteilung: function (z) { return z.als_gemeinschaft ? 'Familien- und Ehegattenbeiträge' : 'Einzelbeiträge'; },
+      text: 'Tarife mit Betrag und Altersgrenzen. Familien- und Ehegattenbeiträge gelten einmal für alle Personen im Beitragsverhältnis.',
+      unterteilung: function (z) { return z.typ === 'familie' || z.typ === 'ehegatten' ? 'Familien- und Ehegattenbeiträge' : 'Einzelbeiträge'; },
       reihenfolge: ['Einzelbeiträge', 'Familien- und Ehegattenbeiträge'],
       sortiere: function (z) { return z.alter_von == null ? 999 : z.alter_von; },
       spalten: [
@@ -545,7 +589,7 @@
       spaltenTeil: {
         'Familien- und Ehegattenbeiträge': [
           { feld: 'betrag', titel: 'Betrag', zahl: true, wert: function (z) { return euro(z.betrag); }, sort: function (z) { return Number(z.betrag) || 0; } },
-          { feld: 'als_gemeinschaft', titel: 'Art', wert: function (z) { return leerStrich(z.als_gemeinschaft); } },
+          { feld: 'typ', titel: 'Tariftyp', wert: function (z) { return z.typ === 'familie' ? 'Familie' : z.typ === 'ehegatten' ? 'Ehegatten' : leerStrich(z.typ); } },
           { feld: 'max_erwachsene', titel: 'Erwachsene', wert: function (z) { return z.max_erwachsene == null ? 'beliebig' : 'bis ' + z.max_erwachsene; } },
           { feld: 'max_kinder', titel: 'Kinder', wert: function (z) {
             if (z.max_kinder === 0) return 'keine';
@@ -555,14 +599,14 @@
         ]
       },
       formular: [
-        { gruppe: 'Tarif', felder: ['bezeichnung', 'betrag', 'intervall', 'aktiv'] },
+        { gruppe: 'Tarif', felder: ['bezeichnung', 'typ', 'betrag', 'intervall', 'aktiv'] },
         { gruppe: 'Altersgrenzen (automatischer Tarifwechsel)', felder: ['alter_von', 'alter_bis'] },
         { gruppe: 'Beitragsänderung', felder: ['gueltig_ab', 'betrag_vorher'] },
-        { gruppe: 'Familien- oder Ehegattenbeitrag', felder: ['als_gemeinschaft', 'max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'] },
+        { gruppe: 'Familien- oder Ehegattenbeitrag', felder: ['max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'] },
         { gruppe: 'Online-Aufnahme', felder: ['online_schluessel'] },
         { gruppe: 'Sonstiges', felder: ['bemerkung'] }
       ],
-      abhaengig: { feld: 'als_gemeinschaft', gesetzt: true, felder: ['max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'] } },
+      abhaengig: { feld: 'typ', werte: ['ehegatten', 'familie'], felder: ['max_erwachsene', 'max_kinder', 'kinder_bis_alter', 'ausbildung_bis_alter'] } },
     { tab: 'Qualifikationsart', titel: 'Nachweisarten', name: 'bezeichnung',
       text: 'Führungszeugnisse, Lizenzen und Kurse. Beim Führungszeugnis steuern die Fristen Wiedervorlage und Löschung.',
       unterteilung: function (z) { return z.kategorie || 'Ohne Kategorie'; },
@@ -629,7 +673,7 @@
     var steuer = a && form.feld(a.feld);
     if (!steuer) return;
     function pruefe() {
-      var an = a.gesetzt ? !!steuer.value : steuer.value === a.wert;
+      var an = a.gesetzt ? !!steuer.value : Array.isArray(a.werte) ? a.werte.indexOf(steuer.value) >= 0 : steuer.value === a.wert;
       a.felder.forEach(function (n) { var e = form.feld(n); if (e && e.closest('.feld')) e.closest('.feld').style.display = an ? '' : 'none'; });
     }
     steuer.addEventListener('change', pruefe);
@@ -661,7 +705,7 @@
       A.leere(bereich);
       var namen = fachfelder(wahl);
       function dialog(z) {
-        var form = A.formular(stammFormularFelder(def, namen), z || { aktiv: true });
+        var form = A.formular(stammFormularFelder(def, namen), z || (wahl === 'Beitragsart' ? { aktiv: true, typ: 'einzel' } : { aktiv: true }));
         stammAbhaengig(def, form);
         speicherDialog((z ? def.titel + ': ' + (z[def.name] || 'Eintrag') + ' bearbeiten' : def.titel + ': neuer Eintrag'), form, 'apiVerwaltungStammdatenSpeichern',
           [wahl, z ? z[d.idSpalte] : null, z ? z.version : null], neu);
@@ -778,7 +822,7 @@
 
   function testdatenBereich(ziel) {
     ziel.appendChild(A.el('h2', 'Testdaten einspielen (Test-Umgebung)'));
-    ziel.appendChild(A.el('p', 'Ersetzt Mitglieder, Zeiträume, Abteilungen, Funktionen, Konten, Gemeinschaften, Sollstellungen, Qualifikationen, ' +
+    ziel.appendChild(A.el('p', 'Ersetzt Mitglieder, Zeiträume, Abteilungen, Funktionen, Konten, Beitragsverhältnisse, Sollstellungen, Qualifikationen, ' +
       'Ehrungen und Einwilligungen durch einen erfundenen Verein aus „npm run testdaten“ (Datei testdaten.json). Benutzer, Stammdaten, ' +
       'Einstellungen und Protokoll bleiben.', { className: 'leise' }));
     var eingabe = A.el('input', null, { type: 'file', accept: '.json,application/json', className: 'td-datei' });
@@ -880,6 +924,21 @@
         A.darf('messung_lesen') ? A.knopf('Messwerte', function () { A.zeige('messwerte'); }, 'zweit') : null
       ]));
       ziel.appendChild(A.el('p', '„Snapshot neu aufbauen“ ist nur nötig, wenn jemand direkt in der Tabelle geändert hat – im Normalbetrieb hält sich der Snapshot selbst aktuell.', { className: 'leise' }));
+      if (d.kapazitaet) {
+        var kap = d.kapazitaet;
+        var zahl = function (n) { return (Number(n) || 0).toLocaleString('de-DE'); };
+        ziel.appendChild(A.el('h2', 'Kapazität & Wachstum'));
+        ziel.appendChild(A.details([
+          ['Mitglied', zahl(kap.kern.Mitglied) + ' Zeilen'],
+          ['Sollstellung', zahl(kap.kern.Sollstellung) + ' Zeilen'],
+          ['Anschreiben', zahl(kap.kern.Anschreiben) + ' Zeilen'],
+          ['_Protokoll', zahl(kap.kern._Protokoll) + ' Zeilen (Schwelle: ' + zahl(kap.schwellen._Protokoll) + ')'],
+          ['Geschätzte Gesamtzellen', zahl(kap.zellen_gesamt) + ' / ' + zahl(kap.zellen_limit) + ' (' + String(kap.zellen_prozent).replace('.', ',') + ' %)']
+        ]));
+        (kap.hinweise || []).forEach(function (h) {
+          ziel.appendChild(A.el('p', h.text, { className: 'meldung' + (h.art === 'warnung' ? ' warn' : '') }));
+        });
+      }
       if (d.testdaten && d.testdaten.frei) testdatenBereich(ziel);
       else if (d.testdaten) {
         ziel.appendChild(A.el('h2', 'Testdaten einspielen (Test-Umgebung)'));

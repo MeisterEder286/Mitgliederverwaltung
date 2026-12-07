@@ -23,7 +23,7 @@
 var Notizen = (function () {
   var TEXT_MAX = 4000;
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
   function leer(v) { return v === null || v === undefined || v === ''; }
   function feldfehler(liste) { if (liste.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', liste); }
   function basisTabs() { return Snapshot.basis().tabs; }
@@ -39,9 +39,16 @@ var Notizen = (function () {
       var konto = (t.Beitragskonto || []).filter(function (k) { return Number(k.beitragskonto_id) === Number(w.beitragskonto_id); })[0];
       if (!konto) feldfehler([{ feld: 'beitragskonto_id', meldung: 'Konto nicht gefunden.' }]);
       if (!Rechte.zeilenSicht(ktx).alle) {
-        var ok = (t.Mitglied || []).some(function (m) {
-          return Number(m.beitragskonto_id) === Number(w.beitragskonto_id) && SnapshotKern.mitgliedSichtbar(Snapshot.basis(), ktx, heute(), m.mitglied_id);
+        var basis = Snapshot.basis(), h = heute();
+        var kontoId = Number(w.beitragskonto_id);
+        var verhIds = {};
+        (t.Beitragsverhaeltnis || []).forEach(function (v) {
+          if (Number(v.beitragskonto_id) === kontoId) verhIds[v.verhaeltnis_id] = true;
         });
+        var ok = (!leer(konto.kontoinhaber_mitglied_id) && SnapshotKern.mitgliedSichtbar(basis, ktx, h, konto.kontoinhaber_mitglied_id)) ||
+          (t.Beitragszuordnung || []).some(function (z) {
+            return verhIds[z.verhaeltnis_id] && SnapshotKern.mitgliedSichtbar(basis, ktx, h, z.mitglied_id);
+          });
         if (!ok) throw Fehler.keinZugriff();
       }
     }
@@ -264,8 +271,7 @@ var Notizen = (function () {
   /** Export-Vermerk (CSV im Browser erzeugt; nur Verwaltung). */
   function exportVermerken(ktx, anzahl) {
     if ((ktx.sicht || []).indexOf('verwaltung') < 0) throw Fehler.keinZugriff();
-    Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Notiz', datensatz_id: '-', kommentar: 'Notizen: ' + (Number(anzahl) || 0) + ' Zeilen' }]);
-    return true;
+    return Protokoll.exportVermerken(ktx, 'Notiz', 'Notizen', anzahl);
   }
 
   return {

@@ -11,8 +11,8 @@
 
 /**
  * Stammdaten eines Mitglieds ändern. werte: Felder aus dem Feldkatalog (nur sichtbare werden übernommen).
- * zahlung (optional): „Wer zahlt?“ in derselben Sperre ändern – Einzelheiten bei Mitglieder.zahlungPlanen;
- * verlangt zusätzlich konto_bearbeiten (prüft das Modul).
+ * zahlung (optional): { zahlung, verhaeltnis, mitVerhaeltnis? } in derselben Sperre ändern – Einzelheiten bei
+ * Mitglieder.zahlungPlanen; verlangt zusätzlich konto_bearbeiten (prüft das Modul).
  */
 function apiMitgliedSpeichern(id, version, werte, zahlung) {
   return Api.ausfuehren('apiMitgliedSpeichern', 'mitglied_bearbeiten', function (ktx) {
@@ -34,7 +34,7 @@ function apiMitgliedDublettenPruefen(nachname, geburtsdatum) {
   });
 }
 
-/** Neues Mitglied: { mitglied: {…}, eintrittsdatum, abteilungen: [{ abteilung_id, status }], trotzDublette }. */
+/** Neues Mitglied: { mitglied: {…}, eintrittsdatum, abteilungen: [{ abteilung_id, status }], trotzDublette, zahlung?, verhaeltnis? }. */
 function apiMitgliedAnlegen(eingabe) {
   return Api.ausfuehren('apiMitgliedAnlegen', 'mitglied_anlegen', function (ktx) {
     return Mitglieder.anlegen(ktx, eingabe);
@@ -42,9 +42,9 @@ function apiMitgliedAnlegen(eingabe) {
 }
 
 /**
- * Neuaufnahme einer Person oder Familie mit Zahlung in einem Schritt (Ablauf „Neues Mitglied“):
- * { eintrittsdatum, personen: [{ mitglied, abteilungen, trotzDublette, vertretung }], zahlung, gemeinschaft } –
- * Einzelheiten bei Mitglieder.aufnehmen. Konto/Gemeinschaft verlangen zusätzlich konto_bearbeiten (prüft das Modul).
+ * Neuaufnahme einer Person oder Familie mit Zahlung und Beitragsverhältnis in einem Schritt (Ablauf „Neues Mitglied“):
+ * { eintrittsdatum, personen: [{ mitglied, abteilungen, trotzDublette, vertretung, beitragsart_id?, rolle? }],
+ *   zahlung, verhaeltnis } – Einzelheiten bei Mitglieder.aufnehmen. Konto/Verhältnis verlangen zusätzlich konto_bearbeiten.
  */
 function apiMitgliedAufnehmen(eingabe) {
   return Api.ausfuehren('apiMitgliedAufnehmen', 'mitglied_anlegen', function (ktx) {

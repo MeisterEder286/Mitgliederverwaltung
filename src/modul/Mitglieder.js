@@ -2,10 +2,10 @@
  * Mitglieder – Servermodul für Personen, Mitgliedschaft, Abteilungszugehörigkeiten und Funktionen.
  *
  * Zweck:      Fachliche Abläufe, die mehrere Tabs auf einmal betreffen und deshalb unter EINER Sperre laufen:
- *             Mitglied anlegen (Person + erster Zeitraum + Abteilungen), Neuaufnahme einer Person oder Familie
- *             samt Zahler (neues Konto / vorhandenes Konto, Beitragsgemeinschaft – aufnehmen), bearbeiten, Austritt mit Konto-Guard,
- *             Wiedereintritt, Sterbefall, Abteilungszugehörigkeit, Funktionen (Ämter), Exaktsuche des
- *             Abteilungsleiters, Protokollierung von Exporten.
+ *             Mitglied anlegen (Person + erster Zeitraum + Abteilungen + optional Zahlung/Beitragsverhältnis),
+ *             Neuaufnahme einer Person oder Familie samt Zahler und Beitragsverhältnis/-zuordnung (aufnehmen),
+ *             bearbeiten, Austritt mit Konto-Guard, Wiedereintritt, Sterbefall, Abteilungszugehörigkeit,
+ *             Funktionen (Ämter), Exaktsuche des Abteilungsleiters, Protokollierung von Exporten.
  * Datenquelle: Lesen aus der Snapshot-Basis (Snapshot.basis().tabs – aktuell dank write-through, kein
  *             Tabellenzugriff), Schreiben über DB (einfuegen/aktualisieren unter DB.mitSperre). Jede Änderung
  *             wird protokolliert und über Snapshot.schreibe an den Browser zurückgegeben.
@@ -35,7 +35,7 @@ var Mitglieder = (function () {
 
   // ================================================================== Hilfen
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
   function daten() { return Snapshot.basis().tabs; }
   function leer(v) { return v === null || v === undefined || v === ''; }
   function kopie(o) { var x = {}; Object.keys(o || {}).forEach(function (k) { x[k] = o[k]; }); return x; }
@@ -95,9 +95,9 @@ var Mitglieder = (function () {
     return { fehler: f, warnungen: w };
   }
 
-  /** Wer nicht „alle“ sieht, darf nur in eigenen Abteilungen arbeiten. */
-  function pruefeAbteilung(ktx, abteilungId) {
-    if (Rechte.zeilenSicht(ktx).alle) return;
+  /** Wer für diese Schreibaktion nicht „alle“ sieht (auch bei Mehrfachrollen, A-08), darf nur in eigenen Abteilungen arbeiten. */
+  function pruefeAbteilung(ktx, abteilungId, aktion) {
+    if (Rechte.zeilenSichtFuerAktion(ktx, aktion || 'zugehoerigkeit_bearbeiten').alle) return;
     if ((ktx.abteilungen || []).indexOf(Number(abteilungId)) < 0) throw Fehler.keinZugriff();
   }
 
@@ -150,17 +150,57 @@ var Mitglieder = (function () {
 
   // ================================================================== Bearbeiten
 
+  function hatFinanzSicht(ktx) {
+    return Rechte.sichtbareSpalten(ktx, 'Beitragsverhaeltnis').length > 0;
+  }
+
+  /** Rolle gegen Schema und Tariftyp prüfen; liefert die geprüfte Rolle (oder ergänzt fehler). */
+  function rollePruefen(rolle, art, standard, bereich, fehler, personIndex) {
+    var r = !leer(rolle) ? String(rolle) : standard;
+    var meldung = null;
+    if ((Schema.LISTEN.beitragsrolle || []).indexOf(r) < 0) meldung = 'Beitragsrolle: bitte einzel, erwachsener oder kind wählen.';
+    else if (art && Beitrag.istKombi(art) && r === 'einzel') meldung = 'Im Kombibeitrag „' + art.bezeichnung + '“ bitte „erwachsener“ oder „kind“ wählen.';
+    else if (art && !Beitrag.istKombi(art) && r !== 'einzel') meldung = 'Im Einzelbeitrag „' + art.bezeichnung + '“ ist nur die Rolle „einzel“ zulässig.';
+    if (meldung) {
+      var err = { feld: 'rolle', meldung: meldung };
+      if (bereich) err.bereich = bereich;
+      if (personIndex !== undefined && personIndex !== null) err.person = personIndex;
+      fehler.push(err);
+    }
+    return r;
+  }
+
   /**
-   * Regel „alle Mitglieder einer Beitragsgemeinschaft zahlen über dasselbe Konto“ (Datenmodell, Tab
-   * Beitragsgemeinschaft). Liefert Feldfehler; id = das bearbeitete Mitglied (beim Anlegen leer).
+   * Beendet offene Beitragszuordnungen einer Person zum Datum. Handelt es sich um ein Einzelverhältnis ohne
+   * weitere offene Zuordnungen, wird auch das Beitragsverhältnis zum selben Datum beendet.
    */
-  function gemeinschaftKontoFehler(gemeinschaftId, kontoId, id) {
-    if (leer(gemeinschaftId)) return [];
-    var andere = (daten().Mitglied || []).filter(function (m) {
-      return m.beitragsgemeinschaft_id === Number(gemeinschaftId) && m.mitglied_id !== Number(id) && m.beitragskonto_id;
+  function beendeOffeneBeitraege(ktx, mitgliedId, datum, grund, aenderungen, protokoll, ohneVerhaeltnisId) {
+    var d = daten();
+    var beendeteZ = {};
+    (d.Beitragszuordnung || []).filter(function (z) {
+      return z.mitglied_id === Number(mitgliedId) && (!z.gueltig_bis || z.gueltig_bis > datum) &&
+        (ohneVerhaeltnisId === undefined || z.verhaeltnis_id !== ohneVerhaeltnisId);
+    }).forEach(function (z) {
+      var ende = z.gueltig_von && z.gueltig_von > datum ? z.gueltig_von : datum;
+      var rz = DB.aktualisieren('Beitragszuordnung', z.zuordnung_id, { gueltig_bis: ende }, z.version || 0, ktx);
+      beendeteZ[z.zuordnung_id] = true;
+      aenderungen.push({ tab: 'Beitragszuordnung', neu: rz.neu });
+      protokoll.push({ aktion: 'beendet', tabelle: 'Beitragszuordnung', datensatz_id: z.zuordnung_id, kommentar: grund });
+
+      var v = finde('Beitragsverhaeltnis', 'verhaeltnis_id', z.verhaeltnis_id);
+      if (!v || (v.gueltig_bis && v.gueltig_bis <= datum)) return;
+      var art = v.beitragsart_id ? finde('Beitragsart', 'beitragsart_id', v.beitragsart_id) : null;
+      if (!art || Beitrag.istKombi(art)) return;
+      var nochAndere = (d.Beitragszuordnung || []).some(function (x) {
+        return x.verhaeltnis_id === v.verhaeltnis_id && !beendeteZ[x.zuordnung_id] && (!x.gueltig_bis || x.gueltig_bis > datum);
+      });
+      if (!nochAndere) {
+        var endeV = v.gueltig_von && v.gueltig_von > datum ? v.gueltig_von : datum;
+        var rv = DB.aktualisieren('Beitragsverhaeltnis', v.verhaeltnis_id, { gueltig_bis: endeV }, v.version || 0, ktx);
+        aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: rv.neu });
+        protokoll.push({ aktion: 'beendet', tabelle: 'Beitragsverhaeltnis', datensatz_id: v.verhaeltnis_id, kommentar: grund });
+      }
     });
-    if (!andere.length || Number(kontoId) === andere[0].beitragskonto_id) return [];
-    return [{ feld: 'beitragskonto_id', meldung: 'Alle Mitglieder einer Beitragsgemeinschaft zahlen über dasselbe Konto (Nr. ' + andere[0].beitragskonto_id + ').' }];
   }
 
   // Datenschutz-Status nur über den Datenschutz-Ablauf (Sperren/Anonymisieren mit Protokoll), nicht per
@@ -168,10 +208,13 @@ var Mitglieder = (function () {
   var DATENSCHUTZ_FELDER = ['anonymisiert', 'anonymisiert_am', 'verarbeitung_eingeschraenkt', 'sperre_grund', 'loeschbar_ab'];
 
   /**
-   * Stammdaten speichern; optional in derselben Sperre auch „Wer zahlt?“ ändern (zahlungEingabe, siehe zahlungPlanen).
+   * Stammdaten speichern; optional in derselben Sperre auch Zahlung / Beitragsverhältnis ändern
+   * (zahlungEingabe, siehe zahlungPlanen).
    */
   function speichern(ktx, id, version, werte, zahlungEingabe) {
-    var zahlungGeaendert = zahlungEingabe && ((zahlungEingabe.zahlung || {}).art || 'unveraendert') + '|' + ((zahlungEingabe.gemeinschaft || {}).art || 'unveraendert') !== 'unveraendert|unveraendert';
+    var zahlungGeaendert = zahlungEingabe &&
+      (((zahlungEingabe.zahlung || {}).art || 'unveraendert') !== 'unveraendert' ||
+       ((zahlungEingabe.verhaeltnis || {}).art || 'unveraendert') !== 'unveraendert');
     if (zahlungGeaendert && !Rechte.darf(ktx, 'konto_bearbeiten')) throw Fehler.keinZugriff();
     return DB.mitSperre(function () {
       Snapshot.pruefeMitglied(ktx, id);
@@ -182,17 +225,10 @@ var Mitglieder = (function () {
       var felder = typisiere('Mitglied', Rechte.erlaubteSchreibfelder(ktx, 'Mitglied', werte || {}));
       delete felder.status;          // Cache, nur vom Skript
       delete felder.mitgliedsnummer; // bleibt lebenslang gleich
-      if (zahlungEingabe) { delete felder.beitragskonto_id; delete felder.beitragsgemeinschaft_id; }   // laufen über zahlungPlanen
       DATENSCHUTZ_FELDER.forEach(function (f) { delete felder[f]; });
       pruefeSchema('Mitglied', felder, true);
       var p = plausibel(felder, alt);
-      var fehler = p.fehler;
-      var hat = function (f) { return Object.prototype.hasOwnProperty.call(felder, f); };
-      if (hat('beitragsgemeinschaft_id') || hat('beitragskonto_id')) {
-        fehler = fehler.concat(gemeinschaftKontoFehler(hat('beitragsgemeinschaft_id') ? felder.beitragsgemeinschaft_id : alt.beitragsgemeinschaft_id,
-          hat('beitragskonto_id') ? felder.beitragskonto_id : alt.beitragskonto_id, id));
-      }
-      feldfehler(fehler);
+      feldfehler(p.fehler);
       var hinweise = p.warnungen.slice();
       var plan = zahlungGeaendert ? zahlungPlanen(ktx, alt, zahlungEingabe) : null;   // prüft alles VOR dem ersten Schreiben
       var r = DB.aktualisieren('Mitglied', id, felder, version, ktx);
@@ -205,21 +241,35 @@ var Mitglieder = (function () {
   }
 
   /**
-   * „Wer zahlt?“ für ein bestehendes Mitglied prüfen. eingabe: {
-   *   zahlung: { art: 'unveraendert' } | { art: 'neu', konto: {…}, inhaber: { art: 'selbst' } | { art: 'mitglied', mitglied_id } | null, trotzIban }
+   * Zahlung und Beitragsverhältnis für ein bestehendes Mitglied prüfen.
+   * eingabe: {
+   *   zahlung: { art: 'unveraendert' }
+   *          | { art: 'neu', konto: {…}, inhaber: { art: 'selbst' } | { art: 'mitglied', mitglied_id } | null, trotzIban }
    *          | { art: 'konto', beitragskonto_id } | { art: 'keine' },
-   *   mitGemeinschaft: true → die übrigen aktiven Mitglieder der bisherigen Gemeinschaft wechseln mit auf das neue Konto,
-   *   gemeinschaft: { art: 'unveraendert' | 'keine' } | { art: 'bestehend', beitragsgemeinschaft_id }
-   *              | { art: 'neu', beitragsart_id, bezeichnung, festbetrag, mit: [mitglied_id …] (weitere Zahler des Kontos) } }
-   * Wirft Feldfehler (bereich 'zahlung' / 'gemeinschaft'); liefert den Plan für zahlungSchreiben.
+   *   mitVerhaeltnis: true → bei Konto-Wechsel an einem Kombi-Verhältnis das gesamte Verhältnis umhängen,
+   *   verhaeltnis: { art: 'unveraendert' | 'keines' }
+   *              | { art: 'bestehend', verhaeltnis_id, rolle?: 'einzel'|'erwachsener'|'kind' }
+   *              | { art: 'neu', beitragsart_id, bezeichnung?, sonderbetrag?, rolle?, gueltig_von?,
+   *                  mit?: [{ mitglied_id, rolle? } | mitglied_id] }
+   * }
    */
   function zahlungPlanen(ktx, m, eingabe) {
-    var h = heute(), fehler = [];
-    var z = eingabe.zahlung || { art: 'unveraendert' }, gw = eingabe.gemeinschaft || { art: 'unveraendert' };
+    var h = heute(), fehler = [], d = daten();
+    var z = eingabe.zahlung || { art: 'unveraendert' };
+    var vw = eingabe.verhaeltnis || { art: 'unveraendert' };
     if (['unveraendert', 'neu', 'konto', 'keine'].indexOf(z.art) < 0) throw Fehler.fachlich('Bitte angeben, wer den Beitrag zahlt.');
-    if (['unveraendert', 'keine', 'bestehend', 'neu'].indexOf(gw.art) < 0) throw Fehler.fachlich('Unbekannte Auswahl bei der Beitragsgemeinschaft.');
+    if (['unveraendert', 'keines', 'bestehend', 'neu'].indexOf(vw.art) < 0) throw Fehler.fachlich('Unbekannte Auswahl beim Beitragsverhältnis.');
     function aktiv(x) { return x.anonymisiert !== true && Mitgliedschaft.status(x, zeitraeume(x.mitglied_id), h) === 'aktiv'; }
-    var plan = { zielKonto: m.beitragskonto_id || null, kontoNeu: null, gemNeu: null, zielGem: m.beitragsgemeinschaft_id || null, mitziehen: [], aufnehmen: [] };
+
+    var altAktiv = Beitrag.aktivFuerMitglied(m.mitglied_id, d, h);
+    var altV = altAktiv ? altAktiv.verhaeltnis : null;
+    var altKonto = altV ? (altV.beitragskonto_id || null) : null;
+    var plan = {
+      altAktiv: altAktiv, altV: altV, altKonto: altKonto,
+      zielKonto: altKonto, kontoNeu: null,
+      verhAktion: vw.art, verhNeu: null, verhZiel: null, rolle: null,
+      aufnehmen: []
+    };
 
     if (z.art === 'keine') plan.zielKonto = null;
     else if (z.art === 'konto') {
@@ -236,46 +286,51 @@ var Mitglieder = (function () {
       if (zz.inhaber && zz.inhaber.art === 'mitglied') { var im = finde('Mitglied', 'mitglied_id', zz.inhaber.mitglied_id); if (im) plan.bezugNr = im.mitgliedsnummer; }
       plan.zielKonto = 'neu';
     }
-    var kontoWechsel = plan.zielKonto !== (m.beitragskonto_id || null);
+    var kontoWechsel = plan.zielKonto !== altKonto;
 
-    // Bisherige Gemeinschaft: ganze Familie mitnehmen?
-    var altGem = m.beitragsgemeinschaft_id || null;
-    var andereAlt = altGem ? (daten().Mitglied || []).filter(function (x) { return x.mitglied_id !== m.mitglied_id && x.beitragsgemeinschaft_id === altGem && aktiv(x); }) : [];
-    if (kontoWechsel && eingabe.mitGemeinschaft === true && altGem) {
-      if (plan.zielKonto === null) fehler.push({ bereich: 'zahlung', feld: 'beitragskonto_id', meldung: 'Eine Familie kann nicht ohne Konto weitergeführt werden – bitte ein Konto wählen oder die Gemeinschaft verlassen.' });
-      plan.mitziehen = andereAlt;
-    }
+    var andereAlt = altV ? (d.Beitragszuordnung || []).filter(function (x) {
+      return x.verhaeltnis_id === altV.verhaeltnis_id && x.mitglied_id !== m.mitglied_id && Beitrag.giltAm(x, h);
+    }).map(function (x) { return finde('Mitglied', 'mitglied_id', x.mitglied_id); }).filter(function (x) { return x && aktiv(x); }) : [];
 
-    if (gw.art === 'keine') plan.zielGem = null;
-    else if (gw.art === 'unveraendert') {
-      if (altGem && kontoWechsel && andereAlt.length && !plan.mitziehen.length) {
-        fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsgemeinschaft_id', meldung: 'Die Person gehört zu einer Beitragsgemeinschaft, deren übrige Mitglieder über Konto ' + m.beitragskonto_id +
-          ' zahlen. Bitte „ganze Familie wechselt mit“ wählen oder die Gemeinschaft verlassen.' });
+    if (vw.art === 'unveraendert') {
+      if (kontoWechsel && !altV) {
+        fehler.push({ bereich: 'verhaeltnis', feld: 'beitragsart_id', meldung: 'Die Person hat noch kein Beitragsverhältnis – bitte eine Beitragsart bzw. ein Beitragsverhältnis wählen.' });
+      } else if (kontoWechsel && altV && andereAlt.length && eingabe.mitVerhaeltnis !== true) {
+        fehler.push({ bereich: 'verhaeltnis', feld: 'verhaeltnis_id', meldung: 'Das Beitragsverhältnis umfasst noch ' + andereAlt.length +
+          ' weitere aktive Person(en). Bitte „gesamtes Verhältnis umhängen“ bestätigen oder ein eigenes Beitragsverhältnis wählen.' });
       }
-    } else if (gw.art === 'bestehend') {
-      var g = finde('Beitragsgemeinschaft', 'beitragsgemeinschaft_id', gw.beitragsgemeinschaft_id);
-      if (!g || g.aktiv === false) fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsgemeinschaft_id', meldung: 'Die Beitragsgemeinschaft wurde nicht gefunden.' });
-      else {
-        var gk = kontoDerGemeinschaft(g.beitragsgemeinschaft_id, m.mitglied_id);
-        if (gk && gk !== plan.zielKonto) fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsgemeinschaft_id', meldung: 'Alle Mitglieder einer Beitragsgemeinschaft zahlen über dasselbe Konto (Nr. ' + gk + ') – bitte dieses Konto als Zahler wählen.' });
-        plan.zielGem = g.beitragsgemeinschaft_id;
+    } else if (vw.art === 'bestehend') {
+      var v = finde('Beitragsverhaeltnis', 'verhaeltnis_id', vw.verhaeltnis_id);
+      if (!v || (v.gueltig_bis && v.gueltig_bis < h)) {
+        fehler.push({ bereich: 'verhaeltnis', feld: 'verhaeltnis_id', meldung: 'Das Beitragsverhältnis wurde nicht gefunden oder ist bereits beendet.' });
+      } else {
+        var vArt = finde('Beitragsart', 'beitragsart_id', v.beitragsart_id);
+        var stdRolle = vArt && Beitrag.istKombi(vArt) ? (alterAm(m.geburtsdatum, h) !== null && alterAm(m.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+        plan.rolle = rollePruefen(vw.rolle, vArt, stdRolle, 'verhaeltnis', fehler);
+        if (z.art !== 'unveraendert' && v.beitragskonto_id && v.beitragskonto_id !== plan.zielKonto) {
+          fehler.push({ bereich: 'zahlung', feld: 'beitragskonto_id', meldung: 'Das gewählte Beitragsverhältnis zahlt über Konto ' + v.beitragskonto_id + ' – bitte dieses Konto belassen oder das Verhältnis in Finanzen umhängen.' });
+        }
+        plan.verhZiel = v;
+        plan.verhArt = vArt;
+        if (z.art === 'unveraendert') plan.zielKonto = v.beitragskonto_id || null;
       }
-    } else if (gw.art === 'neu') {
-      plan.gemNeu = pruefeGemeinschaftNeu(gw, fehler);
-      if (plan.zielKonto === null) fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: 'Für eine Beitragsgemeinschaft muss feststehen, über welches Konto gezahlt wird.' });
-      (Array.isArray(gw.mit) ? gw.mit : []).forEach(function (mid) {
+    } else if (vw.art === 'neu') {
+      var np = pruefeVerhaeltnisNeu(vw, h, fehler);
+      plan.verhNeu = np.werte;
+      plan.verhArt = np.art;
+      var stdRolleNeu = np.art && Beitrag.istKombi(np.art) ? (alterAm(m.geburtsdatum, h) !== null && alterAm(m.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+      plan.rolle = rollePruefen(vw.rolle, np.art, stdRolleNeu, 'verhaeltnis', fehler);
+      (Array.isArray(vw.mit) ? vw.mit : []).forEach(function (eintrag) {
+        var mid = typeof eintrag === 'object' && eintrag !== null ? Number(eintrag.mitglied_id) : Number(eintrag);
+        var rMit = typeof eintrag === 'object' && eintrag !== null ? eintrag.rolle : null;
         var x = finde('Mitglied', 'mitglied_id', mid);
         if (!x || x.mitglied_id === m.mitglied_id || !aktiv(x)) return;
-        var kontoX = plan.mitziehen.indexOf(x) >= 0 ? plan.zielKonto : x.beitragskonto_id;
-        if (kontoX !== plan.zielKonto) { fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: name(x) + ' zahlt über ein anderes Konto und kann nicht in diese Gemeinschaft.' }); return; }
-        if (x.beitragsgemeinschaft_id && x.beitragsgemeinschaft_id !== altGem) { fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: name(x) + ' gehört schon zu einer anderen Gemeinschaft.' }); return; }
-        plan.aufnehmen.push(x);
+        var stdR = np.art && Beitrag.istKombi(np.art) ? (alterAm(x.geburtsdatum, h) !== null && alterAm(x.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+        var geprRolle = rollePruefen(rMit, np.art, stdR, 'verhaeltnis', fehler);
+        plan.aufnehmen.push({ mitglied: x, rolle: geprRolle });
       });
-      plan.zielGem = 'neu';
     }
     feldfehler(fehler);
-    plan.altKonto = m.beitragskonto_id || null;
-    plan.altGem = altGem;
     plan.andereAlt = andereAlt;
     plan.kontoWechsel = kontoWechsel;
     return plan;
@@ -283,7 +338,7 @@ var Mitglieder = (function () {
 
   /** Plan aus zahlungPlanen schreiben (in derselben Sperre); m = aktuelle Zeile des Mitglieds nach dem Speichern der Stammdaten. */
   function zahlungSchreiben(ktx, plan, m, aenderungen, protokoll, hinweise) {
-    var h = heute();
+    var h = heute(), vortag = Mitgliedschaft.plusTage(h, -1);
     var konto = null;
     if (plan.kontoNeu) {
       konto = schreibeKontoNeu(ktx, plan.kontoNeu, plan.bezugNr, h, 'Zahlerwechsel ' + h, protokoll, function (tab, o) { return DB.einfuegen(tab, o, ktx); });
@@ -291,47 +346,72 @@ var Mitglieder = (function () {
       if (konto.zahlweg === 'Lastschrift') hinweise.push('Neues Mandat ' + konto.mandatsreferenz + ': Der erste Einzug läuft als Erstlastschrift (FRST).');
     }
     var kontoId = plan.zielKonto === 'neu' ? konto.beitragskonto_id : plan.zielKonto;
-    var gem = null;
-    if (plan.gemNeu) {
-      gem = DB.einfuegen('Beitragsgemeinschaft', plan.gemNeu, ktx);
-      aenderungen.push({ tab: 'Beitragsgemeinschaft', neu: gem });
-      protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragsgemeinschaft', datensatz_id: gem.beitragsgemeinschaft_id, kommentar: gem.bezeichnung });
-    }
-    var gemId = plan.zielGem === 'neu' ? gem.beitragsgemeinschaft_id : plan.zielGem;
-    var neu = {};   // mitglied_id → neue Zeile
-    function setze(x, werte) {
-      var aend = {};
-      Object.keys(werte).forEach(function (f) { if ((x[f] || null) !== (werte[f] || null)) aend[f] = werte[f]; });
-      if (!Object.keys(aend).length) { neu[x.mitglied_id] = x; return; }
-      var r = DB.aktualisieren('Mitglied', x.mitglied_id, aend, x.version, ktx);
-      neu[x.mitglied_id] = r.neu;
-      aenderungen.push({ tab: 'Mitglied', neu: r.neu });
-      Protokoll.ausDiff('Mitglied', x.mitglied_id, r.diff).forEach(function (pr) { pr.kommentar = 'Zahler geändert'; protokoll.push(pr); });
-    }
-    setze(m, { beitragskonto_id: kontoId, beitragsgemeinschaft_id: gemId });
-    plan.mitziehen.forEach(function (x) { setze(x, { beitragskonto_id: kontoId, beitragsgemeinschaft_id: plan.zielGem === 'neu' || plan.zielGem === plan.altGem ? gemId : x.beitragsgemeinschaft_id }); });
-    plan.aufnehmen.forEach(function (x) { setze(neu[x.mitglied_id] || x, { beitragsgemeinschaft_id: gemId }); });
 
-    // Hinweise: altes Konto, alte Gemeinschaft, Regel der neuen Gemeinschaft
-    var bewegt = {};
-    Object.keys(neu).forEach(function (k) { bewegt[k] = true; });
-    var alle = (daten().Mitglied || []).map(function (x) { return neu[x.mitglied_id] || x; });
-    function aktiv(x) { return x.anonymisiert !== true && Mitgliedschaft.status(x, zeitraeume(x.mitglied_id), h) === 'aktiv'; }
-    if (plan.altKonto && plan.altKonto !== kontoId) {
-      var rest = alle.filter(function (x) { return x.beitragskonto_id === plan.altKonto && aktiv(x); });
-      var altK = finde('Beitragskonto', 'beitragskonto_id', plan.altKonto);
-      if (!rest.length) hinweise.push('Über Konto ' + plan.altKonto + ' zahlt jetzt niemand mehr – in Finanzen stilllegen.');
-      else if (altK && altK.kontoinhaber_mitglied_id === m.mitglied_id) hinweise.push(name(m) + ' ist Inhaber von Konto ' + plan.altKonto + ', über das weiter ' + rest.map(name).join(', ') + ' zahlen – bitte prüfen, ob das so bleiben soll.');
+    if (plan.verhAktion === 'unveraendert') {
+      if (plan.altV && plan.kontoWechsel) {
+        var rv = DB.aktualisieren('Beitragsverhaeltnis', plan.altV.verhaeltnis_id, { beitragskonto_id: kontoId }, plan.altV.version || 0, ktx);
+        aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: rv.neu });
+        Protokoll.ausDiff('Beitragsverhaeltnis', plan.altV.verhaeltnis_id, rv.diff).forEach(function (pr) { pr.kommentar = 'Zahler geändert'; protokoll.push(pr); });
+      }
+    } else if (plan.verhAktion === 'keines') {
+      beendeOffeneBeitraege(ktx, m.mitglied_id, h, 'Beitragsverhältnis beendet', aenderungen, protokoll);
+    } else if (plan.verhAktion === 'bestehend') {
+      var vZiel = plan.verhZiel;
+      if (plan.altAktiv && plan.altAktiv.verhaeltnis.verhaeltnis_id === vZiel.verhaeltnis_id) {
+        if (plan.altAktiv.zuordnung.rolle !== plan.rolle) {
+          var rr = DB.aktualisieren('Beitragszuordnung', plan.altAktiv.zuordnung.zuordnung_id, { rolle: plan.rolle }, plan.altAktiv.zuordnung.version || 0, ktx);
+          aenderungen.push({ tab: 'Beitragszuordnung', neu: rr.neu });
+          protokoll.push.apply(protokoll, Protokoll.ausDiff('Beitragszuordnung', rr.neu.zuordnung_id, rr.diff));
+        }
+      } else {
+        beendeOffeneBeitraege(ktx, m.mitglied_id, vortag, 'Wechsel Beitragsverhältnis', aenderungen, protokoll, vZiel.verhaeltnis_id);
+        var nz = DB.einfuegen('Beitragszuordnung', {
+          verhaeltnis_id: vZiel.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: plan.rolle, gueltig_von: h
+        }, ktx);
+        aenderungen.push({ tab: 'Beitragszuordnung', neu: nz });
+        protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz.zuordnung_id, kommentar: name(m) + ' (' + plan.rolle + ') → Verhältnis ' + vZiel.verhaeltnis_id });
+      }
+      var personenV = (daten().Beitragszuordnung || []).filter(function (x) {
+        return x.verhaeltnis_id === vZiel.verhaeltnis_id && x.mitglied_id !== m.mitglied_id && Beitrag.giltAm(x, h);
+      }).map(function (x) { return { mitglied: finde('Mitglied', 'mitglied_id', x.mitglied_id), rolle: x.rolle }; })
+        .filter(function (x) { return x.mitglied && x.mitglied.anonymisiert !== true && Mitgliedschaft.status(x.mitglied, zeitraeume(x.mitglied.mitglied_id), h) === 'aktiv'; });
+      personenV.push({ mitglied: m, rolle: plan.rolle });
+      regelHinweiseVerhaeltnis(vZiel, plan.verhArt, personenV, h, hinweise);
+    } else if (plan.verhAktion === 'neu') {
+      var ab = plan.verhNeu.gueltig_von || h;
+      var endeAlt = Mitgliedschaft.plusTage(ab, -1);
+      beendeOffeneBeitraege(ktx, m.mitglied_id, endeAlt, 'Wechsel Beitragsverhältnis', aenderungen, protokoll);
+      var nv = DB.einfuegen('Beitragsverhaeltnis', {
+        beitragsart_id: plan.verhNeu.beitragsart_id, beitragskonto_id: kontoId,
+        bezeichnung: plan.verhNeu.bezeichnung, sonderbetrag: plan.verhNeu.sonderbetrag, gueltig_von: ab
+      }, ktx);
+      aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: nv });
+      protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragsverhaeltnis', datensatz_id: nv.verhaeltnis_id,
+        kommentar: nv.bezeichnung || (plan.verhArt ? plan.verhArt.bezeichnung : 'Tarif ' + nv.beitragsart_id) });
+      var nz0 = DB.einfuegen('Beitragszuordnung', {
+        verhaeltnis_id: nv.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: plan.rolle, gueltig_von: ab
+      }, ktx);
+      aenderungen.push({ tab: 'Beitragszuordnung', neu: nz0 });
+      protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz0.zuordnung_id, kommentar: name(m) + ' (' + plan.rolle + ')' });
+      var personenNeu = [{ mitglied: m, rolle: plan.rolle }];
+      plan.aufnehmen.forEach(function (x) {
+        beendeOffeneBeitraege(ktx, x.mitglied.mitglied_id, endeAlt, 'Wechsel Beitragsverhältnis', aenderungen, protokoll);
+        var nzx = DB.einfuegen('Beitragszuordnung', {
+          verhaeltnis_id: nv.verhaeltnis_id, mitglied_id: x.mitglied.mitglied_id, rolle: x.rolle, gueltig_von: ab
+        }, ktx);
+        aenderungen.push({ tab: 'Beitragszuordnung', neu: nzx });
+        protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nzx.zuordnung_id, kommentar: name(x.mitglied) + ' (' + x.rolle + ')' });
+        personenNeu.push({ mitglied: x.mitglied, rolle: x.rolle });
+      });
+      regelHinweiseVerhaeltnis(nv, plan.verhArt, personenNeu, h, hinweise);
     }
-    if (plan.altGem && plan.altGem !== gemId) {
-      var restG = alle.filter(function (x) { return x.beitragsgemeinschaft_id === plan.altGem && aktiv(x); });
-      if (restG.length <= 1) hinweise.push('In der bisherigen Gemeinschaft ' + (restG.length ? 'bleibt nur ' + name(restG[0]) : 'bleibt niemand') + ' – in Finanzen auflösen bzw. Einzelbeitrag.');
+
+    if (plan.altV && plan.verhAktion !== 'unveraendert' && plan.andereAlt.length === 1) {
+      hinweise.push('Im bisherigen Beitragsverhältnis bleibt nur noch ' + name(plan.andereAlt[0]) + ' – ggf. in Finanzen prüfen.');
     }
-    if (gemId) {
-      var g = gem || finde('Beitragsgemeinschaft', 'beitragsgemeinschaft_id', gemId);
-      regelHinweise(g, konto || finde('Beitragskonto', 'beitragskonto_id', kontoId), h, hinweise, alle);
+    if (!kontoId && plan.verhAktion !== 'keines' && hatFinanzSicht(ktx)) {
+      hinweise.push('Kein Beitragskonto – Zahlweg offen (Klärliste).');
     }
-    if (!kontoId && Rechte.sichtbareSpalten(ktx, 'Mitglied').indexOf('beitragskonto_id') >= 0) hinweise.push('Kein Beitragskonto – Zahlweg offen (Klärliste).');
   }
 
   function adresseUngueltig(ktx, id, version, ungueltig) {
@@ -358,12 +438,18 @@ var Mitglieder = (function () {
   }
 
   /**
-   * Neues Mitglied mit erstem Zeitraum und Abteilungen in EINER Sperre.
-   * eingabe: { mitglied: {…}, eintrittsdatum, abteilungen: [{ abteilung_id, status }], trotzDublette }
+   * Neues Mitglied mit erstem Zeitraum, Abteilungen und optional Zahlung/Beitragsverhältnis in EINER Sperre.
+   * eingabe: { mitglied: {…}, eintrittsdatum, abteilungen: [{ abteilung_id, status }], trotzDublette,
+   *            zahlung?: { art: 'neu'|'konto'|'spaeter', ... },
+   *            verhaeltnis?: { art: 'neu'|'bestehend'|'keines', beitragsart_id?, verhaeltnis_id?, rolle?, bezeichnung?, sonderbetrag? } }
    */
   function anlegen(ktx, eingabe) {
     eingabe = eingabe || {};
+    var zWahl = eingabe.zahlung || { art: 'spaeter' };
+    var vWahl = eingabe.verhaeltnis || { art: 'keines' };
+    if ((zWahl.art !== 'spaeter' || vWahl.art !== 'keines') && !Rechte.darf(ktx, 'konto_bearbeiten')) throw Fehler.keinZugriff();
     return DB.mitSperre(function () {
+      var h = heute();
       var felder = typisiere('Mitglied', Rechte.erlaubteSchreibfelder(ktx, 'Mitglied', eingabe.mitglied || {}));
       delete felder.status; delete felder.mitgliedsnummer; delete felder.sterbedatum;
       DATENSCHUTZ_FELDER.forEach(function (f) { delete felder[f]; });
@@ -373,18 +459,42 @@ var Mitglieder = (function () {
       fehler = fehler.concat(p.fehler);
       felder.mitgliedsnummer = '0';   // Platzhalter für die Schema-Prüfung, echte Nummer unten
       fehler = fehler.concat(Werte.pruefe('Mitglied', felder).filter(function (f) { return f.feld !== 'mitgliedsnummer'; }));
+      var kontoBestehend = null, kontoNeuPlan = null;
+      if (zWahl.art === 'konto') {
+        kontoBestehend = finde('Beitragskonto', 'beitragskonto_id', zWahl.beitragskonto_id);
+        if (!kontoBestehend || kontoBestehend.aktiv === false) fehler.push({ bereich: 'zahlung', feld: 'beitragskonto_id', meldung: 'Das gewählte Konto wurde nicht gefunden oder ist stillgelegt.' });
+      } else if (zWahl.art === 'neu') {
+        var zz = kopie(zWahl);
+        if (zz.inhaber && zz.inhaber.art === 'selbst') zz.inhaber = { art: 'antrag', index: 0 };
+        kontoNeuPlan = pruefeKontoNeu(zz, function () { return [felder.vorname, felder.nachname].filter(Boolean).join(' '); }, fehler);
+      }
+      var verhNeu = null, verhArt = null, verhZiel = null, rolle = null;
+      if (vWahl.art === 'neu') {
+        var np = pruefeVerhaeltnisNeu(vWahl, eingabe.eintrittsdatum || h, fehler);
+        verhNeu = np.werte; verhArt = np.art;
+        var stdR = verhArt && Beitrag.istKombi(verhArt) ? (alterAm(felder.geburtsdatum, h) !== null && alterAm(felder.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+        rolle = rollePruefen(vWahl.rolle, verhArt, stdR, 'verhaeltnis', fehler);
+      } else if (vWahl.art === 'bestehend') {
+        verhZiel = finde('Beitragsverhaeltnis', 'verhaeltnis_id', vWahl.verhaeltnis_id);
+        if (!verhZiel || (verhZiel.gueltig_bis && verhZiel.gueltig_bis < (eingabe.eintrittsdatum || h))) {
+          fehler.push({ bereich: 'verhaeltnis', feld: 'verhaeltnis_id', meldung: 'Das Beitragsverhältnis wurde nicht gefunden oder ist bereits beendet.' });
+        } else {
+          verhArt = finde('Beitragsart', 'beitragsart_id', verhZiel.beitragsart_id);
+          var stdR2 = verhArt && Beitrag.istKombi(verhArt) ? (alterAm(felder.geburtsdatum, h) !== null && alterAm(felder.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+          rolle = rollePruefen(vWahl.rolle, verhArt, stdR2, 'verhaeltnis', fehler);
+        }
+      }
       feldfehler(fehler);
       var d = dubletten(felder.nachname, felder.geburtsdatum);
       if (d.length && !eingabe.trotzDublette) {
         throw Fehler.fachlich('Mögliche Dublette: ' + d.map(function (x) { return x.name + ' (Nr. ' + x.mitgliedsnummer + ')'; }).join('; ') +
           '. Bitte prüfen – bei einem Wiedereintritt das bestehende Mitglied verwenden.', [{ feld: 'nachname', meldung: 'Gleicher Name und Geburtsdatum vorhanden.' }]);
       }
-      feldfehler(gemeinschaftKontoFehler(felder.beitragsgemeinschaft_id, felder.beitragskonto_id, null));
       (eingabe.abteilungen || []).forEach(function (a) { pruefeAbteilung(ktx, a.abteilung_id); });
 
       felder.mitgliedsnummer = naechsteMitgliedsnummer();
       // Status gleich richtig schreiben (statt Einfügen + zweitem Änderungslauf an derselben Zeile)
-      felder.status = Mitgliedschaft.statusAktuell(felder, [{ eintrittsdatum: eingabe.eintrittsdatum, austrittsdatum: null }], heute());
+      felder.status = Mitgliedschaft.statusAktuell(felder, [{ eintrittsdatum: eingabe.eintrittsdatum, austrittsdatum: null }], h);
       if (leer(felder.land)) felder.land = 'DE';
       var m = DB.einfuegen('Mitglied', felder, ktx);
       var z = DB.einfuegen('Mitgliedschaftszeitraum', { mitglied_id: m.mitglied_id, eintrittsdatum: eingabe.eintrittsdatum, antrag_am: eingabe.antrag_am || null, aufnahme_beschluss_am: eingabe.aufnahme_beschluss_am || null }, ktx);
@@ -401,20 +511,52 @@ var Mitglieder = (function () {
         protokoll.push({ aktion: 'angelegt', tabelle: 'Abteilungszugehoerigkeit', datensatz_id: zug.zugehoerigkeit_id });
       });
       var hinweise = p.warnungen.slice();
-      if (!m.beitragsart_id && !m.beitragsgemeinschaft_id && Rechte.sichtbareSpalten(ktx, 'Mitglied').indexOf('beitragsart_id') >= 0) {
-        hinweise.push('Noch keine Beitragsart und keine Beitragsgemeinschaft – bitte ergänzen (sonst Klärliste).');
+      var konto = kontoBestehend;
+      if (kontoNeuPlan && kontoNeuPlan.werte) {
+        if (kontoNeuPlan.inhaberIndex === 0) kontoNeuPlan.werte.kontoinhaber_mitglied_id = m.mitglied_id;
+        konto = schreibeKontoNeu(ktx, kontoNeuPlan, m.mitgliedsnummer, h, 'Neuaufnahme ' + h, protokoll, function (tab, o) { return DB.einfuegen(tab, o, ktx); });
+        aenderungen.push({ tab: 'Beitragskonto', neu: konto });
+        if (konto.zahlweg === 'Lastschrift') hinweise.push('Neues Mandat ' + konto.mandatsreferenz + ': Der erste Einzug läuft als Erstlastschrift (FRST).');
       }
-      if (!m.beitragskonto_id && Rechte.sichtbareSpalten(ktx, 'Mitglied').indexOf('beitragskonto_id') >= 0) {
+      var verhaeltnisId = null;
+      if (verhNeu) {
+        var nv = DB.einfuegen('Beitragsverhaeltnis', {
+          beitragsart_id: verhNeu.beitragsart_id, beitragskonto_id: konto ? konto.beitragskonto_id : null,
+          bezeichnung: verhNeu.bezeichnung, sonderbetrag: verhNeu.sonderbetrag, gueltig_von: verhNeu.gueltig_von
+        }, ktx);
+        var nz = DB.einfuegen('Beitragszuordnung', {
+          verhaeltnis_id: nv.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: rolle, gueltig_von: verhNeu.gueltig_von
+        }, ktx);
+        verhaeltnisId = nv.verhaeltnis_id;
+        aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: nv }, { tab: 'Beitragszuordnung', neu: nz });
+        protokoll.push(
+          { aktion: 'angelegt', tabelle: 'Beitragsverhaeltnis', datensatz_id: nv.verhaeltnis_id, kommentar: verhArt ? verhArt.bezeichnung : '' },
+          { aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz.zuordnung_id, kommentar: name(m) + ' (' + rolle + ')' }
+        );
+      } else if (verhZiel) {
+        var nz2 = DB.einfuegen('Beitragszuordnung', {
+          verhaeltnis_id: verhZiel.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: rolle, gueltig_von: eingabe.eintrittsdatum
+        }, ktx);
+        verhaeltnisId = verhZiel.verhaeltnis_id;
+        aenderungen.push({ tab: 'Beitragszuordnung', neu: nz2 });
+        protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz2.zuordnung_id, kommentar: name(m) + ' (' + rolle + ')' });
+      } else if (hatFinanzSicht(ktx)) {
+        hinweise.push('Noch kein Beitragsverhältnis zugeordnet – bitte im Bereich Finanzen ergänzen (sonst Klärliste).');
+      }
+      if (!konto && !(verhZiel && verhZiel.beitragskonto_id) && hatFinanzSicht(ktx)) {
         hinweise.push('Noch kein Beitragskonto zugeordnet – Konto im Bereich Finanzen anlegen bzw. zuordnen.');
       }
-      return antwort(ktx, aenderungen, protokoll, { mitglied_id: m.mitglied_id, mitgliedsnummer: m.mitgliedsnummer, hinweise: hinweise });
+      return antwort(ktx, aenderungen, protokoll, {
+        mitglied_id: m.mitglied_id, mitgliedsnummer: m.mitgliedsnummer,
+        konto_id: konto ? konto.beitragskonto_id : (verhZiel ? verhZiel.beitragskonto_id || null : null),
+        verhaeltnis_id: verhaeltnisId, hinweise: hinweise
+      });
     });
   }
 
   // ================================================================== Aufnahme (eine oder mehrere Personen + Zahlung)
 
   var VERTRETUNG_FELDER = ['vertreter_mitglied_id', 'vertreter_name', 'vertreter_kontakt'];
-  var ZAHLUNG_FELDER = ['beitragskonto_id', 'beitragsgemeinschaft_id'];
 
   /** Alter in vollen Jahren am Stichtag (beides 'JJJJ-MM-TT'); null ohne Geburtsdatum. */
   function alterAm(geb, tag) {
@@ -474,55 +616,50 @@ var Mitglieder = (function () {
     return konto;
   }
 
-  /** Neue Beitragsgemeinschaft prüfen (mit Regel: Betrag der Regel, falls kein eigener Festbetrag). Liefert Werte oder null. */
-  function pruefeGemeinschaftNeu(gemWahl, fehler) {
-    var w = { bezeichnung: String(gemWahl.bezeichnung || '').trim() || null, festbetrag: gemWahl.festbetrag === '' || gemWahl.festbetrag === undefined ? null : gemWahl.festbetrag, aktiv: true };
-    if (w.festbetrag !== null) w.festbetrag = Number(String(w.festbetrag).replace(',', '.'));
-    if (!leer(gemWahl.beitragsart_id)) {
-      var gArt = finde('Beitragsart', 'beitragsart_id', gemWahl.beitragsart_id);
-      if (!gArt || gArt.aktiv === false || !gArt.als_gemeinschaft) fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsart_id', meldung: 'Die gewählte Regel (Familien-/Ehegattenbeitrag) gibt es nicht (mehr).' });
-      else {
-        w.beitragsart_id = gArt.beitragsart_id;
-        if (w.festbetrag === null && !leer(gArt.betrag)) w.festbetrag = Number(gArt.betrag);
-      }
+  /** Neues Beitragsverhältnis prüfen. Liefert { werte, art }. */
+  function pruefeVerhaeltnisNeu(wahl, gueltigVon, fehler) {
+    var artId = !leer(wahl.beitragsart_id) ? Number(wahl.beitragsart_id) : null;
+    var art = artId ? finde('Beitragsart', 'beitragsart_id', artId) : null;
+    if (!art || art.aktiv === false) {
+      fehler.push({ bereich: 'verhaeltnis', feld: 'beitragsart_id', meldung: 'Bitte eine gültige, aktive Beitragsart wählen.' });
     }
-    if (!w.bezeichnung) fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: 'Bezeichnung: Angabe fehlt (z. B. „Familie Muster“).' });
-    if (w.festbetrag !== null && !(w.festbetrag >= 0)) fehler.push({ bereich: 'gemeinschaft', feld: 'festbetrag', meldung: 'Festbetrag: bitte einen Betrag ≥ 0 angeben.' });
-    return w;
+    var sonder = wahl.sonderbetrag === '' || wahl.sonderbetrag === undefined || wahl.sonderbetrag === null
+      ? null : Number(String(wahl.sonderbetrag).replace(',', '.'));
+    if (sonder !== null && (!isFinite(sonder) || sonder < 0 || sonder >= 100000)) {
+      fehler.push({ bereich: 'verhaeltnis', feld: 'sonderbetrag', meldung: 'Sonderbetrag: bitte einen Betrag ≥ 0 angeben.' });
+    }
+    var von = istDatum(wahl.gueltig_von) ? wahl.gueltig_von : gueltigVon;
+    if (!istDatum(von)) fehler.push({ bereich: 'verhaeltnis', feld: 'gueltig_von', meldung: 'Gültig ab: bitte ein gültiges Datum angeben.' });
+    var bez = String(wahl.bezeichnung || '').trim() || null;
+    return {
+      werte: { beitragsart_id: art ? art.beitragsart_id : null, bezeichnung: bez, sonderbetrag: sonder, gueltig_von: von },
+      art: art || null
+    };
   }
 
-  /** Konto, über das die (aktiven) Mitglieder einer Gemeinschaft zahlen – oder null. */
-  function kontoDerGemeinschaft(gid, ohne) {
-    var m = (daten().Mitglied || []).filter(function (x) { return x.beitragsgemeinschaft_id === gid && x.beitragskonto_id && x.mitglied_id !== ohne && x.anonymisiert !== true; })[0];
-    return m ? m.beitragskonto_id : null;
-  }
-
-  /** Regel einer Gemeinschaft prüfen und Abweichungen als Hinweise anhängen. */
-  function regelHinweise(gem, konto, h, hinweise, alle) {
-    if (!gem) return;
+  /** Regel eines Beitragsverhältnisses prüfen und Abweichungen als Hinweise anhängen. */
+  function regelHinweiseVerhaeltnis(v, art, personenMitRolle, h, hinweise) {
+    if (!v || !art || !personenMitRolle.length) return;
     var konfig = Konfig.alle();
-    var art = !leer(gem.beitragsart_id) ? finde('Beitragsart', 'beitragsart_id', gem.beitragsart_id) : null;
-    var mitglieder = (alle || daten().Mitglied || []).filter(function (m) {
-      return m.beitragsgemeinschaft_id === gem.beitragsgemeinschaft_id && m.anonymisiert !== true && Mitgliedschaft.status(m, zeitraeume(m.mitglied_id), h) === 'aktiv';
-    });
-    if (!mitglieder.length) return;
-    Familie.pruefeGemeinschaft(gem, art, mitglieder, konto, Familie.stichtag(konfig, Number(h.slice(0, 4))), h, konfig)
+    Familie.pruefeVerhaeltnis(v, art, personenMitRolle, Familie.stichtag(konfig, Number(h.slice(0, 4))), h, konfig)
       .abweichungen.forEach(function (a) { if (a.regel !== 'nachweis_faellig') hinweise.push('Abweichung: ' + a.meldung); });
   }
 
   /**
-   * Neuaufnahme in EINER Sperre: eine Person oder eine ganze Familie, dazu wer zahlt und ggf. die Beitragsgemeinschaft.
+   * Neuaufnahme in EINER Sperre: eine Person oder eine ganze Familie, dazu Beitragskonto und Beitragsverhältnis/-zuordnung.
    * eingabe: {
    *   eintrittsdatum, antrag_am?,
    *   personen: [{ mitglied: {…}, abteilungen: [{ abteilung_id, status }], trotzDublette,
+   *                beitragsart_id?: number (für Einzelverhältnis), rolle?: 'einzel'|'erwachsener'|'kind',
    *                vertretung: null | { art: 'antrag', index } | { art: 'mitglied', mitglied_id } | { art: 'frei', name, kontakt } }],
    *   zahlung: { art: 'neu', konto: { zahlweg, iban, bic, mandatsdatum, kontoinhaber_name, abw_… }, inhaber: { art: 'antrag', index } | { art: 'mitglied', mitglied_id } | null, trotzIban }
    *          | { art: 'konto', beitragskonto_id } | { art: 'spaeter' },
-   *   gemeinschaft: { art: 'keine' } | { art: 'neu', beitragsart_id, bezeichnung, festbetrag, mit: [mitglied_id …] } | { art: 'bestehend', beitragsgemeinschaft_id }
-   *   (mit = Personen, die schon über das gewählte Konto zahlen und mit in die neue Gemeinschaft kommen)
-   *   (beitragsart_id = Regel, z. B. Familienbeitrag; ohne festbetrag gilt deren Betrag)
+   *   verhaeltnis: { art: 'einzel' } (Standard: je Person ein Einzelverhältnis mit p.beitragsart_id)
+   *              | { art: 'neu', beitragsart_id, bezeichnung?, sonderbetrag?, mit?: [{ mitglied_id, rolle? } | mitglied_id] }
+   *              | { art: 'bestehend', verhaeltnis_id }
+   *              | { art: 'keines' }
    * }
-   * Feldfehler tragen { person: i } bzw. { bereich: 'zahlung' | 'gemeinschaft' }, damit der Browser sie zuordnen kann.
+   * Feldfehler tragen { person: i } bzw. { bereich: 'zahlung' | 'verhaeltnis' }.
    * Gesetzliche Vertretung wird nur bei Minderjährigen übernommen. Scheitert ein Schreibschritt, werden die bereits
    * geschriebenen Zeilen wieder entfernt (alles oder nichts).
    */
@@ -532,11 +669,12 @@ var Mitglieder = (function () {
     if (!personenRoh.length) throw Fehler.fachlich('Bitte mindestens eine Person erfassen.');
     if (personenRoh.length > 20) throw Fehler.fachlich('Höchstens 20 Personen in einem Antrag.');
     var zahlung = eingabe.zahlung || { art: 'spaeter' };
-    var gemWahl = eingabe.gemeinschaft || { art: 'keine' };
+    var verhWahl = eingabe.verhaeltnis || { art: 'einzel' };
     if (['neu', 'konto', 'spaeter'].indexOf(zahlung.art) < 0) throw Fehler.fachlich('Bitte angeben, wer den Beitrag zahlt.');
-    if (['keine', 'neu', 'bestehend'].indexOf(gemWahl.art) < 0) throw Fehler.fachlich('Unbekannte Auswahl bei der Beitragsgemeinschaft.');
-    var finanzRecht = Rechte.darf(ktx, 'konto_bearbeiten');
-    if ((zahlung.art !== 'spaeter' || gemWahl.art !== 'keine') && !finanzRecht) throw Fehler.keinZugriff();
+    if (['einzel', 'neu', 'bestehend', 'keines'].indexOf(verhWahl.art) < 0) throw Fehler.fachlich('Unbekannte Auswahl beim Beitragsverhältnis.');
+    var brauchtFinanz = zahlung.art !== 'spaeter' || verhWahl.art === 'neu' || verhWahl.art === 'bestehend' ||
+      (verhWahl.art === 'einzel' && personenRoh.some(function (p) { return p && !leer(p.beitragsart_id); }));
+    if (brauchtFinanz && !Rechte.darf(ktx, 'konto_bearbeiten')) throw Fehler.keinZugriff();
 
     return DB.mitSperre(function () {
       var h = heute();
@@ -548,7 +686,7 @@ var Mitglieder = (function () {
       var personen = personenRoh.map(function (p, i) {
         p = p || {};
         var felder = typisiere('Mitglied', Rechte.erlaubteSchreibfelder(ktx, 'Mitglied', p.mitglied || {}));
-        ['status', 'mitgliedsnummer', 'sterbedatum'].concat(VERTRETUNG_FELDER, ZAHLUNG_FELDER, DATENSCHUTZ_FELDER).forEach(function (f) { delete felder[f]; });
+        ['status', 'mitgliedsnummer', 'sterbedatum'].concat(VERTRETUNG_FELDER, DATENSCHUTZ_FELDER).forEach(function (f) { delete felder[f]; });
         var pr = plausibel(felder, {});
         var fl = pr.fehler.slice();
         felder.mitgliedsnummer = '0';
@@ -563,7 +701,17 @@ var Mitglieder = (function () {
         }
         (p.abteilungen || []).forEach(function (a) { pruefeAbteilung(ktx, a.abteilung_id); });
         var alter = alterAm(felder.geburtsdatum, h);
-        return { felder: felder, abteilungen: p.abteilungen || [], alter: alter, minderjaehrig: alter !== null && alter < 18, vertretung: p.vertretung || null };
+        var einzelArt = null;
+        if (verhWahl.art === 'einzel' && !leer(p.beitragsart_id)) {
+          einzelArt = finde('Beitragsart', 'beitragsart_id', p.beitragsart_id);
+          if (!einzelArt || einzelArt.aktiv === false || Beitrag.istKombi(einzelArt)) {
+            fehler.push({ person: i, feld: 'beitragsart_id', meldung: 'Bitte eine gültige Einzel-Beitragsart wählen.' });
+          }
+        }
+        return {
+          felder: felder, abteilungen: p.abteilungen || [], alter: alter, minderjaehrig: alter !== null && alter < 18,
+          vertretung: p.vertretung || null, einzelArt: einzelArt, rolle: p.rolle || null
+        };
       });
 
       // 2. Gesetzliche Vertretung (nur Minderjährige)
@@ -603,26 +751,37 @@ var Mitglieder = (function () {
         kontoNeuWerte = kp.werte; inhaberIndex = kp.inhaberIndex; kontenKlar = kp.kontenKlar;
       }
 
-      // 4. Beitragsgemeinschaft (alle Mitglieder einer Gemeinschaft zahlen über dasselbe Konto)
-      var gemBestehend = null, gemNeuWerte = null, gemMit = [];
-      if (gemWahl.art === 'bestehend') {
-        gemBestehend = finde('Beitragsgemeinschaft', 'beitragsgemeinschaft_id', gemWahl.beitragsgemeinschaft_id);
-        if (!gemBestehend || gemBestehend.aktiv === false) fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsgemeinschaft_id', meldung: 'Die Beitragsgemeinschaft wurde nicht gefunden.' });
-        else {
-          var gKonto = ((daten().Mitglied || []).filter(function (m) { return m.beitragsgemeinschaft_id === gemBestehend.beitragsgemeinschaft_id && m.beitragskonto_id; })[0] || {}).beitragskonto_id;
-          var unserKonto = kontoBestehend ? kontoBestehend.beitragskonto_id : null;
-          if (gKonto && gKonto !== unserKonto) fehler.push({ bereich: 'gemeinschaft', feld: 'beitragsgemeinschaft_id', meldung: 'Alle Mitglieder einer Beitragsgemeinschaft zahlen über dasselbe Konto (Nr. ' + gKonto + ') – bitte dieses Konto als Zahler wählen.' });
+      // 4. Beitragsverhältnis prüfen
+      var verhBestehend = null, verhNeuWerte = null, verhArt = null, verhMit = [];
+      if (verhWahl.art === 'bestehend') {
+        verhBestehend = finde('Beitragsverhaeltnis', 'verhaeltnis_id', verhWahl.verhaeltnis_id);
+        if (!verhBestehend || (verhBestehend.gueltig_bis && verhBestehend.gueltig_bis < eintritt)) {
+          fehler.push({ bereich: 'verhaeltnis', feld: 'verhaeltnis_id', meldung: 'Das Beitragsverhältnis wurde nicht gefunden oder ist bereits beendet.' });
+        } else {
+          verhArt = finde('Beitragsart', 'beitragsart_id', verhBestehend.beitragsart_id);
+          if (kontoBestehend && verhBestehend.beitragskonto_id && verhBestehend.beitragskonto_id !== kontoBestehend.beitragskonto_id) {
+            fehler.push({ bereich: 'verhaeltnis', feld: 'verhaeltnis_id', meldung: 'Das gewählte Beitragsverhältnis zahlt über Konto ' + verhBestehend.beitragskonto_id + ' – bitte dieses Konto als Zahler wählen.' });
+          }
+          personen.forEach(function (p, i) {
+            var stdR = verhArt && Beitrag.istKombi(verhArt) ? (p.minderjaehrig ? 'kind' : 'erwachsener') : 'einzel';
+            p.rolle = rollePruefen(p.rolle, verhArt, stdR, 'verhaeltnis', fehler, i);
+          });
         }
-      } else if (gemWahl.art === 'neu') {
-        gemNeuWerte = pruefeGemeinschaftNeu(gemWahl, fehler);
-        if (zahlung.art === 'spaeter') fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: 'Für eine Beitragsgemeinschaft muss feststehen, über welches Konto gezahlt wird.' });
-        // weitere Personen, die schon über das gewählte Konto zahlen (z. B. Eltern), kommen mit in die neue Gemeinschaft
-        (Array.isArray(gemWahl.mit) ? gemWahl.mit : []).forEach(function (mid) {
+      } else if (verhWahl.art === 'neu') {
+        var np = pruefeVerhaeltnisNeu(verhWahl, eintritt, fehler);
+        verhNeuWerte = np.werte; verhArt = np.art;
+        personen.forEach(function (p, i) {
+          var stdR = verhArt && Beitrag.istKombi(verhArt) ? (p.minderjaehrig ? 'kind' : 'erwachsener') : 'einzel';
+          p.rolle = rollePruefen(p.rolle, verhArt, stdR, 'verhaeltnis', fehler, i);
+        });
+        (Array.isArray(verhWahl.mit) ? verhWahl.mit : []).forEach(function (eintrag) {
+          var mid = typeof eintrag === 'object' && eintrag !== null ? Number(eintrag.mitglied_id) : Number(eintrag);
+          var rMit = typeof eintrag === 'object' && eintrag !== null ? eintrag.rolle : null;
           var x = finde('Mitglied', 'mitglied_id', mid);
-          if (!x || x.anonymisiert === true || Mitgliedschaft.status(x, zeitraeume(x.mitglied_id), heute()) !== 'aktiv') return;
-          if (!kontoBestehend || x.beitragskonto_id !== kontoBestehend.beitragskonto_id) { fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: name(x) + ' zahlt über ein anderes Konto und kann nicht in diese Gemeinschaft.' }); return; }
-          if (x.beitragsgemeinschaft_id) { fehler.push({ bereich: 'gemeinschaft', feld: 'bezeichnung', meldung: name(x) + ' gehört schon zu einer Gemeinschaft.' }); return; }
-          gemMit.push(x);
+          if (!x || x.anonymisiert === true || Mitgliedschaft.status(x, zeitraeume(x.mitglied_id), h) !== 'aktiv') return;
+          var stdR = verhArt && Beitrag.istKombi(verhArt) ? (alterAm(x.geburtsdatum, h) !== null && alterAm(x.geburtsdatum, h) < 18 ? 'kind' : 'erwachsener') : 'einzel';
+          var geprR = rollePruefen(rMit, verhArt, stdR, 'verhaeltnis', fehler);
+          verhMit.push({ mitglied: x, rolle: geprR });
         });
       }
       feldfehler(fehler);
@@ -642,22 +801,11 @@ var Mitglieder = (function () {
           konto = schreibeKontoNeu(ktx, { werte: kontoNeuWerte, kontenKlar: kontenKlar }, inhaberIndex !== null ? nummern[inhaberIndex] : nummern[0], h,
             'Neuaufnahme ' + h, protokoll, rein);
         }
-        var gem = gemBestehend;
-        if (gemNeuWerte) {
-          gem = rein('Beitragsgemeinschaft', gemNeuWerte);
-          aenderungen.push({ tab: 'Beitragsgemeinschaft', neu: gem });
-          protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragsgemeinschaft', datensatz_id: gem.beitragsgemeinschaft_id, kommentar: gem.bezeichnung });
-        }
         var neue = personen.map(function (p, i) {
           var f = kopie(p.felder);
           f.mitgliedsnummer = nummern[i];
           f.status = Mitgliedschaft.statusAktuell(f, [{ eintrittsdatum: eintritt, austrittsdatum: null }], h);
           if (leer(f.land)) f.land = 'DE';
-          if (konto) f.beitragskonto_id = konto.beitragskonto_id;
-          if (gem) {
-            f.beitragsgemeinschaft_id = gem.beitragsgemeinschaft_id;
-            if (!leer(gem.festbetrag)) f.beitragsart_id = null;   // die Pauschale deckt den Beitrag – keine zusätzliche Beitragsart
-          }
           if (p.vertretung && p.vertretung.art === 'mitglied') f.vertreter_mitglied_id = p.vertretung.mitglied_id;
           if (p.vertretung && p.vertretung.art === 'frei') { f.vertreter_name = p.vertretung.name; f.vertreter_kontakt = p.vertretung.kontakt; }
           var m = rein('Mitglied', f);
@@ -687,38 +835,75 @@ var Mitglieder = (function () {
           aenderungen.push({ tab: 'Beitragskonto', neu: konto });
           if (konto.zahlweg === 'Lastschrift') hinweise.push('Neues Mandat ' + konto.mandatsreferenz + ': Der erste Einzug läuft als Erstlastschrift (FRST).');
         }
-        if (zahlung.art === 'spaeter' && Rechte.sichtbareSpalten(ktx, 'Mitglied').indexOf('beitragskonto_id') >= 0) {
+        var kontoId = konto ? konto.beitragskonto_id : (verhBestehend ? verhBestehend.beitragskonto_id || null : null);
+        if (!kontoId && hatFinanzSicht(ktx)) {
           hinweise.push('Noch kein Beitragskonto zugeordnet – bitte im Bereich Finanzen nachtragen.');
         }
-        var gemMitNeu = gemMit.map(function (x) {
-          var r = DB.aktualisieren('Mitglied', x.mitglied_id, { beitragsgemeinschaft_id: gem.beitragsgemeinschaft_id }, x.version, ktx);
-          aenderungen.push({ tab: 'Mitglied', neu: r.neu });
-          Protokoll.ausDiff('Mitglied', x.mitglied_id, r.diff).forEach(function (pr) { pr.kommentar = 'Gemeinschaft bei Neuaufnahme gebildet'; protokoll.push(pr); });
-          return r.neu;
-        });
-        if (gem) {
-          // Regel der Gemeinschaft prüfen (neue + bisherige aktive Mitglieder) – Abweichungen sind erlaubt, werden aber gemeldet
-          var konfig = Konfig.alle();
-          var gArtNeu = !leer(gem.beitragsart_id) ? finde('Beitragsart', 'beitragsart_id', gem.beitragsart_id) : null;
-          var neuIds = {};
-          neue.forEach(function (m) { neuIds[m.mitglied_id] = true; });
-          var mitIds = {};
-          gemMitNeu.forEach(function (m) { mitIds[m.mitglied_id] = true; });
-          var bisher = (daten().Mitglied || []).filter(function (m) {
-            return !neuIds[m.mitglied_id] && !mitIds[m.mitglied_id] && m.beitragsgemeinschaft_id === gem.beitragsgemeinschaft_id && m.anonymisiert !== true &&
-              Mitgliedschaft.status(m, zeitraeume(m.mitglied_id), h) === 'aktiv';
-          }).concat(gemMitNeu);
-          Familie.pruefeGemeinschaft(gem, gArtNeu, bisher.concat(neue), konto, Familie.stichtag(konfig, Number(h.slice(0, 4))), h, konfig)
-            .abweichungen.forEach(function (a) { if (a.regel !== 'nachweis_faellig') hinweise.push('Abweichung: ' + a.meldung); });
-        }
-        neue.forEach(function (m) {
-          if (!m.beitragsart_id && !m.beitragsgemeinschaft_id && Rechte.sichtbareSpalten(ktx, 'Mitglied').indexOf('beitragsart_id') >= 0) {
-            hinweise.push(name(m) + ': noch keine Beitragsart – bitte ergänzen (sonst Klärliste).');
+
+        // Beitragsverhältnis(se) & Beitragszuordnungen schreiben
+        var verhaeltnisIds = [];
+        if (verhWahl.art === 'neu' || verhWahl.art === 'bestehend') {
+          var verh = verhBestehend;
+          if (verhNeuWerte) {
+            verh = rein('Beitragsverhaeltnis', {
+              beitragsart_id: verhNeuWerte.beitragsart_id, beitragskonto_id: kontoId,
+              bezeichnung: verhNeuWerte.bezeichnung, sonderbetrag: verhNeuWerte.sonderbetrag, gueltig_von: verhNeuWerte.gueltig_von
+            });
+            aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: verh });
+            protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragsverhaeltnis', datensatz_id: verh.verhaeltnis_id,
+              kommentar: verh.bezeichnung || (verhArt ? verhArt.bezeichnung : '') });
           }
-        });
+          verhaeltnisIds.push(verh.verhaeltnis_id);
+          var personenImVerh = [];
+          if (verhBestehend) {
+            (daten().Beitragszuordnung || []).filter(function (x) {
+              return x.verhaeltnis_id === verh.verhaeltnis_id && Beitrag.giltAm(x, h);
+            }).forEach(function (x) {
+              var xm = finde('Mitglied', 'mitglied_id', x.mitglied_id);
+              if (xm && xm.anonymisiert !== true && Mitgliedschaft.status(xm, zeitraeume(xm.mitglied_id), h) === 'aktiv') {
+                personenImVerh.push({ mitglied: xm, rolle: x.rolle });
+              }
+            });
+          }
+          neue.forEach(function (m, i) {
+            var rRolle = personen[i].rolle;
+            var nz = rein('Beitragszuordnung', { verhaeltnis_id: verh.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: rRolle, gueltig_von: eintritt });
+            aenderungen.push({ tab: 'Beitragszuordnung', neu: nz });
+            protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz.zuordnung_id, kommentar: name(m) + ' (' + rRolle + ')' });
+            personenImVerh.push({ mitglied: m, rolle: rRolle });
+          });
+          var vortag = Mitgliedschaft.plusTage(eintritt, -1);
+          verhMit.forEach(function (x) {
+            beendeOffeneBeitraege(ktx, x.mitglied.mitglied_id, vortag, 'Beitragsverhältnis bei Neuaufnahme gebildet', aenderungen, protokoll, verh.verhaeltnis_id);
+            var nzx = rein('Beitragszuordnung', { verhaeltnis_id: verh.verhaeltnis_id, mitglied_id: x.mitglied.mitglied_id, rolle: x.rolle, gueltig_von: eintritt });
+            aenderungen.push({ tab: 'Beitragszuordnung', neu: nzx });
+            protokoll.push({ aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nzx.zuordnung_id, kommentar: name(x.mitglied) + ' (' + x.rolle + ')' });
+            personenImVerh.push({ mitglied: x.mitglied, rolle: x.rolle });
+          });
+          regelHinweiseVerhaeltnis(verh, verhArt, personenImVerh, h, hinweise);
+        } else if (verhWahl.art === 'einzel') {
+          neue.forEach(function (m, i) {
+            var ea = personen[i].einzelArt;
+            if (!ea) {
+              if (hatFinanzSicht(ktx)) hinweise.push(name(m) + ': noch kein Beitragsverhältnis – bitte im Bereich Finanzen ergänzen (sonst Klärliste).');
+              return;
+            }
+            var nv = rein('Beitragsverhaeltnis', { beitragsart_id: ea.beitragsart_id, beitragskonto_id: kontoId, gueltig_von: eintritt });
+            var nz = rein('Beitragszuordnung', { verhaeltnis_id: nv.verhaeltnis_id, mitglied_id: m.mitglied_id, rolle: 'einzel', gueltig_von: eintritt });
+            verhaeltnisIds.push(nv.verhaeltnis_id);
+            aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: nv }, { tab: 'Beitragszuordnung', neu: nz });
+            protokoll.push(
+              { aktion: 'angelegt', tabelle: 'Beitragsverhaeltnis', datensatz_id: nv.verhaeltnis_id, kommentar: ea.bezeichnung },
+              { aktion: 'angelegt', tabelle: 'Beitragszuordnung', datensatz_id: nz.zuordnung_id, kommentar: name(m) + ' (einzel)' }
+            );
+          });
+        }
+
         return antwort(ktx, aenderungen, protokoll, {
           mitglieder: neue.map(function (m) { return { mitglied_id: m.mitglied_id, mitgliedsnummer: m.mitgliedsnummer, name: name(m) }; }),
-          konto_id: konto ? konto.beitragskonto_id : null, gemeinschaft_id: gem ? gem.beitragsgemeinschaft_id : null,
+          konto_id: kontoId,
+          verhaeltnis_id: verhaeltnisIds.length ? verhaeltnisIds[0] : null,
+          verhaeltnis_ids: verhaeltnisIds,
           hinweise: hinweise
         });
       } catch (e) {
@@ -747,13 +932,13 @@ var Mitglieder = (function () {
       (eingabe.abteilungen || []).forEach(function (a) {
         pruefeAbteilung(ktx, a.abteilung_id);
         // Vorab prüfen, damit kein Zeitraum ohne Abteilungen geschrieben wird (Abbruch nach dem ersten Schreiben)
-        zugehoerigkeitPruefen(Number(id), Number(a.abteilung_id), eingabe.eintrittsdatum);
+        MitgliederAbteilung.zugehoerigkeitPruefen(Number(id), Number(a.abteilung_id), eingabe.eintrittsdatum);
       });
       var z = DB.einfuegen('Mitgliedschaftszeitraum', { mitglied_id: Number(id), eintrittsdatum: eingabe.eintrittsdatum, bemerkung: 'Wiedereintritt' }, ktx);
       var aenderungen = [{ tab: 'Mitgliedschaftszeitraum', neu: z }];
       var protokoll = [{ aktion: 'angelegt', tabelle: 'Mitgliedschaftszeitraum', datensatz_id: z.zeitraum_id, kommentar: 'Wiedereintritt ' + z.eintrittsdatum }];
       (eingabe.abteilungen || []).forEach(function (a) {
-        zugehoerigkeitAnlegenOderReaktivieren(ktx, Number(id), Number(a.abteilung_id), a.status || 'aktiv', eingabe.eintrittsdatum, aenderungen, protokoll);
+        MitgliederAbteilung.zugehoerigkeitAnlegenOderReaktivieren(ktx, Number(id), Number(a.abteilung_id), a.status || 'aktiv', eingabe.eintrittsdatum, aenderungen, protokoll);
       });
       statusNachziehen(ktx, m, [z], aenderungen, protokoll);
       return antwort(ktx, aenderungen, protokoll);
@@ -771,9 +956,9 @@ var Mitglieder = (function () {
   }
 
   /**
-   * Beendet laufende Zugehörigkeiten und Funktionen einer Person zum Datum (nie löschen, nur abschließen).
-   * Begann eine Zugehörigkeit oder Funktion erst NACH dem (rückwirkenden) Datum, endet sie an ihrem Beginn –
-   * sonst entstünde „Ende vor Beginn“ (Prüfregel datum_reihenfolge).
+   * Beendet laufende Zugehörigkeiten, Funktionen und offene Beitragszuordnungen (bei Einzelverhältnis auch das
+   * Beitragsverhältnis) einer Person zum Datum (nie löschen, nur abschließen).
+   * Begann ein Zeitraum erst NACH dem (rückwirkenden) Datum, endet er an seinem Beginn (Prüfregel datum_reihenfolge).
    */
   function beendeLaufendes(ktx, id, datum, grund, aenderungen, protokoll) {
     (daten().Abteilungszugehoerigkeit || []).filter(function (a) {
@@ -792,6 +977,7 @@ var Mitglieder = (function () {
       aenderungen.push({ tab: 'Funktion', neu: r.neu });
       protokoll.push({ aktion: 'beendet', tabelle: 'Funktion', datensatz_id: f.funktion_id, kommentar: grund });
     });
+    beendeOffeneBeitraege(ktx, id, datum, grund, aenderungen, protokoll);
   }
 
   /** Austritt einer Person ohne Konto-Guard (intern; auch für „alle treten aus“). */
@@ -851,9 +1037,20 @@ var Mitglieder = (function () {
           });
           hinweise.push(abhaengige.length + ' weitere Person(en) treten mit aus.');
         } else if (opt.code === 'zahlweg_offen') {
-          // Merker als interne Notiz mit Leserkreis Finanzen – NICHT in Mitglied.bemerkung (Sichtklasse kontakt, dort
-          // läsen Abteilungs- und Jugendleitung Zahlungsdaten und den Austritt einer dritten Person; Prüfbefund M6).
+          // Beitragsverhaeltnis.beitragskonto_id = null setzen (→ Klärliste „waise“, fällt aus SEPA-Lauf)
+          // und zusätzlich Merker als interne Notiz mit Leserkreis Finanzen (nicht in Mitglied.bemerkung; Prüfbefund M6).
+          var geloesteV = {};
           abhaengige.forEach(function (x) {
+            var vid = x.a.verhaeltnis_id;
+            if (vid && !geloesteV[vid]) {
+              var v = finde('Beitragsverhaeltnis', 'verhaeltnis_id', vid);
+              if (v && v.beitragskonto_id !== null) {
+                var rv = DB.aktualisieren('Beitragsverhaeltnis', vid, { beitragskonto_id: null }, v.version || 0, ktx);
+                aenderungen.push({ tab: 'Beitragsverhaeltnis', neu: rv.neu });
+                Protokoll.ausDiff('Beitragsverhaeltnis', vid, rv.diff).forEach(function (p) { p.kommentar = 'Zahlweg offen: ' + text; protokoll.push(p); });
+              }
+              geloesteV[vid] = true;
+            }
             var m = finde('Mitglied', 'mitglied_id', x.a.mitglied_id);
             if (!m) return;
             var n = DB.einfuegen('Notiz', {
@@ -914,261 +1111,11 @@ var Mitglieder = (function () {
     });
   }
 
-  // ================================================================== Abteilungszugehörigkeit
-
-  /** Prüft, ob eine Zuordnung ab `ab` möglich ist (wirft sonst). Liefert die vorhandene, beendete Zeile oder null. */
-  function zugehoerigkeitPruefen(mitgliedId, abteilungId, ab) {
-    var abt = finde('Abteilung', 'abteilung_id', abteilungId);
-    if (!abt) feldfehler([{ feld: 'abteilung_id', meldung: 'Abteilung unbekannt.' }]);
-    if (abt.aktiv === false) feldfehler([{ feld: 'abteilung_id', meldung: 'Die Abteilung ' + abt.bezeichnung + ' ruht.' }]);
-    var vorhanden = (daten().Abteilungszugehoerigkeit || []).filter(function (a) {
-      return a.mitglied_id === mitgliedId && a.abteilung_id === abteilungId;
-    })[0];
-    if (vorhanden && (!vorhanden.austrittsdatum || vorhanden.austrittsdatum > ab)) {
-      throw Fehler.fachlich('Die Person ist der Abteilung ' + abt.bezeichnung + ' bereits zugeordnet.', [{ feld: 'abteilung_id', meldung: 'Bereits zugeordnet.' }]);
-    }
-    return vorhanden || null;
-  }
-
-  function zugehoerigkeitAnlegenOderReaktivieren(ktx, mitgliedId, abteilungId, status, ab, aenderungen, protokoll) {
-    var vorhanden = zugehoerigkeitPruefen(mitgliedId, abteilungId, ab);
-    if (vorhanden) {
-      var r = DB.aktualisieren('Abteilungszugehoerigkeit', vorhanden.zugehoerigkeit_id,
-        { austrittsdatum: null, status: status, eintrittsdatum: ab }, vorhanden.version || 0, ktx);
-      aenderungen.push({ tab: 'Abteilungszugehoerigkeit', neu: r.neu });
-      protokoll.push({ aktion: 'geändert', tabelle: 'Abteilungszugehoerigkeit', datensatz_id: vorhanden.zugehoerigkeit_id, kommentar: 'erneut zugeordnet ab ' + ab });
-      return r.neu;
-    }
-    var z = DB.einfuegen('Abteilungszugehoerigkeit', { mitglied_id: mitgliedId, abteilung_id: abteilungId, status: status, eintrittsdatum: ab }, ktx);
-    aenderungen.push({ tab: 'Abteilungszugehoerigkeit', neu: z });
-    protokoll.push({ aktion: 'angelegt', tabelle: 'Abteilungszugehoerigkeit', datensatz_id: z.zugehoerigkeit_id });
-    return z;
-  }
-
-  /** Zugehörigkeit neu (zugId leer) oder ändern (Status, Passnummer, Eintritt, Bemerkung). */
-  function zugehoerigkeitSpeichern(ktx, zugId, version, werte) {
-    werte = werte || {};
-    return DB.mitSperre(function () {
-      var aenderungen = [], protokoll = [];
-      var felder = typisiere('Abteilungszugehoerigkeit', Rechte.erlaubteSchreibfelder(ktx, 'Abteilungszugehoerigkeit', werte));
-      if (leer(zugId)) {
-        var mid = Number(felder.mitglied_id), aid = Number(felder.abteilung_id);
-        if (!mid || !aid) feldfehler([{ feld: 'abteilung_id', meldung: 'Abteilung: Angabe fehlt.' }]);
-        Snapshot.pruefeMitglied(ktx, mid);
-        pruefeAbteilung(ktx, aid);
-        if (!Mitgliedschaft.laufenderZeitraum(zeitraeume(mid), heute()) && mitglied(mid).nur_funktionstraeger !== true) {
-          throw Fehler.fachlich('Die Person ist kein Mitglied (keine laufende Mitgliedschaft).');
-        }
-        var status = felder.status || 'aktiv';
-        if ((Schema.LISTEN.zugehoerigkeit || []).indexOf(status) < 0) feldfehler([{ feld: 'status', meldung: 'Status: aktiv oder passiv.' }]);
-        var ab = istDatum(felder.eintrittsdatum) ? felder.eintrittsdatum : heute();
-        var z = zugehoerigkeitAnlegenOderReaktivieren(ktx, mid, aid, status, ab, aenderungen, protokoll);
-        if (!leer(felder.passnummer) || !leer(felder.bemerkung)) {
-          var r0 = DB.aktualisieren('Abteilungszugehoerigkeit', z.zugehoerigkeit_id, { passnummer: felder.passnummer || null, bemerkung: felder.bemerkung || null }, z.version, ktx);
-          aenderungen.push({ tab: 'Abteilungszugehoerigkeit', neu: r0.neu });
-        }
-        return antwort(ktx, aenderungen, protokoll);
-      }
-      var alt = finde('Abteilungszugehoerigkeit', 'zugehoerigkeit_id', zugId);
-      if (!alt) throw Fehler.fachlich('Die Zugehörigkeit wurde nicht gefunden.');
-      Snapshot.pruefeMitglied(ktx, alt.mitglied_id);
-      pruefeAbteilung(ktx, alt.abteilung_id);
-      delete felder.mitglied_id; delete felder.abteilung_id;   // Wechsel = beenden + neu
-      pruefeSchema('Abteilungszugehoerigkeit', felder, true);
-      var r = DB.aktualisieren('Abteilungszugehoerigkeit', zugId, felder, version, ktx);
-      return antwort(ktx, [{ tab: 'Abteilungszugehoerigkeit', neu: r.neu }], Protokoll.ausDiff('Abteilungszugehoerigkeit', zugId, r.diff));
-    });
-  }
-
-  function zugehoerigkeitBeenden(ktx, zugId, version, datum) {
-    return DB.mitSperre(function () {
-      var alt = finde('Abteilungszugehoerigkeit', 'zugehoerigkeit_id', zugId);
-      if (!alt) throw Fehler.fachlich('Die Zugehörigkeit wurde nicht gefunden.');
-      Snapshot.pruefeMitglied(ktx, alt.mitglied_id);
-      pruefeAbteilung(ktx, alt.abteilung_id);
-      var d = istDatum(datum) ? datum : heute();
-      if (alt.eintrittsdatum && d < alt.eintrittsdatum) feldfehler([{ feld: 'austrittsdatum', meldung: 'Das Ende liegt vor dem Eintritt in die Abteilung.' }]);
-      var r = DB.aktualisieren('Abteilungszugehoerigkeit', zugId, { austrittsdatum: d }, version, ktx);
-      var protokoll = [{ aktion: 'beendet', tabelle: 'Abteilungszugehoerigkeit', datensatz_id: zugId, kommentar: 'zum ' + d }];
-      var hinweise = ['Nur die Abteilung wurde beendet – die Vereinsmitgliedschaft bleibt bestehen.'];
-      return antwort(ktx, [{ tab: 'Abteilungszugehoerigkeit', neu: r.neu }], protokoll, { hinweise: hinweise });
-    });
-  }
-
-  // ================================================================== Exaktsuche (Abteilungsleiter)
-
-  /**
-   * Ratenbegrenzung je Benutzer (Stunde + Tag). Zählt UNTER der Sperre, damit parallele Aufrufe den Zähler nicht
-   * umgehen können (Befund M3 der Sicherheitsprüfung).
-   */
-  function begrenze(ktx) {
-    DB.mitSperre(function () {
-      var c = CacheService.getScriptCache();
-      var stunde = 'exaktsuche:h:' + String(ktx.email), tag = 'exaktsuche:t:' + String(ktx.email) + ':' + heute();
-      var nh = Number(c.get(stunde) || 0), nt = Number(c.get(tag) || 0);
-      if (nh >= EXAKTSUCHE_MAX || nt >= EXAKTSUCHE_MAX_TAG) throw Fehler.fachlich('Zu viele Suchen in kurzer Zeit. Bitte später erneut versuchen.');
-      c.put(stunde, String(nh + 1), 3600);
-      c.put(tag, String(nt + 1), 21600);
-    });
-  }
-
-  /** Höchstens EIN Treffer, nur bei exakter Übereinstimmung, nur laufende Mitglieder. */
-  function exaktTreffer(kriterien) {
-    kriterien = kriterien || {};
-    var nummer = leer(kriterien.mitgliedsnummer) ? null : String(kriterien.mitgliedsnummer).trim();
-    var nachname = leer(kriterien.nachname) ? null : falte(kriterien.nachname);
-    var geb = istDatum(kriterien.geburtsdatum) ? kriterien.geburtsdatum : null;
-    // Immer ZWEI Merkmale (Befund H1/M3): Nummer + Nachname oder Nachname + Geburtsdatum. Die Nummer allein
-    // ließe sich durchzählen und würde fremde Mitglieder nacheinander offenlegen.
-    if (!nachname || !(nummer || geb)) {
-      feldfehler([{ feld: 'nachname', meldung: 'Nachname und dazu Mitgliedsnummer oder Geburtsdatum angeben.' }]);
-    }
-    var h = heute();
-    var kandidaten = (daten().Mitglied || []).filter(function (m) {
-      if (m.anonymisiert === true || m.verarbeitung_eingeschraenkt === true || m.sterbedatum) return false;
-      if (falte(m.nachname) !== nachname) return false;
-      if (nummer && String(m.mitgliedsnummer) !== nummer) return false;
-      return !geb || m.geburtsdatum === geb;
-    }).filter(function (m) { return Mitgliedschaft.status(m, zeitraeume(m.mitglied_id), h) === 'aktiv'; });
-    return kandidaten.length === 1 ? kandidaten[0] : null;
-  }
-
-  function sucheExakt(ktx, kriterien) {
-    begrenze(ktx);
-    var m = exaktTreffer(kriterien);
-    Protokoll.schreibe(ktx, [{ aktion: 'eingesehen', tabelle: 'Mitglied', datensatz_id: m ? m.mitglied_id : '-', kommentar: 'Exaktsuche' + (m ? '' : ' ohne Treffer') }]);
-    if (!m) return { treffer: null };
-    // Einmal-Token statt ID: „Zuordnen“ ist nur für genau diesen Treffer, nur für diesen Benutzer und nur
-    // kurze Zeit möglich (Befund H1 – vorher genügte die Nummer allein, ohne vorherige Suche).
-    var token = Utilities.getUuid();
-    CacheService.getScriptCache().put('exakttoken:' + String(ktx.email) + ':' + token, String(m.mitglied_id), TOKEN_DAUER_S);
-    var eigene = (daten().Abteilungszugehoerigkeit || []).filter(function (a) {
-      return a.mitglied_id === m.mitglied_id && (!a.austrittsdatum || a.austrittsdatum >= heute()) &&
-        (Rechte.zeilenSicht(ktx).alle || (ktx.abteilungen || []).indexOf(a.abteilung_id) >= 0);
-    }).map(function (a) { return a.abteilung_id; });
-    return {
-      treffer: {
-        name: name(m), mitgliedsnummer: m.mitgliedsnummer,
-        geburtsjahr: m.geburtsdatum ? Number(String(m.geburtsdatum).slice(0, 4)) : null,
-        bereits_in: eigene,
-        token: token
-      }
-    };
-  }
-
-  /** Zuordnen nur mit dem Einmal-Token aus einer vorangegangenen Exaktsuche desselben Benutzers. */
-  function zuordnen(ktx, token, abteilungId, status) {
-    return DB.mitSperre(function () {
-      pruefeAbteilung(ktx, abteilungId);
-      var c = CacheService.getScriptCache();
-      var schluessel = 'exakttoken:' + String(ktx.email) + ':' + String(token || '');
-      var id = typeof token === 'string' && token ? Number(c.get(schluessel)) : 0;
-      if (!id) throw Fehler.fachlich('Bitte zuerst erneut suchen – der Treffer ist nicht mehr gültig.');
-      c.remove(schluessel);
-      var m = (daten().Mitglied || []).filter(function (x) { return x.mitglied_id === id; })[0];
-      if (!m || Mitgliedschaft.status(m, zeitraeume(m.mitglied_id), heute()) !== 'aktiv') {
-        throw Fehler.fachlich('Kein eindeutiger Treffer – bitte Angaben prüfen.');
-      }
-      var aenderungen = [], protokoll = [];
-      zugehoerigkeitAnlegenOderReaktivieren(ktx, m.mitglied_id, Number(abteilungId), status === 'passiv' ? 'passiv' : 'aktiv', heute(), aenderungen, protokoll);
-      return antwort(ktx, aenderungen, protokoll, { mitglied_id: m.mitglied_id });
-    });
-  }
-
-  // ================================================================== Funktionen
-
-  function funktionEintragen(ktx, werte) {
-    werte = werte || {};
-    return DB.mitSperre(function () {
-      var felder = typisiere('Funktion', Rechte.erlaubteSchreibfelder(ktx, 'Funktion', werte));
-      delete felder.bis; delete felder.beendigungsgrund;
-      var mid = Number(felder.mitglied_id);
-      if (!mid) feldfehler([{ feld: 'mitglied_id', meldung: 'Person: Angabe fehlt.' }]);
-      Snapshot.pruefeMitglied(ktx, mid);
-      var art = finde('Funktionsart', 'funktionsart_id', felder.funktionsart_id);
-      var f = [];
-      if (!art) f.push({ feld: 'funktionsart_id', meldung: 'Funktion: Angabe fehlt.' });
-      else if (art.aktiv === false) f.push({ feld: 'funktionsart_id', meldung: 'Diese Funktionsart wird nicht mehr vergeben.' });
-      if (!istDatum(felder.von)) f.push({ feld: 'von', meldung: 'Seit: Angabe fehlt.' });
-      if (art && art.ebene === 'Verein' && !leer(felder.abteilung_id)) f.push({ feld: 'abteilung_id', meldung: 'Vereinsämter haben keine Abteilung.' });
-      if (art && art.ebene === 'Abteilung' && leer(felder.abteilung_id)) f.push({ feld: 'abteilung_id', meldung: 'Abteilungsämter brauchen eine Abteilung.' });
-      feldfehler(f);
-      if (!Rechte.zeilenSicht(ktx).alle) {
-        if (art.ebene !== 'Abteilung') throw Fehler.keinZugriff();     // Vereinsämter nur Vorstand/Verwaltung
-        pruefeAbteilung(ktx, felder.abteilung_id);
-      }
-      if (leer(felder.abteilung_id)) felder.abteilung_id = null; else felder.abteilung_id = Number(felder.abteilung_id);
-      felder.funktionsart_id = Number(felder.funktionsart_id);
-      felder.mitglied_id = mid;
-      pruefeSchema('Funktion', felder);
-      // Gleiche Funktion (Art, Abteilung, Zusatz) läuft schon → keine zweite Zeile (z. B. Doppelklick); sonst
-      // entstünden doppelte Funktionsehrungen (Ehrung eindeutig je funktion_id). Prüfregel funktion_doppelt.
-      var zusatz = String(felder.zusatz || '').trim().toLowerCase();
-      var doppelt = (daten().Funktion || []).filter(function (x) {
-        return x.mitglied_id === mid && x.funktionsart_id === felder.funktionsart_id && (x.abteilung_id || null) === felder.abteilung_id &&
-          String(x.zusatz || '').trim().toLowerCase() === zusatz && (!x.bis || x.bis >= felder.von);
-      })[0];
-      if (doppelt) {
-        throw Fehler.fachlich('Diese Funktion ist für die Person bereits eingetragen (seit ' + doppelt.von + ').',
-          [{ feld: 'funktionsart_id', meldung: 'Läuft bereits – ggf. die bestehende Funktion beenden oder einen Zusatz (Mannschaft) angeben.' }]);
-      }
-      var neu = DB.einfuegen('Funktion', felder, ktx);
-      var a = antwort(ktx, [{ tab: 'Funktion', neu: neu }],
-        [{ aktion: 'angelegt', tabelle: 'Funktion', datensatz_id: neu.funktion_id, kommentar: art.bezeichnung + (felder.zusatz ? ' ' + felder.zusatz : '') }]);
-      a.hinweise = [];
-      if (art.fz_pflichtig === true) {
-        var ampel = SnapshotKern.fzAmpel(Snapshot.basis(), mid, heute());
-        if (ampel !== 'gruen') a.hinweise.push('Für diese Funktion ist ein erweitertes Führungszeugnis nötig – ' + (ampel === 'gelb' ? 'die Wiedervorlage steht bald an.' : 'es liegt noch kein gültiges vor.') + ' Bitte im Bereich Nachweise erfassen.');
-      }
-      return a;
-    });
-  }
-
-  function funktionBeenden(ktx, funktionId, version, werte) {
-    werte = werte || {};
-    return DB.mitSperre(function () {
-      var alt = finde('Funktion', 'funktion_id', funktionId);
-      if (!alt) throw Fehler.fachlich('Die Funktion wurde nicht gefunden.');
-      Snapshot.pruefeMitglied(ktx, alt.mitglied_id);
-      if (!Rechte.zeilenSicht(ktx).alle) {
-        if (leer(alt.abteilung_id)) throw Fehler.keinZugriff();
-        pruefeAbteilung(ktx, alt.abteilung_id);
-      }
-      var f = [];
-      if (!istDatum(werte.bis)) f.push({ feld: 'bis', meldung: 'Bis: Angabe fehlt.' });
-      else if (alt.von && werte.bis < alt.von) f.push({ feld: 'bis', meldung: 'Das Ende liegt vor dem Beginn (' + alt.von + ').' });
-      feldfehler(f);
-      var r = DB.aktualisieren('Funktion', funktionId, { bis: werte.bis, beendigungsgrund: leer(werte.beendigungsgrund) ? null : String(werte.beendigungsgrund) }, version, ktx);
-      return antwort(ktx, [{ tab: 'Funktion', neu: r.neu }],
-        [{ aktion: 'beendet', tabelle: 'Funktion', datensatz_id: funktionId, kommentar: 'bis ' + werte.bis + (werte.beendigungsgrund ? ', ' + werte.beendigungsgrund : '') }]);
-    });
-  }
-
-  /** Funktionsdaten (Zusatz, bestellt am, Bemerkung) korrigieren – Art, Person und Abteilung bleiben. */
-  function funktionAendern(ktx, funktionId, version, werte) {
-    return DB.mitSperre(function () {
-      var alt = finde('Funktion', 'funktion_id', funktionId);
-      if (!alt) throw Fehler.fachlich('Die Funktion wurde nicht gefunden.');
-      Snapshot.pruefeMitglied(ktx, alt.mitglied_id);
-      if (!Rechte.zeilenSicht(ktx).alle) {
-        if (leer(alt.abteilung_id)) throw Fehler.keinZugriff();
-        pruefeAbteilung(ktx, alt.abteilung_id);
-      }
-      var felder = typisiere('Funktion', Rechte.erlaubteSchreibfelder(ktx, 'Funktion', werte || {}));
-      ['mitglied_id', 'funktionsart_id', 'abteilung_id', 'bis', 'beendigungsgrund'].forEach(function (k) { delete felder[k]; });
-      pruefeSchema('Funktion', felder, true);
-      if (istDatum(felder.von) && alt.bis && felder.von > alt.bis) feldfehler([{ feld: 'von', meldung: 'Der Beginn liegt nach dem Ende.' }]);
-      var r = DB.aktualisieren('Funktion', funktionId, felder, version, ktx);
-      return antwort(ktx, [{ tab: 'Funktion', neu: r.neu }], Protokoll.ausDiff('Funktion', funktionId, r.diff));
-    });
-  }
-
   // ================================================================== Export-Protokoll
 
   function exportProtokollieren(ktx, art, anzahl) {
     if (EXPORTARTEN.indexOf(String(art)) < 0) throw Fehler.fachlich('Unbekannte Liste.');
-    var n = Math.max(0, Math.min(100000, Number(anzahl) || 0));
-    Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Mitglied', datensatz_id: '-', kommentar: art + ': ' + n + ' Zeilen' }]);
+    Protokoll.exportVermerken(ktx, 'Mitglied', art, anzahl);
     return { ok: true };
   }
 
@@ -1176,9 +1123,18 @@ var Mitglieder = (function () {
     EXPORTARTEN: EXPORTARTEN,
     speichern: speichern, adresseUngueltig: adresseUngueltig, dubletten: dubletten, anlegen: anlegen, aufnehmen: aufnehmen,
     wiedereintritt: wiedereintritt, austrittVorbereiten: austrittVorbereiten, austritt: austritt, sterbefall: sterbefall,
-    zugehoerigkeitSpeichern: zugehoerigkeitSpeichern, zugehoerigkeitBeenden: zugehoerigkeitBeenden,
-    sucheExakt: sucheExakt, zuordnen: zuordnen,
-    funktionEintragen: funktionEintragen, funktionBeenden: funktionBeenden, funktionAendern: funktionAendern,
+    zugehoerigkeitSpeichern: function (ktx, zugId, version, werte) { return MitgliederAbteilung.zugehoerigkeitSpeichern(ktx, zugId, version, werte); },
+    zugehoerigkeitBeenden: function (ktx, zugId, version, datum) { return MitgliederAbteilung.zugehoerigkeitBeenden(ktx, zugId, version, datum); },
+    sucheExakt: function (ktx, kriterien) { return MitgliederAbteilung.sucheExakt(ktx, kriterien); },
+    zuordnen: function (ktx, token, abteilungId, status) { return MitgliederAbteilung.zuordnen(ktx, token, abteilungId, status); },
+    funktionEintragen: function (ktx, werte) { return MitgliederAbteilung.funktionEintragen(ktx, werte); },
+    funktionBeenden: function (ktx, funktionId, version, werte) { return MitgliederAbteilung.funktionBeenden(ktx, funktionId, version, werte); },
+    funktionAendern: function (ktx, funktionId, version, werte) { return MitgliederAbteilung.funktionAendern(ktx, funktionId, version, werte); },
+    _kern: {
+      daten: daten, leer: leer, name: name, falte: falte, istDatum: istDatum, finde: finde, mitglied: mitglied,
+      zeitraeume: zeitraeume, typisiere: typisiere, feldfehler: feldfehler, pruefeSchema: pruefeSchema,
+      pruefeAbteilung: pruefeAbteilung, antwort: antwort
+    },
     exportProtokollieren: exportProtokollieren
   };
 })();

@@ -2,12 +2,15 @@
  * Sollstellungslauf – Jahres-Sollstellungen planen, Statusübergänge, Einzugsstand (rein).
  *
  * Zweck:      Eine Sollstellung ist der Schnappschuss „Konto X schuldet im Jahr J den Betrag B“ (Übergabe §3).
- *             Sie wird einmal je Konto und Jahr angelegt und danach nie nachgerechnet – ändert sich später
- *             die Beitragsart oder die Familie, bleibt die Historie stimmig.
+ *             Sie wird im Regelfall einmal je Konto und Jahr als „jahreslauf“ angelegt und danach nie nachgerechnet –
+ *             ändert sich später die Beitragsart oder die Familie, bleibt die Historie stimmig.
  * Datenquelle: `daten` wie in src/lib/beitrag.js (Tab-Listen aus DB.lese bzw. Snapshot-Basis).
  * Wer darf was: – (Rechenfunktionen). Anlegen/Ändern im Servermodul mit Aktion sollstellung_bearbeiten.
  * Besonderheiten:
- *   - Eindeutig je (beitragskonto_id, jahr): plane() schlägt für vorhandene Paare nichts Neues vor.
+ *   - Höchstens ein nicht-stornierter „jahreslauf“ je (beitragskonto_id, jahr).
+ *   - Nach Storno kann plane() eine neue Sollstellung mit art = 'korrektur' vorschlagen; bei unterjährigem
+ *     Zuzug auf ein bestehendes Konto (höheres Gesamt-Soll als bereits nicht-storniert verplant) eine
+ *     Differenz-Sollstellung mit art = 'nachlauf'.
  *   - Einzugsdatum [A]: Fälligkeit des Jahres (_Konfig.sepa_faelligkeit). Liegt sie bei der Planung schon in der
  *     Vergangenheit (Nachzügler, z. B. Eintritt im Laufe des Jahres), heute + Vorlauf (Standard 14 Tage,
  *     Vorabankündigung) – das endgültige Datum setzt der SEPA-Lauf.
@@ -32,24 +35,46 @@ var Sollstellungslauf = (function () {
     var ix = Beitrag.index(daten);
     var faellig = Beitrag.faelligkeit(daten, opt, jahr);
     var einzug = faellig >= heute ? faellig : Mitgliedschaft.plusTage(heute, optionen.vorlaufTage || VORLAUF_TAGE);
-    var vorhandenPaar = {};
-    (daten.Sollstellung || []).forEach(function (s) { if (s.jahr === jahr) vorhandenPaar[s.beitragskonto_id] = s; });
+    var vorhandenJeKonto = {};
+    var vorhanden = [];
+    (daten.Sollstellung || []).forEach(function (s) {
+      if (s.jahr !== jahr) return;
+      vorhanden.push(s);
+      (vorhandenJeKonto[s.beitragskonto_id] = vorhandenJeKonto[s.beitragskonto_id] || []).push(s);
+    });
 
-    var neu = [], vorhanden = [], uebersprungen = [], summe = 0;
+    var neu = [], uebersprungen = [], summe = 0;
     (daten.Beitragskonto || []).forEach(function (k) {
       var id = k.beitragskonto_id;
-      if (vorhandenPaar[id]) { vorhanden.push(vorhandenPaar[id]); return; }
-      if (k.aktiv === false) { if ((ix.mitgliederJeKonto[id] || []).length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: 'Konto stillgelegt' }); return; }
-      var soll = Beitrag.sollJeKonto(id, daten, jahr, opt);
-      if (soll.hinweise.length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: soll.hinweise.join('; '), teilweise: soll.betrag > 0 });
-      if (!(soll.betrag > 0)) {
-        if (!soll.hinweise.length && (ix.mitgliederJeKonto[id] || []).length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: 'kein beitragspflichtiges Mitglied im Jahr' });
+      var best = vorhandenJeKonto[id] || [];
+      var aktive = best.filter(function (s) { return s.status !== 'storniert'; });
+      if (k.aktiv === false) {
+        if (!best.length && (ix.mitgliederJeKonto[id] || []).length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: 'Konto stillgelegt' });
         return;
       }
+      var soll = Beitrag.sollJeKonto(id, daten, jahr, opt);
+      if (aktive.length) {
+        var bereitsSoll = Beitrag.runde(aktive.reduce(function (acc, s) { return acc + Number(s.soll_betrag || 0); }, 0));
+        var differenz = Beitrag.runde(soll.betrag - bereitsSoll);
+        if (!(differenz > 0)) return;
+        neu.push({
+          beitragskonto_id: id, jahr: jahr, art: 'nachlauf', soll_betrag: differenz, ist_betrag: null, gebuehr: null,
+          status: 'offen', sepa_sequenz: null, einzugsdatum: einzug, buchungsdatum: null, mahnstufe: 0,
+          ruecklastschrift_grund: null, bemerkung: ('Nachlauf: ' + Beitrag.zusammensetzung(soll)).slice(0, 500)
+        });
+        summe += differenz;
+        return;
+      }
+      if (soll.hinweise.length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: soll.hinweise.join('; '), teilweise: soll.betrag > 0 });
+      if (!(soll.betrag > 0)) {
+        if (!best.length && !soll.hinweise.length && (ix.mitgliederJeKonto[id] || []).length) uebersprungen.push({ konto_id: id, name: k.kontoinhaber_name, grund: 'kein beitragspflichtiges Mitglied im Jahr' });
+        return;
+      }
+      var art = best.length ? 'korrektur' : 'jahreslauf';
       neu.push({
-        beitragskonto_id: id, jahr: jahr, soll_betrag: soll.betrag, ist_betrag: null, gebuehr: null,
+        beitragskonto_id: id, jahr: jahr, art: art, soll_betrag: soll.betrag, ist_betrag: null, gebuehr: null,
         status: 'offen', sepa_sequenz: null, einzugsdatum: einzug, buchungsdatum: null, mahnstufe: 0,
-        ruecklastschrift_grund: null, bemerkung: Beitrag.zusammensetzung(soll).slice(0, 500)
+        ruecklastschrift_grund: null, bemerkung: (art === 'korrektur' ? 'Korrektur nach Storno: ' : '') + Beitrag.zusammensetzung(soll).slice(0, 470)
       });
       summe += soll.betrag;
     });

@@ -10,8 +10,8 @@
  *   - Deterministisch: gleicher seed → byte-gleiche Daten (eigener Zufallsgenerator mulberry32).
  *   - Zellformat wie im Sheet: Datum/Zeitpunkt als Seriennummer, ja/nein als 'ja'/'nein', Kopfzeile in
  *     Schema-Reihenfolge. Umwandlung über Werte.objektZuZeile – dieselbe Funktion wie im Produktivcode.
- *   - Die Prüfregeln aus dem Lies-mich des Datenmodells werden eingehalten (Gemeinschaft = ein Konto,
- *     Lastschrift = IBAN + Mandat, aktives Mitglied hat Beitragsart oder Gemeinschaft, …).
+ *   - Die Prüfregeln aus dem Lies-mich des Datenmodells werden eingehalten (Beitragsverhältnis = ein Konto,
+ *     Lastschrift = IBAN + Mandat, aktives Mitglied hat laufendes Beitragsverhältnis, …).
  *   - Option fehler: true baut absichtlich je zwei Verstöße ein und meldet sie in `fehlerliste`
  *     ([{ art, tab, id }]) – damit Tests der Prüfregeln sie wiederfinden.
  *
@@ -162,8 +162,7 @@ function erzeugeVerein(optionen) {
     });
   });
   const funktionsart = id => daten.Funktionsart.find(f => Number(f.funktionsart_id) === id);
-  const FESTBETRAG_FAMILIE = 180, FESTBETRAG_PAAR = 150;
-  const BEITRAG = { 1: 100, 2: 45, 3: 50 };
+  const BEITRAG = { 1: 100, 2: 45, 3: 50, 4: 180, 5: 150, 6: 70 };
 
   // ---- Personen und Haushalte
   const personen = [];        // Mitglied-Objekte + interne Felder (_haushalt, _alter …)
@@ -210,7 +209,6 @@ function erzeugeVerein(optionen) {
       email: null, versandart: null,
       adresse_ungueltig: false, adresse_ungueltig_am: null, ehrenmitglied: false, ehrenmitglied_seit: null,
       nur_funktionstraeger: false, sterbedatum: null, status: null,
-      beitragsart_id: null, beitragskonto_id: null, beitragsgemeinschaft_id: null,
       vertreter_mitglied_id: null, vertreter_name: null, vertreter_kontakt: null, bemerkung: null,
       geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de',
       verarbeitung_eingeschraenkt: false, sperre_grund: null, loeschbar_ab: null, anonymisiert: false, anonymisiert_am: null,
@@ -359,22 +357,10 @@ function erzeugeVerein(optionen) {
     else p.vertreter_name = 'Erziehungsberechtigte(r) ' + p.nachname;
   });
 
-  // ---- Beitragsgemeinschaften, Konten, Beitragsarten
+  // ---- Beitragsverhältnisse, Zuordnungen, Konten
   const konten = [];
   haushalteMitPersonen.forEach(h => {
     const zahler = h.personen[0];
-    let gemeinschaft = null;
-    if ((h.typ === 'paar' && h.personen.length >= 2) || (h.typ === 'familie' && h.personen.filter(p => p._rolle !== 'kind_erwachsen').length >= 2)) {
-      gemeinschaft = {
-        beitragsgemeinschaft_id: neueId('Beitragsgemeinschaft'),
-        bezeichnung: (h.typ === 'paar' ? 'Ehepaar ' : 'Familie ') + h.nachname,
-        beitragsart_id: h.typ === 'paar' ? 5 : 4,
-        festbetrag: h.typ === 'paar' ? FESTBETRAG_PAAR : FESTBETRAG_FAMILIE,
-        aktiv: h.personen.some(istAktiv), bemerkung: null,
-        version: 1, geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de'
-      };
-      daten.Beitragsgemeinschaft.push(gemeinschaft);
-    }
     const zahlweg = z.gewichtet([['Lastschrift', 90], ['Überweisung', 8], ['bar', 2]]);
     const extern = h.typ === 'kind_extern';
     const konto = {
@@ -402,10 +388,73 @@ function erzeugeVerein(optionen) {
     }
     konten.push(konto);
     h.konto = konto;
+    h.verhaeltnisse = [];
+
+    const kombiPersonen = (h.typ === 'paar' && h.personen.length >= 2)
+      ? h.personen
+      : (h.typ === 'familie' && h.personen.filter(p => p._rolle !== 'kind_erwachsen').length >= 2)
+        ? h.personen.filter(p => p._rolle !== 'kind_erwachsen')
+        : [];
+    let kombi = null;
+    if (kombiPersonen.length >= 2) {
+      const kombiVon = kombiPersonen.reduce((m, p) => min(m, p._zeitraeume[0].eintrittsdatum), h.eintritt);
+      const kombiBis = kombiPersonen.some(istAktiv)
+        ? null
+        : kombiPersonen.reduce((m, p) => max(m, austrittVon(p) || ''), '') || null;
+      kombi = {
+        verhaeltnis_id: neueId('Beitragsverhaeltnis'),
+        beitragsart_id: h.typ === 'paar' ? 5 : 4,
+        beitragskonto_id: konto.beitragskonto_id,
+        bezeichnung: (h.typ === 'paar' ? 'Ehepaar ' : 'Familie ') + h.nachname,
+        sonderbetrag: null,
+        gueltig_von: kombiVon,
+        gueltig_bis: kombiBis,
+        bemerkung: null,
+        version: 1, geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de'
+      };
+      daten.Beitragsverhaeltnis.push(kombi);
+      h.verhaeltnisse.push(kombi);
+    }
     h.personen.forEach(p => {
-      p.beitragskonto_id = konto.beitragskonto_id;
-      if (gemeinschaft && p._rolle !== 'kind_erwachsen') p.beitragsgemeinschaft_id = gemeinschaft.beitragsgemeinschaft_id;
-      else p.beitragsart_id = p._alter <= 17 ? 2 : (z.ja(0.04) ? 3 : 1);
+      const von = p._zeitraeume[0].eintrittsdatum;
+      const bis = istAktiv(p) ? null : austrittVon(p);
+      if (kombi && p._rolle !== 'kind_erwachsen') {
+        daten.Beitragszuordnung.push({
+          zuordnung_id: neueId('Beitragszuordnung'),
+          verhaeltnis_id: kombi.verhaeltnis_id,
+          mitglied_id: p.mitglied_id,
+          rolle: p._rolle === 'kind' ? 'kind' : 'erwachsener',
+          gueltig_von: von,
+          gueltig_bis: bis,
+          bemerkung: null,
+          version: 1, geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de'
+        });
+      } else {
+        const artId = p._alter <= 17 ? 2 : (z.ja(0.04) ? 3 : 1);
+        const v = {
+          verhaeltnis_id: neueId('Beitragsverhaeltnis'),
+          beitragsart_id: artId,
+          beitragskonto_id: konto.beitragskonto_id,
+          bezeichnung: null,
+          sonderbetrag: null,
+          gueltig_von: von,
+          gueltig_bis: bis,
+          bemerkung: null,
+          version: 1, geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de'
+        };
+        daten.Beitragsverhaeltnis.push(v);
+        h.verhaeltnisse.push(v);
+        daten.Beitragszuordnung.push({
+          zuordnung_id: neueId('Beitragszuordnung'),
+          verhaeltnis_id: v.verhaeltnis_id,
+          mitglied_id: p.mitglied_id,
+          rolle: 'einzel',
+          gueltig_von: von,
+          gueltig_bis: bis,
+          bemerkung: null,
+          version: 1, geaendert_am: AENDERUNG, geaendert_von: 'migration@tsv-ergoldsbach.de'
+        });
+      }
     });
   });
   // Ehrenmitglieder ohne Beitragsbefreiung: nichts zu tun. Externe Funktionsträger: kein Konto, kein Beitrag.
@@ -571,6 +620,8 @@ function erzeugeVerein(optionen) {
   // ---- Sollstellungen (letzte 3 Jahre)
   const jahre = [JAHR - 2, JAHR - 1, JAHR];
   const ungenutzt = konten.filter(k => k.zahlweg === 'Lastschrift' && k.aktiv && jahrVon(k.mandatsdatum) < JAHR - 6).slice(0, 2);
+  const zuordnungenJeV = {};
+  daten.Beitragszuordnung.forEach(zo => { (zuordnungenJeV[zo.verhaeltnis_id] = zuordnungenJeV[zo.verhaeltnis_id] || []).push(zo); });
   konten.forEach(k => {
     const h = k._haushalt;
     let gesehenFrst = false;
@@ -579,15 +630,14 @@ function erzeugeVerein(optionen) {
       const stichJ = iso(j, 2, 15);
       const zahlende = h.personen.filter(p => p._zeitraeume.some(zr => zr.eintrittsdatum <= iso(j, 12, 31) && (!zr.austrittsdatum || zr.austrittsdatum >= iso(j, 1, 1))));
       if (!zahlende.length) return;
-      const gemeinschaften = new Set();
+      const zahlendIds = new Set(zahlende.map(p => p.mitglied_id));
       let betrag = 0;
-      zahlende.forEach(p => {
-        if (p.beitragsgemeinschaft_id) {
-          if (!gemeinschaften.has(p.beitragsgemeinschaft_id)) {
-            gemeinschaften.add(p.beitragsgemeinschaft_id);
-            betrag += daten.Beitragsgemeinschaft.find(g => g.beitragsgemeinschaft_id === p.beitragsgemeinschaft_id).festbetrag;
-          }
-        } else if (p.beitragsart_id) betrag += BEITRAG[p.beitragsart_id];
+      (h.verhaeltnisse || []).forEach(v => {
+        if ((v.gueltig_von && v.gueltig_von > iso(j, 12, 31)) || (v.gueltig_bis && v.gueltig_bis < iso(j, 1, 1))) return;
+        const zos = zuordnungenJeV[v.verhaeltnis_id] || [];
+        if (zos.some(zo => zahlendIds.has(zo.mitglied_id) && (!zo.gueltig_von || zo.gueltig_von <= iso(j, 12, 31)) && (!zo.gueltig_bis || zo.gueltig_bis >= iso(j, 1, 1)))) {
+          betrag += v.sonderbetrag != null ? v.sonderbetrag : BEITRAG[v.beitragsart_id];
+        }
       });
       if (!betrag) return;
       const lastschrift = k.zahlweg === 'Lastschrift';
@@ -599,7 +649,7 @@ function erzeugeVerein(optionen) {
       if (sequenz) gesehenFrst = true;
       const einzug = jahrVon(k.mandatsdatum || h.eintritt) === j && (k.mandatsdatum || h.eintritt) > stichJ ? iso(j, 9, 15) : stichJ;
       daten.Sollstellung.push({
-        sollstellung_id: neueId('Sollstellung'), beitragskonto_id: k.beitragskonto_id, jahr: j, soll_betrag: betrag,
+        sollstellung_id: neueId('Sollstellung'), beitragskonto_id: k.beitragskonto_id, jahr: j, art: 'jahreslauf', soll_betrag: betrag,
         ist_betrag: status === 'bezahlt' ? betrag : status === 'ruecklastschrift' || status === 'gemahnt' ? 0 : null,
         gebuehr: status === 'ruecklastschrift' ? 5 : null, status, sepa_sequenz: sequenz,
         einzugsdatum: einzug, buchungsdatum: status === 'bezahlt' ? (lastschrift ? einzug : plusTage(einzug, z.int(1, 60))) : null,
@@ -694,31 +744,41 @@ function erzeugeVerein(optionen) {
   const jlF = laufend[6][0].f;
   jlF.mitglied_id = alT.mitglied_id;
   const benutzer = [
-    ['vorstand@tsv-ergoldsbach.de', vorsitz, 'Vorstand', null],
-    ['verwaltung@tsv-ergoldsbach.de', null, 'Mitgliederverwalter', null],
-    ['kassier@tsv-ergoldsbach.de', kassier, 'Kassier', null],
-    ['fussball@tsv-ergoldsbach.de', alF, 'Abteilungsleiter', 1],
-    ['turnen@tsv-ergoldsbach.de', alT, 'Abteilungsleiter', 2],
-    ['turnen@tsv-ergoldsbach.de', alT, 'Jugendleiter', null]
+    ['vorstand@tsv-ergoldsbach.de', vorsitz, [['Vorstand', null]]],
+    ['verwaltung@tsv-ergoldsbach.de', null, [['Mitgliederverwalter', null]]],
+    ['kassier@tsv-ergoldsbach.de', kassier, [['Kassier', null]]],
+    ['fussball@tsv-ergoldsbach.de', alF, [['Abteilungsleiter', 1]]],
+    ['turnen@tsv-ergoldsbach.de', alT, [['Abteilungsleiter', 2], ['Jugendleiter', null]]]
   ];
-  benutzer.forEach(([email, p, rolle, abt]) => daten.Benutzer.push({
-    benutzer_id: neueId('Benutzer'), email, name: p ? p.vorname + ' ' + p.nachname : 'Mitgliederverwaltung', rolle,
-    abteilung_id: abt, mitglied_id: p ? p.mitglied_id : null, aktiv: true, angelegt_am: iso(JAHR, 9, 1),
-    bemerkung: rolle === 'Mitgliederverwalter' ? 'Funktionskonto – Administrator' : null,
-    version: 1, geaendert_am: AENDERUNG, geaendert_von: 'verwaltung@tsv-ergoldsbach.de'
-  }));
+  benutzer.forEach(([email, p, rollen]) => {
+    const bid = neueId('Benutzer');
+    daten.Benutzer.push({
+      benutzer_id: bid, email, name: p ? p.vorname + ' ' + p.nachname : 'Mitgliederverwaltung',
+      mitglied_id: p ? p.mitglied_id : null, aktiv: true, angelegt_am: iso(JAHR, 9, 1),
+      bemerkung: rollen.some(([r]) => r === 'Mitgliederverwalter') ? 'Funktionskonto – Administrator' : null,
+      version: 1, geaendert_am: AENDERUNG, geaendert_von: 'verwaltung@tsv-ergoldsbach.de'
+    });
+    rollen.forEach(([rolle, abt]) => daten.Benutzerrolle.push({
+      benutzerrolle_id: neueId('Benutzerrolle'), benutzer_id: bid, rolle, abteilung_id: abt, aktiv: true, bemerkung: null,
+      version: 1, geaendert_am: AENDERUNG, geaendert_von: 'verwaltung@tsv-ergoldsbach.de'
+    }));
+  });
 
   // ---- Absichtliche Datenfehler (nur mit Option fehler)
   if (opt.fehler) {
     const merke = (art, tab, id) => fehlerliste.push({ art, tab, id });
     konten.filter(k => k.zahlweg === 'Lastschrift' && k.aktiv).slice(3, 5).forEach(k => { k.mandatsreferenz = null; k.mandatsdatum = null; merke('lastschrift_ohne_mandat', 'Beitragskonto', k.beitragskonto_id); });
-    haushalteMitPersonen.filter(h => h.typ === 'familie' && h.status === 'aktiv' && h.personen.filter(p => p.beitragsgemeinschaft_id).length >= 3).slice(0, 2).forEach(h => {
-      const p = h.personen.filter(x => x.beitragsgemeinschaft_id)[2];
-      const anderes = konten.find(k => k.aktiv && k !== h.konto && k.zahlweg === 'Lastschrift');
-      p.beitragskonto_id = anderes.beitragskonto_id;
-      merke('gemeinschaft_zwei_konten', 'Beitragsgemeinschaft', p.beitragsgemeinschaft_id);
+    daten.Beitragsverhaeltnis.filter(v => !v.gueltig_bis && v.beitragskonto_id && (v.beitragsart_id === 4 || v.beitragsart_id === 5)).slice(0, 2).forEach(v => {
+      v.beitragskonto_id = null;
+      merke('verhaeltnis_ohne_konto', 'Beitragsverhaeltnis', v.verhaeltnis_id);
     });
-    personen.filter(p => istAktiv(p) && p.beitragsart_id && !p.beitragsgemeinschaft_id && p._haushalt.typ === 'einzel').slice(0, 2).forEach(p => { p.beitragsart_id = null; merke('aktiv_ohne_beitrag', 'Mitglied', p.mitglied_id); });
+    personen.filter(p => istAktiv(p) && p._haushalt.typ === 'einzel').slice(0, 2).forEach(p => {
+      const zos = daten.Beitragszuordnung.filter(zo => zo.mitglied_id === p.mitglied_id && !zo.gueltig_bis);
+      const vIds = new Set(zos.map(zo => zo.verhaeltnis_id));
+      daten.Beitragszuordnung = daten.Beitragszuordnung.filter(zo => zo.mitglied_id !== p.mitglied_id);
+      daten.Beitragsverhaeltnis = daten.Beitragsverhaeltnis.filter(v => !vIds.has(v.verhaeltnis_id));
+      merke('aktiv_ohne_beitrag', 'Mitglied', p.mitglied_id);
+    });
     haushalteMitPersonen.filter(h => h.typ === 'familie' && h.status === 'aktiv' && h.personen.length >= 3 && h.personen[0].status === 'aktiv').slice(5, 7).forEach(h => {
       const z0 = h.personen[0];
       const zr = z0._zeitraeume[z0._zeitraeume.length - 1];

@@ -20,9 +20,10 @@ Angeforderte Rechte (`appsscript.json`):
 | `script.scriptapp` | Zeit-Trigger anlegen |
 | `script.send_mail` | Fehlermail an das Funktionskonto |
 
-[?] `drive.file` würde vermutlich **nicht** genügen: Es erlaubt nur Dateien, die das Skript selbst erstellt
-oder geöffnet hat; die Datenbank-Datei wurde nicht von diesem Skript erstellt. Bei Zweifel ausprobieren:
-Scope auf `drive.file` ändern, `backupErstellen` ausführen – scheitert `getFileById`, bleibt es bei `drive`.
+Hinweis zum Scope `drive`: `drive.file` reicht hier technisch **nicht** aus, weil `backupErstellen` per
+`DriveApp.getFileById(DB_ID)` und `DriveApp.getFolderById(BACKUP_ORDNER_ID)` auf bereits vorhandene Drive-Objekte
+zugreift, die nicht von diesem Skript erstellt wurden. Deshalb ist das Backup bewusst als eigenes Projekt ohne
+WebApp von der Mitgliederverwaltung getrennt.
 
 ## Einrichtung (einmalig, im Funktionskonto)
 1. **Backup-Ordner** in der geteilten Ablage anlegen. Zugriff: nur Funktionskonto und höchstens zwei
@@ -67,3 +68,18 @@ Es wird **nie automatisch** zurückgespielt – ein Fehler dabei würde den aktu
 Eine Kopie eines Sheets dieser Größe dauert Sekunden; Trigger-Laufzeit und Drive-Kontingente sind bei einer
 täglichen Sicherung unkritisch. Fehlermails: eine pro fehlgeschlagenem Lauf (tägliches Mail-Kontingent weit
 unterschritten).
+
+## Jahresarchivierung (Schritt A – `Archiv.js`, Maßnahme A-10)
+Um die Produktiv-Datenbank dauerhaft schlank unter dem Google-Sheets-Limit zu halten, können abgeschlossene
+Altjahrgänge manuell archiviert werden:
+1. Im Apps-Script-Editor dieses Projekts `jahresArchivErstellen(<Jahr>)` ausführen (z. B. `jahresArchivErstellen(2019)`).
+   - Das Skript prüft wie bei `backupErstellen` zuerst die Ordnerfreigabe (`Eingeschränkt`).
+   - Es liest `_Protokoll`, `Anschreiben`, `Sollstellung` und `Aufbewahrungsfrist` aus `DB_ID` (**readonly**).
+   - Es legt im Backup-Ordner den Unterordner `Mitgliederverwaltung Archiv <Jahr>` an (bestehende Archivordner werden
+     nie überschrieben), speichert je Tab mit archivierbaren Zeilen `<Tab>.csv`, verifiziert die Zeilenzahlen
+     durch Zurücklesen und legt `quittung.json` ab.
+   - Die tägliche Backup-Aufräumregel (`BackupPlan.zuLoeschen`) fasst Archivordner nie an.
+2. Die im Ausführungsprotokoll (und in `quittung.json`) ausgegebene Quittung (`ARCHIV-<Jahr>-<Prüfsumme>`) wird
+   anschließend in **Schritt B** in der Haupt-WebApp (`apiDatenschutzArchivBereinigen`, nur `datenschutz_bearbeiten`)
+   verwendet, um exakt die archivierten Zeilen aus der Produktiv-DB zu entfernen (siehe `docs/BETRIEB.md`, Abschnitt 6).
+

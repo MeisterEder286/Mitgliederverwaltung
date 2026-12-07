@@ -69,20 +69,22 @@ test('Übersicht: Kassier und MV ja, Abteilungsleiter nein; Kennzahlen und Kurzi
   assert.strictEqual(fehlerArt(als(AL, tabs).g.apiFinanzenUebersicht(2026)).art, 'zugriff');
 });
 
-test('Kontodetail: Zusammensetzung (Gemeinschaft + Einzel) summiert sich zum Soll', () => {
+test('Kontodetail: Zusammensetzung (Kombi + Einzel) summiert sich zum Soll', () => {
   const tabs = verein();
   const { g } = als(MV, tabs);
   const d = alsObjekte(tabs);
-  // Konto mit Gemeinschaft UND eigenem Beitrag (Fall „Felix“)
+  const artMap = Object.fromEntries(d.Beitragsart.map(a => [a.beitragsart_id, a]));
+  // Konto mit Kombi-Verhältnis UND eigenem Einzelbeitrag (Fall „Felix“)
   const konto = d.Beitragskonto.find(k => {
-    const ms = d.Mitglied.filter(m => m.beitragskonto_id === k.beitragskonto_id);
-    return ms.some(m => m.beitragsgemeinschaft_id) && ms.some(m => !m.beitragsgemeinschaft_id && m.beitragsart_id);
+    const vs = d.Beitragsverhaeltnis.filter(v => v.beitragskonto_id === k.beitragskonto_id && !v.gueltig_bis);
+    return vs.some(v => ['familie', 'ehegatten'].includes(artMap[v.beitragsart_id]?.typ))
+      && vs.some(v => artMap[v.beitragsart_id]?.typ === 'einzel');
   });
   assert.ok(konto, 'Generator liefert einen Fall „Felix“');
   const det = ok(g.apiFinanzenKonto(konto.beitragskonto_id, 2026));
   const summe = det.soll.positionen.reduce((s, p) => s + p.betrag, 0);
   assert.strictEqual(Math.round(summe * 100) / 100, det.soll.betrag);
-  assert.ok(det.soll.positionen.some(p => p.art === 'gemeinschaft') && det.soll.positionen.some(p => p.art === 'einzel'));
+  assert.ok(det.soll.positionen.some(p => p.art === 'kombi') && det.soll.positionen.some(p => p.art === 'einzel'));
   assert.ok(/^TSV-\d{4}-/.test(det.mandatsvorschlag));
 });
 
@@ -119,7 +121,7 @@ test('Konto anlegen/ändern: Feldfehler, Mandatsreferenz eindeutig, IBAN-Änderu
   const geaendert = ok(g.apiFinanzenKontoSpeichern(neu.konto_id, 1, { iban: 'DE02120300000000202051' }));
   assert.strictEqual(geaendert.aktualisiert.konten[0].version, 2);
   const prot = objekte(f, '_Protokoll').filter(p => p.tabelle === 'Beitragskonto' && p.feld === 'iban' && String(p.datensatz_id) === String(neu.konto_id));
-  assert.ok(prot.some(p => p.alt_wert === 'DE89370400440532013000' && p.neu_wert === 'DE02120300000000202051'), 'IBAN alt/neu protokolliert');
+  assert.ok(prot.some(p => p.alt_wert === g.Iban.maskiere('DE89370400440532013000') && p.neu_wert === g.Iban.maskiere('DE02120300000000202051')), 'IBAN alt/neu maskiert protokolliert');
   // Kontowechsel unter demselben Mandat: alte IBAN für die Mandatsänderung gemerkt, aber nie im Snapshot
   const nachWechsel = objekte(f, 'Beitragskonto').find(k => k.beitragskonto_id === neu.konto_id);
   assert.strictEqual(nachWechsel.iban_vorher, 'DE89370400440532013000');
@@ -150,45 +152,41 @@ test('Konto anlegen/ändern: Feldfehler, Mandatsreferenz eindeutig, IBAN-Änderu
   assert.strictEqual(fehlerArt(kassier.g.apiFinanzenKontoSpeichern(neu.konto_id, 4, { bemerkung: 'x' })).art, 'zugriff');
 });
 
-test('Guards: Konto mit aktiven Personen nicht stilllegbar; Gemeinschaft nur gemeinsam umhängen', () => {
+test('Guards: Konto mit aktiven Personen nicht stilllegbar; Beitragsverhältnis geschlossen auf anderes Konto umhängen', () => {
   const tabs = verein();
   const { g } = als(MV, tabs);
   const d = alsObjekte(tabs);
-  const heute = '2026-10-25';
-  const zr = {};
-  d.Mitgliedschaftszeitraum.forEach(z => (zr[z.mitglied_id] = zr[z.mitglied_id] || []).push(z));
-  const aktiv = m => g.Mitgliedschaft.status(m, zr[m.mitglied_id] || [], heute) === 'aktiv';
-  const familie = d.Mitglied.filter(m => m.beitragsgemeinschaft_id && aktiv(m));
-  const person = familie[0];
-  const konto = d.Beitragskonto.find(k => k.beitragskonto_id === person.beitragskonto_id);
+  const artMap = Object.fromEntries(d.Beitragsart.map(a => [a.beitragsart_id, a]));
+  const kombiV = d.Beitragsverhaeltnis.find(v => !v.gueltig_bis && v.beitragskonto_id && ['familie', 'ehegatten'].includes(artMap[v.beitragsart_id]?.typ));
+  const konto = d.Beitragskonto.find(k => k.beitragskonto_id === kombiV.beitragskonto_id);
   const f1 = fehlerArt(g.apiFinanzenKontoStilllegen(konto.beitragskonto_id, konto.version));
   assert.match(f1.meldung, /aktive Person/);
 
   const anderes = d.Beitragskonto.find(k => k.aktiv && k.beitragskonto_id !== konto.beitragskonto_id);
-  const f2 = fehlerArt(g.apiFinanzenPersonZuordnen(person.mitglied_id, person.version, anderes.beitragskonto_id, false));
-  assert.match(f2.meldung, /Gemeinschaft/);
-  const r = ok(g.apiFinanzenPersonZuordnen(person.mitglied_id, person.version, anderes.beitragskonto_id, true));
-  const umgehaengt = r.aktualisiert.mitglieder.filter(m => m.beitragsgemeinschaft_id === person.beitragsgemeinschaft_id);
-  assert.ok(umgehaengt.length >= 2 && umgehaengt.every(m => m.beitragskonto_id === anderes.beitragskonto_id));
+  const r = ok(g.apiFinanzenKontoZuordnen(kombiV.verhaeltnis_id, kombiV.version, anderes.beitragskonto_id));
+  assert.strictEqual(r.verhaeltnis_id, kombiV.verhaeltnis_id);
+  assert.strictEqual(r.aktualisiert.verhaeltnisse[0].beitragskonto_id, anderes.beitragskonto_id);
 });
 
-test('Gemeinschaft: anlegen, Person aufnehmen (übernimmt Konto), entfernen, auflösen', () => {
+test('Beitragsverhältnis: anlegen, Person zuordnen, Rolle ändern, entfernen, beenden', () => {
   const tabs = verein();
   const { g } = als(MV, tabs);
   const d = alsObjekte(tabs);
-  const neu = ok(g.apiFinanzenGemeinschaftSpeichern(null, null, { bezeichnung: 'Familie Test', festbetrag: 160 }));
-  const gid = neu.gemeinschaft_id;
-  const leer = fehlerArt(g.apiFinanzenGemeinschaftSpeichern(null, null, { bezeichnung: '' }));
-  assert.ok(leer.felder.some(x => x.feld === 'bezeichnung'));
-  const p = d.Mitglied.find(m => !m.beitragsgemeinschaft_id && m.beitragsart_id && m.beitragskonto_id);
-  const r = ok(g.apiFinanzenGemeinschaftMitglied(gid, p.mitglied_id, p.version, 'hinzu'));
-  const nachher = r.aktualisiert.mitglieder.find(m => m.mitglied_id === p.mitglied_id);
-  assert.strictEqual(nachher.beitragsgemeinschaft_id, gid);
-  assert.ok(r.hinweise.some(h => /Festbetrag/.test(h)));
-  const r2 = ok(g.apiFinanzenGemeinschaftMitglied(gid, p.mitglied_id, nachher.version, 'entfernen'));
-  assert.ok(!r2.aktualisiert.mitglieder[0].beitragsgemeinschaft_id);
-  const auf = ok(g.apiFinanzenGemeinschaftAufloesen(gid, 1));
-  assert.strictEqual(auf.aktualisiert.gemeinschaften[0].aktiv, false);
+  const kontoId = d.Beitragskonto.find(k => k.aktiv).beitragskonto_id;
+  const neu = ok(g.apiFinanzenVerhaeltnisSpeichern(null, null, { bezeichnung: 'Familie Test', beitragsart_id: 4, beitragskonto_id: kontoId, sonderbetrag: 160 }));
+  const vid = neu.verhaeltnis_id;
+  const leer = fehlerArt(g.apiFinanzenVerhaeltnisSpeichern(null, null, { bezeichnung: 'Ohne Art' }));
+  assert.ok(leer.felder.some(x => x.feld === 'beitragsart_id'));
+  const p = d.Mitglied.find(m => m.status === 'aktiv');
+  const r = ok(g.apiFinanzenVerhaeltnisZuordnung(vid, p.mitglied_id, 'hinzu', { rolle: 'erwachsener' }));
+  assert.strictEqual(r.aktualisiert.zuordnungen[0].verhaeltnis_id, vid);
+  assert.strictEqual(r.aktualisiert.zuordnungen[0].rolle, 'erwachsener');
+  const rRolle = ok(g.apiFinanzenVerhaeltnisZuordnung(vid, p.mitglied_id, 'rolle', { rolle: 'kind' }));
+  assert.strictEqual(rRolle.aktualisiert.zuordnungen[0].rolle, 'kind');
+  const r2 = ok(g.apiFinanzenVerhaeltnisZuordnung(vid, p.mitglied_id, 'entfernen'));
+  assert.ok(r2.aktualisiert.zuordnungen[0].gueltig_bis);
+  const auf = ok(g.apiFinanzenVerhaeltnisBeenden(vid, 1, '2026-12-31'));
+  assert.strictEqual(auf.aktualisiert.verhaeltnisse[0].gueltig_bis, '2026-12-31');
 });
 
 test('Sollstellungslauf: Probelauf, Anlegen mit wenigen Tabellenzugriffen, keine Doppelten, Schutz vor veralteter Vorschau', () => {
@@ -257,6 +255,17 @@ test('Teilzahlung/Überzahlung (F-0702): Rest bleibt offen und wird nur als Rest
   const hb = ok(k.g.apiFamilieKontohistorie(b.beitragskonto_id)).jahre.find(j => j.jahr === 2027);
   assert.strictEqual(hb.guthaben, 10);
   assert.ok(ok(k.g.apiFinanzenJahresuebersicht()).jahre.find(j => j.jahr === 2027).guthaben >= 10);
+});
+
+test('Punkt 8: Einzel-Beitragsverhältnis erlaubt im selben Zeitraum höchstens eine Person', () => {
+  const tabs = verein();
+  const { f, g } = als(MV, tabs);
+  const arten = Object.fromEntries(objekte(f, 'Beitragsart').map(a => [a.beitragsart_id, a]));
+  const einzelV = objekte(f, 'Beitragsverhaeltnis').find(v => !v.gueltig_bis && arten[v.beitragsart_id] && arten[v.beitragsart_id].typ === 'einzel');
+  const schonDrin = new Set(objekte(f, 'Beitragszuordnung').filter(z => z.verhaeltnis_id === einzelV.verhaeltnis_id && !z.gueltig_bis).map(z => z.mitglied_id));
+  const anderer = objekte(f, 'Mitglied').find(m => m.status === 'aktiv' && !schonDrin.has(m.mitglied_id));
+  const err = fehlerArt(g.apiFinanzenVerhaeltnisZuordnung(einzelV.verhaeltnis_id, anderer.mitglied_id, 'hinzu', { rolle: 'einzel', gueltig_von: '2026-06-01' }));
+  assert.match(err.meldung, /Einzel-Beitragsverhältnis.*nur einer Person/);
 });
 
 test('SEPA: Probelauf ohne Klartext-IBAN, Datei nur mit gültigem Gläubiger, XSD-valide, Vermerke, Sammelbuchung', () => {
@@ -347,7 +356,7 @@ test('Klärliste, Tarifwechsel (nur MV übernimmt), Buchhaltungsexport protokoll
     assert.strictEqual(fehlerArt(kas.g.apiFinanzenTarifwechselUebernehmen(2027, [kandidat.mitglied_id])).art, 'zugriff');
     const r = ok(g.apiFinanzenTarifwechselUebernehmen(2027, [kandidat.mitglied_id]));
     assert.strictEqual(r.anzahl, 1);
-    assert.strictEqual(objekte(f, 'Mitglied').find(m => m.mitglied_id === kandidat.mitglied_id).beitragsart_id, kandidat.nach);
+    assert.strictEqual(objekte(f, 'Beitragsverhaeltnis').find(v => v.verhaeltnis_id === kandidat.verhaeltnis_id).beitragsart_id, kandidat.nach);
   }
   const bh = ok(g.apiFinanzenBuchhaltung(2026));
   assert.ok(bh.zeilen.length > 0 && !('iban' in bh.zeilen[0]));

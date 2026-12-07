@@ -6,7 +6,7 @@
  *             Abteilung/Geschlecht, Abteilungs-Kreuztabelle, Beitragsstruktur, Mitgliedsdauer, Wohnorte,
  *             Funktionsträger, Schiedsrichter, Altersübergänge (werden 18/19/65), Austrittsgründe.
  * Datenquelle: `daten` je Tab wie aus DB.lese bzw. Bereichsdaten.fuer (Mitglied, Mitgliedschaftszeitraum, Abteilung,
- *             Abteilungszugehoerigkeit, Funktion, Funktionsart, Beitragsart, Beitragsgemeinschaft, Sollstellung).
+ *             Abteilungszugehoerigkeit, Funktion, Funktionsart, Beitragsart, Beitragsverhaeltnis, Beitragszuordnung, Sollstellung).
  *             Keine Apps-Script-Dienste – läuft in Node (Tests) und Apps Script gleich.
  * Wer darf was: – (reine Rechenfunktionen). Das Servermodul src/modul/Auswertung.js übergibt nur Daten, die der
  *             Aufrufer sehen darf (Abteilungsleiter: Sichtkreis), und rechnet vereinsweite Teile nur bei Sicht „alle“.
@@ -245,41 +245,40 @@ var Auswertung = (function () {
   // ------------------------------------------------------------------ Beitragsstruktur
 
   /**
-   * Wer zahlt was (aktive Mitglieder am Stichtag): je Beitragsart (ohne Personen in einer Gemeinschaft mit Festbetrag)
-   * Anzahl und rechnerische Summe; Gemeinschaften (Anzahl, Personen, Summe Festbetrag); Soll des Jahres aus
-   * Sollstellung (ohne storniert). Braucht Finanzsicht.
+   * Wer zahlt was (aktive Mitglieder am Stichtag): je Einzel-Beitragsart Anzahl und rechnerische Summe;
+   * Kombi-Beitragsverhältnisse (Anzahl, Personen, Summe); Soll des Jahres aus Sollstellung (ohne storniert).
+   * Braucht Finanzsicht.
    */
   function beitragsstruktur(daten, stichtag, jahr) {
     var ix = index(daten);
-    var gem = {};
-    liste(daten, 'Beitragsgemeinschaft').forEach(function (g) { gem[g.beitragsgemeinschaft_id] = g; });
-    var arten = {}, gemeinschaften = {}, ohne = 0;
-    aktive(daten, ix, stichtag).forEach(function (m) {
-      var g = m.beitragsgemeinschaft_id ? gem[m.beitragsgemeinschaft_id] : null;
-      // Beträge zum Stichtag (nach einer Beitragsänderung gilt davor betrag_vorher/festbetrag_vorher)
-      var fest = Beitrag.festbetragAm(g, stichtag);
-      if (g && fest !== null) {
-        var e = gemeinschaften[g.beitragsgemeinschaft_id] = gemeinschaften[g.beitragsgemeinschaft_id] ||
-          { beitragsgemeinschaft_id: g.beitragsgemeinschaft_id, bezeichnung: g.bezeichnung, festbetrag: fest, personen: 0 };
-        e.personen++;
-        return;
-      }
-      var b = ix.beitragsart[m.beitragsart_id];
-      if (!b) { ohne++; return; }
-      var a = arten[b.beitragsart_id] = arten[b.beitragsart_id] ||
-        { beitragsart_id: b.beitragsart_id, bezeichnung: b.bezeichnung, betrag: Beitrag.betragAm(b, stichtag), anzahl: 0, summe: 0 };
-      a.anzahl++;
-      a.summe = Math.round(a.anzahl * a.betrag * 100) / 100;
+    var arten = {}, kombi = {}, ohne = 0;
+    Beitrag.mitIndex(daten, function () {
+      aktive(daten, ix, stichtag).forEach(function (m) {
+        var aktiv = Beitrag.aktivFuerMitglied(m.mitglied_id, daten, stichtag);
+        if (!aktiv || !aktiv.verhaeltnis || !aktiv.art) { ohne++; return; }
+        var v = aktiv.verhaeltnis, b = aktiv.art;
+        var betrag = Beitrag.verhaeltnisBetrag(v, b, stichtag);
+        if (Beitrag.istKombi(b)) {
+          var e = kombi[v.verhaeltnis_id] = kombi[v.verhaeltnis_id] ||
+            { verhaeltnis_id: v.verhaeltnis_id, bezeichnung: v.bezeichnung || b.bezeichnung, betrag: betrag, personen: 0 };
+          e.personen++;
+          return;
+        }
+        var a = arten[b.beitragsart_id] = arten[b.beitragsart_id] ||
+          { beitragsart_id: b.beitragsart_id, bezeichnung: b.bezeichnung, betrag: Beitrag.betragAm(b, stichtag), anzahl: 0, summe: 0 };
+        a.anzahl++;
+        a.summe = Math.round((a.summe + betrag) * 100) / 100;
+      });
     });
-    var gl = Object.keys(gemeinschaften).map(function (k) { return gemeinschaften[k]; });
+    var kl = Object.keys(kombi).map(function (k) { return kombi[k]; });
     var soll = liste(daten, 'Sollstellung').filter(function (s) { return Number(s.jahr) === Number(jahr) && s.status !== 'storniert'; })
       .reduce(function (n, s) { return n + (Number(s.soll_betrag) || 0); }, 0);
     return {
       stichtag: stichtag, jahr: jahr,
       beitragsarten: Object.keys(arten).map(function (k) { return arten[k]; }).sort(function (a, b) { return b.anzahl - a.anzahl; }),
-      gemeinschaften: { anzahl: gl.length, personen: gl.reduce(function (n, g) { return n + g.personen; }, 0),
-        summe: Math.round(gl.reduce(function (n, g) { return n + g.festbetrag; }, 0) * 100) / 100,
-        je_betrag: gl.reduce(function (o, g) { o[g.festbetrag] = (o[g.festbetrag] || 0) + 1; return o; }, {}) },
+      gemeinschaften: { anzahl: kl.length, personen: kl.reduce(function (n, g) { return n + g.personen; }, 0),
+        summe: Math.round(kl.reduce(function (n, g) { return n + g.betrag; }, 0) * 100) / 100,
+        je_betrag: kl.reduce(function (o, g) { o[g.betrag] = (o[g.betrag] || 0) + 1; return o; }, {}) },
       ohne_beitrag: ohne,
       soll_jahr: Math.round(soll * 100) / 100
     };
@@ -350,10 +349,10 @@ var Auswertung = (function () {
 
   // ------------------------------------------------------------------ Altersübergänge (Jug19A, 65neuA)
 
-  /** Passende Beitragsart für ein Alter (aktive Arten mit Altersgrenzen; ohne Grenzen – z. B. Fördermitglied – nie). */
+  /** Passende Einzel-Beitragsart für ein Alter (aktive Einzel-Arten mit Altersgrenzen; ohne Grenzen – z. B. Fördermitglied – nie). */
   function artFuerAlter(beitragsarten, alter) {
     var passend = beitragsarten.filter(function (b) {
-      if (b.aktiv === false) return false;
+      if (b.aktiv === false || b.typ === 'familie' || b.typ === 'ehegatten') return false;
       var von = b.alter_von === null || b.alter_von === undefined || b.alter_von === '' ? null : Number(b.alter_von);
       var bis = b.alter_bis === null || b.alter_bis === undefined || b.alter_bis === '' ? null : Number(b.alter_bis);
       if (von === null && bis === null) return false;
@@ -366,32 +365,34 @@ var Auswertung = (function () {
 
   /**
    * Aktive Mitglieder, die im Kalenderjahr `jahr` eines der `alter` (Standard 18, 19, 65) erreichen – mit aktueller und
-   * künftiger Beitragsart (Tarifwechsel zum Jahreswechsel). Personen in einer Gemeinschaft mit Festbetrag: Hinweis
+   * künftiger Beitragsart (Tarifwechsel zum Jahreswechsel). Personen in einem Kombi-Beitragsverhältnis: Hinweis
    * auf die Familienübersicht statt automatischem Wechsel.
    */
   function uebergaenge(daten, jahr, alter, stichtag) {
     var ix = index(daten);
     var grenzen = (alter && alter.length ? alter : [18, 19, 65]).map(Number);
-    var gem = {};
-    liste(daten, 'Beitragsgemeinschaft').forEach(function (g) { gem[g.beitragsgemeinschaft_id] = g; });
     var arten = liste(daten, 'Beitragsart');
+    var tag = stichtag || (jahr - 1) + '-12-31';
     var aus = [];
-    aktive(daten, ix, stichtag || (jahr - 1) + '-12-31').forEach(function (m) {
-      var a = m.geburtsdatum ? Mitgliedschaft.alterImJahr(m.geburtsdatum, jahr) : null;
-      if (a === null || grenzen.indexOf(a) < 0) return;
-      var aktuell = ix.beitragsart[m.beitragsart_id] || null;
-      var g = m.beitragsgemeinschaft_id ? gem[m.beitragsgemeinschaft_id] : null;
-      var kuenftig = artFuerAlter(arten, a);
-      var hinweis = null;
-      if (g && g.festbetrag !== null && g.festbetrag !== undefined && g.festbetrag !== '') hinweis = 'in Gemeinschaft „' + g.bezeichnung + '“ – siehe Familienübersicht';
-      else if (aktuell && (aktuell.alter_von === null || aktuell.alter_von === undefined) && (aktuell.alter_bis === null || aktuell.alter_bis === undefined)) hinweis = 'Beitragsart ohne Altersgrenze – kein Wechsel';
-      aus.push({
-        mitglied_id: m.mitglied_id, mitgliedsnummer: m.mitgliedsnummer, name: [m.nachname, m.vorname].filter(Boolean).join(', '),
-        geburtsdatum: m.geburtsdatum, wird: a,
-        aktuell: aktuell ? aktuell.bezeichnung : (g ? g.bezeichnung : null),
-        kuenftig: hinweis ? null : (kuenftig ? kuenftig.bezeichnung : null),
-        wechsel: !hinweis && !!kuenftig && (!aktuell || kuenftig.beitragsart_id !== aktuell.beitragsart_id),
-        hinweis: hinweis
+    Beitrag.mitIndex(daten, function () {
+      aktive(daten, ix, tag).forEach(function (m) {
+        var a = m.geburtsdatum ? Mitgliedschaft.alterImJahr(m.geburtsdatum, jahr) : null;
+        if (a === null || grenzen.indexOf(a) < 0) return;
+        var aktiv = Beitrag.aktivFuerMitglied(m.mitglied_id, daten, tag);
+        var v = aktiv ? aktiv.verhaeltnis : null;
+        var aktuell = aktiv ? aktiv.art : null;
+        var kuenftig = artFuerAlter(arten, a);
+        var hinweis = null;
+        if (aktuell && Beitrag.istKombi(aktuell)) hinweis = 'im Kombi-Beitragsverhältnis „' + (v.bezeichnung || aktuell.bezeichnung) + '“ – siehe Familienübersicht';
+        else if (aktuell && (aktuell.alter_von === null || aktuell.alter_von === undefined) && (aktuell.alter_bis === null || aktuell.alter_bis === undefined)) hinweis = 'Beitragsart ohne Altersgrenze – kein Wechsel';
+        aus.push({
+          mitglied_id: m.mitglied_id, mitgliedsnummer: m.mitgliedsnummer, name: [m.nachname, m.vorname].filter(Boolean).join(', '),
+          geburtsdatum: m.geburtsdatum, wird: a,
+          aktuell: aktuell ? (Beitrag.istKombi(aktuell) ? (v.bezeichnung || aktuell.bezeichnung) : aktuell.bezeichnung) : null,
+          kuenftig: hinweis ? null : (kuenftig ? kuenftig.bezeichnung : null),
+          wechsel: !hinweis && !!kuenftig && (!aktuell || kuenftig.beitragsart_id !== aktuell.beitragsart_id),
+          hinweis: hinweis
+        });
       });
     });
     return aus.sort(function (x, y) { return x.wird - y.wird || String(x.geburtsdatum).localeCompare(String(y.geburtsdatum)); });

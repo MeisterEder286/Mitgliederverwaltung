@@ -3,7 +3,7 @@
  * Inhaberwechsel nur mit neuem Mandat (F-0701), Teilzahlung/Überzahlung (F-0702), Anschreiben nach der Umstellung
  * (F-0703), Mahnungen nur fällige Posten mit Stufe (F-0704/F-0705), Vier-Augen-Hinweis (F-0706), Mandatsreferenz-
  * Vorschlag beim Anlegen (F-0708), Sprung zum Tarifwechsel (F-0710), Kacheln mobil ohne waagrechtes Scrollen (F-0711),
- * Festbetrag folgt der Regel (F-0712). Läuft mit npm run test:ui.
+ * Beitragsverhältnis anlegen mit Tarifwahl und optionalem Sonderbetrag (F-0712). Läuft mit npm run test:ui.
  */
 'use strict';
 const test = require('node:test');
@@ -94,9 +94,20 @@ test('F-0702: Teilzahlung lässt den Rest offen, Überzahlung zeigt Guthaben', a
 test('F-0703: Anschreiben nach der Umstellung geht an die Umgestellten, mit Jahr des Stichtags', async () => {
   const tabs = verein();
   const m = tabs.Mitglied, k = m[0];
-  const gem = {};
-  m.slice(1).forEach(z => { const g = z[k.indexOf('beitragsgemeinschaft_id')]; if (g && z[k.indexOf('status')] === 'aktiv') (gem[g] = gem[g] || []).push(z); });
-  const kinder = Object.values(gem).filter(l => l.length >= 3).slice(0, 2).map(f => {
+  const ba = tabs.Beitragsart, kba = ba[0];
+  const bv = tabs.Beitragsverhaeltnis, kbv = bv[0];
+  const bz = tabs.Beitragszuordnung, kbz = bz[0];
+  const famArten = new Set(ba.slice(1).filter(z => z[kba.indexOf('typ')] === 'familie').map(z => z[kba.indexOf('beitragsart_id')]));
+  const aktivFamV = new Set(bv.slice(1).filter(z => famArten.has(z[kbv.indexOf('beitragsart_id')]) && !z[kbv.indexOf('gueltig_bis')]).map(z => z[kbv.indexOf('verhaeltnis_id')]));
+  const mById = new Map(m.slice(1).map(z => [z[k.indexOf('mitglied_id')], z]));
+  const jeV = {};
+  bz.slice(1).forEach(z => {
+    const vid = z[kbz.indexOf('verhaeltnis_id')];
+    if (!aktivFamV.has(vid) || z[kbz.indexOf('gueltig_bis')]) return;
+    const pers = mById.get(z[kbz.indexOf('mitglied_id')]);
+    if (pers && pers[k.indexOf('status')] === 'aktiv') (jeV[vid] = jeV[vid] || []).push(pers);
+  });
+  const kinder = Object.values(jeV).filter(l => l.length >= 3).slice(0, 2).map(f => {
     const kind = f.slice().sort((a, b) => b[k.indexOf('geburtsdatum')] - a[k.indexOf('geburtsdatum')])[0];
     kind[k.indexOf('geburtsdatum')] = isoZuSerial('2008-05-10');
     return { id: kind[k.indexOf('mitglied_id')], name: kind[k.indexOf('nachname')] + ', ' + kind[k.indexOf('vorname')] };
@@ -205,10 +216,8 @@ test('F-0706: Vier-Augen – nach einer Änderung passt die Freigabe nicht mehr'
   } finally { await mv.schliessen(); }
 });
 
-test('F-0710/F-0711/F-0712: Sprung zum Tarifwechsel, Kacheln mobil, Festbetrag folgt der Regel', async () => {
+test('F-0710/F-0711/F-0712: Sprung zum Tarifwechsel, Kacheln mobil, Beitragsverhältnis mit Tarif und optionalem Sonderbetrag', async () => {
   const tabs = verein();
-  const sp = tabs.Beitragsgemeinschaft[0].indexOf('beitragsart_id');
-  tabs.Beitragsgemeinschaft.slice(1, 7).forEach(z => { z[sp] = ''; });
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 360, tabs });
   const p = ui.page, dlg = p.locator('dialog');
   try {
@@ -216,7 +225,7 @@ test('F-0710/F-0711/F-0712: Sprung zum Tarifwechsel, Kacheln mobil, Festbetrag f
     await ui.oeffne('familien');
     await p.getByRole('tab', { name: 'Abweichungen' }).click();
     await ui.ruhig();
-    await p.getByText(/Gemeinschaften haben noch keine Regel/).waitFor();
+    await p.getByText('Eingestellte Regeln').waitFor();
     const breite = await p.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(breite <= 360, 'waagrechtes Scrollen: ' + breite);
     // F-0710
@@ -228,14 +237,15 @@ test('F-0710/F-0711/F-0712: Sprung zum Tarifwechsel, Kacheln mobil, Festbetrag f
     await p.locator('button', { hasText: 'Tarifwechsel in Finanzen öffnen' }).click();
     await ui.ruhig();
     assert.strictEqual(await p.locator('[role=tab][aria-selected=true]').innerText(), 'Tarifwechsel');
-    // F-0712: Regel wechseln → Festbetrag der neuen Regel
-    await ui.oeffne('finanzen', { reiter: 'gemeinschaften' });
+    // F-0712: Tarif wählen – regulärer Betrag kommt direkt vom Tarif, Sonderbetrag bleibt optional leer
+    await ui.oeffne('finanzen', { reiter: 'verhaeltnisse' });
     await ui.ruhig();
-    await p.getByRole('button', { name: 'Gemeinschaft anlegen' }).click();
-    await dlg.getByLabel(/^Regel/).selectOption({ label: 'Familienbeitrag (180,00 €)' });
-    assert.strictEqual(await dlg.getByLabel(/^Festbetrag/).inputValue(), '180');
-    await dlg.getByLabel(/^Regel/).selectOption({ label: 'Ehegattenbeitrag (150,00 €)' });
-    assert.strictEqual(await dlg.getByLabel(/^Festbetrag/).inputValue(), '150');
+    await p.getByRole('button', { name: 'Beitragsverhältnis anlegen' }).click();
+    await dlg.getByLabel(/^Beitragsart \(Tarif\)/).selectOption('4');
+    assert.strictEqual(await dlg.getByLabel(/^Sonderbetrag/).inputValue(), '');
+    await dlg.getByLabel(/^Beitragsart \(Tarif\)/).selectOption('5');
+    assert.strictEqual(await dlg.getByLabel(/^Sonderbetrag/).inputValue(), '');
+    await dlg.getByRole('button', { name: 'Abbrechen' }).click();
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });

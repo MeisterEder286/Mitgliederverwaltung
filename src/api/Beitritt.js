@@ -2,7 +2,7 @@
  * API Beitritt – Beitritts-Anträge aus XML-Dateien (Access-Format) übernehmen.
  *
  * Zweck:      apiBeitrittVorschau zeigt je Antrag, was angelegt würde (vorläufige Nummern, Konto maskiert,
- *             Gemeinschaft, Dubletten, Warnungen); apiBeitrittImportieren legt alles an – je Antrag atomar.
+ *             Beitragsverhältnis, Dubletten, Warnungen); apiBeitrittImportieren legt alles an – je Antrag atomar.
  * Datenquelle: Die XML-Dateien liest der Browser; er schickt je Person die Felder als Texte (keine Dateien).
  * Wer darf was: Aktion mitglied_anlegen; zusätzlich prüft das Modul konto_bearbeiten (Bankdaten werden übernommen).
  * Besonderheiten: Logik in src/modul/Beitritt.js und src/lib/beitritt.js. Online-Anträge von der Homepage kommen
@@ -15,7 +15,7 @@ function apiBeitrittVorschau(antraege) {
   return Api.ausfuehren('apiBeitrittVorschau', 'mitglied_anlegen', function (ktx) { return BeitrittModul.vorschau(ktx, antraege); });
 }
 
-/** entscheidungen = [{ index, ueberspringen, gemeinschaft, personen: { personIndex: 'neu' | 'wiedereintritt' } }] */
+/** entscheidungen = [{ index, ueberspringen, kombi, personen: { personIndex: 'neu' | 'wiedereintritt' } }] */
 function apiBeitrittImportieren(antraege, entscheidungen) {
   return Api.ausfuehren('apiBeitrittImportieren', 'mitglied_anlegen', function (ktx) { return BeitrittModul.importieren(ktx, antraege, entscheidungen); });
 }
@@ -35,7 +35,7 @@ function apiBeitrittEingangVorschau(ids) {
   return Api.ausfuehren('apiBeitrittEingangVorschau', 'mitglied_anlegen', function (ktx) { return BeitrittModul.eingangVorschau(ktx, ids); });
 }
 
-/** entscheidungen = [{ eingang_id, ueberspringen, gemeinschaft, personen: { personIndex: 'neu' | 'wiedereintritt' } }] */
+/** entscheidungen = [{ eingang_id, ueberspringen, kombi, personen: { personIndex: 'neu' | 'wiedereintritt' } }] */
 function apiBeitrittEingangImportieren(ids, entscheidungen) {
   return Api.ausfuehren('apiBeitrittEingangImportieren', 'mitglied_anlegen', function (ktx) { return BeitrittModul.eingangImportieren(ktx, ids, entscheidungen); });
 }

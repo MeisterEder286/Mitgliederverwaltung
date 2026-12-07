@@ -32,9 +32,14 @@ function eingerichtet() {
   const tabs = e.tabs();
   const kopf = tabs.Benutzer[0];
   const zeile = (werte) => kopf.map(k => (k in werte ? werte[k] : ''));
-  tabs.Benutzer.push(zeile({ benutzer_id: 1, email: 'mv@tsv-ergoldsbach.de', rolle: 'Mitgliederverwalter', aktiv: 'ja' }));
-  tabs.Benutzer.push(zeile({ benutzer_id: 2, email: 'al@tsv-ergoldsbach.de', rolle: 'Abteilungsleiter', abteilung_id: 1, aktiv: 'ja' }));
-  tabs.Benutzer.push(zeile({ benutzer_id: 3, email: 'alt@tsv-ergoldsbach.de', rolle: 'Kassier', aktiv: 'nein' }));
+  tabs.Benutzer.push(zeile({ benutzer_id: 1, email: 'mv@tsv-ergoldsbach.de', aktiv: 'ja' }));
+  tabs.Benutzer.push(zeile({ benutzer_id: 2, email: 'al@tsv-ergoldsbach.de', aktiv: 'ja' }));
+  tabs.Benutzer.push(zeile({ benutzer_id: 3, email: 'alt@tsv-ergoldsbach.de', aktiv: 'nein' }));
+  const kopfR = tabs.Benutzerrolle[0];
+  const zeileR = (werte) => kopfR.map(k => (k in werte ? werte[k] : ''));
+  tabs.Benutzerrolle.push(zeileR({ benutzerrolle_id: 1, benutzer_id: 1, rolle: 'Mitgliederverwalter', aktiv: 'ja' }));
+  tabs.Benutzerrolle.push(zeileR({ benutzerrolle_id: 2, benutzer_id: 2, rolle: 'Abteilungsleiter', abteilung_id: 1, aktiv: 'ja' }));
+  tabs.Benutzerrolle.push(zeileR({ benutzerrolle_id: 3, benutzer_id: 3, rolle: 'Kassier', aktiv: 'ja' }));
   return tabs;
 }
 

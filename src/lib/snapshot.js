@@ -40,7 +40,8 @@ var SnapshotKern = (function () {
     Funktionsart: 'funktionsarten',
     Funktion: 'funktionen',
     Beitragsart: 'beitragsarten',
-    Beitragsgemeinschaft: 'gemeinschaften',
+    Beitragsverhaeltnis: 'verhaeltnisse',
+    Beitragszuordnung: 'zuordnungen',
     Beitragskonto: 'konten',
     Sollstellung: 'sollstellungen',
     Qualifikationsart: 'qualifikationsarten',
@@ -59,7 +60,7 @@ var SnapshotKern = (function () {
   var KORRESPONDENZ = ['Dokument', 'Anschreiben'];
   // Große Textfelder bleiben aus Basis und Snapshot heraus; sie werden bei Bedarf einzeln geladen.
   var OHNE_FELDER = { Anschreiben: ['inhalt'], Vorlage: ['text'] };
-  var FINANZ = ['Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung'];
+  var FINANZ = ['Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung'];
 
   /**
    * Bereiche des Client-Snapshots. Beim Start wird nur „kern“ geschickt; die übrigen Bereiche lädt der Browser
@@ -67,7 +68,7 @@ var SnapshotKern = (function () {
    * Grund: Mit ~1.200 Mitgliedern wäre der vollständige Snapshot ~2,8 MB (gemessen), der Kern ist ein Bruchteil.
    */
   var BEREICHE = {
-    finanzen: ['gemeinschaften', 'konten', 'sollstellungen'],
+    finanzen: ['verhaeltnisse', 'zuordnungen', 'konten', 'sollstellungen'],
     historie: ['zeitraeume', 'einwilligungen'],
     korrespondenz: ['dokumente', 'anschreiben']
   };
@@ -102,27 +103,15 @@ var SnapshotKern = (function () {
 
   function idSpalte(tab) { return Schema.TABELLEN[tab].idSpalte; }
 
-  // ------------------------------------------------------------------ IBAN (bewusst eigenständig)
+  // ------------------------------------------------------------------ IBAN (zentral aus src/lib/iban.js)
 
-  /** Prüfziffer nach ISO 13616 (mod 97). */
   function ibanOk(iban) {
-    var s = String(iban || '').replace(/\s+/g, '').toUpperCase();
-    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
-    var umgestellt = s.slice(4) + s.slice(0, 4);
-    var rest = 0;
-    for (var i = 0; i < umgestellt.length; i++) {
-      var c = umgestellt.charCodeAt(i);
-      var ziffern = c >= 65 ? String(c - 55) : umgestellt.charAt(i);
-      for (var j = 0; j < ziffern.length; j++) rest = (rest * 10 + Number(ziffern.charAt(j))) % 97;
-    }
-    return rest === 1;
+    return Iban.pruefe(iban).ok;
   }
 
-  /** 'DE89370400440532013000' → 'DE89 •••• 3000'. */
   function ibanMaskiert(iban) {
-    var s = String(iban || '').replace(/\s+/g, '').toUpperCase();
-    if (s.length < 8) return s ? '••••' : null;
-    return s.slice(0, 4) + ' •••• ' + s.slice(-4);
+    var m = Iban.maskiere(iban);
+    return m || null;
   }
 
   // ------------------------------------------------------------------ Basis
@@ -220,6 +209,8 @@ var SnapshotKern = (function () {
       zugehJe: nachFeld(t.Abteilungszugehoerigkeit, 'mitglied_id'),
       funktionenJe: nachFeld(t.Funktion, 'mitglied_id'),
       qualifikationenJe: nachFeld(t.Qualifikation, 'mitglied_id'),
+      zuordnungenJe: nachFeld(t.Beitragszuordnung, 'mitglied_id'),
+      verhaeltnis: nachId(t.Beitragsverhaeltnis, 'verhaeltnis_id'),
       funktionsart: nachId(t.Funktionsart, 'funktionsart_id'),
       qualifikationsart: nachId(t.Qualifikationsart, 'qualifikationsart_id')
     };
@@ -249,7 +240,8 @@ var SnapshotKern = (function () {
     basis.tabs.Mitglied.forEach(function (m) {
       var id = m.mitglied_id;
       if ((m.verarbeitung_eingeschraenkt === true || m.anonymisiert === true) && !verwaltung) return;
-      if (z.alle) { kreis.ids[id] = true; return; }
+      if (z.alle) kreis.ids[id] = true;
+      // Auch bei z.alle die Abteilungs-/Jugendkreise berechnen, wenn Mehrfachrollen vorliegen (A-08 / H3)
       if (z.abteilung && abt.length) {
         var zug = (ix.zugehJe[id] || []).some(function (a) {
           return hat(abt, Number(a.abteilung_id)) && Mitgliedschaft.laeuft(a.eintrittsdatum || '0000-01-01', a.austrittsdatum, heute);
@@ -272,16 +264,25 @@ var SnapshotKern = (function () {
     return kreis;
   }
 
+  /** Darf ktx hochsensible Daten (Qualifikation, fz_ampel) dieser Person sehen? Strikt pro Rolle (A-08 / H3). */
+  function hochsensibelSichtbar(mid, kreis, ktx) {
+    var zh = Rechte.zeilenSichtFuerSicht(ktx, 'hochsensibel');
+    if (zh.alle) return true;
+    if (zh.jugend && kreis.jugend[mid]) return true;
+    if (zh.abteilung && kreis.funktionEigeneAbt[mid]) return true;
+    return false;
+  }
+
   /** Darf diese Zeile einer personenbezogenen Liste gesehen werden? */
   function zeileSichtbar(tab, zeile, kreis, ktx) {
     var mid = zeile.mitglied_id;
     if (!kreis.ids[mid]) return false;
+    if (tab === 'Qualifikation') return hochsensibelSichtbar(mid, kreis, ktx);
     if (kreis.sicht.alle) return true;
     var abt = (ktx.abteilungen || []).map(Number);
     if (kreis.jugend[mid]) return true;   // Jugendleitung sieht die Person vollständig
     if (tab === 'Abteilungszugehoerigkeit') return hat(abt, Number(zeile.abteilung_id));
     if (tab === 'Funktion') return zeile.abteilung_id !== null && hat(abt, Number(zeile.abteilung_id));
-    if (tab === 'Qualifikation') return !!kreis.funktionEigeneAbt[mid];
     return true;
   }
 
@@ -338,7 +339,7 @@ var SnapshotKern = (function () {
         }).map(function (z) { return schnitt(ktx, tab, z); });
         return;
       }
-      if (tab === 'Beitragskonto' || tab === 'Beitragsgemeinschaft' || tab === 'Sollstellung') {
+      if (tab === 'Beitragskonto' || tab === 'Beitragsverhaeltnis' || tab === 'Beitragszuordnung' || tab === 'Sollstellung') {
         var ab = abJahr(ix.konfig, heute);
         aus[liste] = gefiltert(tab, finanzZeilen(basis, tab, kreis)).filter(function (z) {
           return tab !== 'Sollstellung' || Number(z.jahr) >= ab;
@@ -358,18 +359,24 @@ var SnapshotKern = (function () {
     return aus;
   }
 
-  /** Finanzzeilen: bei Zeilensicht „alle“ alles, sonst nur Konten/Gemeinschaften sichtbarer Personen. */
+  /** Finanzzeilen: bei Zeilensicht „alle“ alles, sonst nur Verhältnisse/Zuordnungen/Konten sichtbarer Personen. */
   function finanzZeilen(basis, tab, kreis) {
     var zeilen = basis.tabs[tab];
     if (kreis.sicht.alle) return zeilen;
-    var konten = {}, gemeinschaften = {};
-    basis.tabs.Mitglied.forEach(function (m) {
-      if (!kreis.ids[m.mitglied_id]) return;
-      if (m.beitragskonto_id) konten[m.beitragskonto_id] = true;
-      if (m.beitragsgemeinschaft_id) gemeinschaften[m.beitragsgemeinschaft_id] = true;
+    var verhaeltnisse = {}, konten = {};
+    (basis.tabs.Beitragszuordnung || []).forEach(function (z) {
+      if (kreis.ids[z.mitglied_id]) verhaeltnisse[z.verhaeltnis_id] = true;
     });
-    if (tab === 'Beitragsgemeinschaft') return zeilen.filter(function (g) { return gemeinschaften[g.beitragsgemeinschaft_id]; });
+    (basis.tabs.Beitragsverhaeltnis || []).forEach(function (v) {
+      if (verhaeltnisse[v.verhaeltnis_id] && v.beitragskonto_id) konten[v.beitragskonto_id] = true;
+    });
+    if (tab === 'Beitragszuordnung') return zeilen.filter(function (z) { return verhaeltnisse[z.verhaeltnis_id]; });
+    if (tab === 'Beitragsverhaeltnis') return zeilen.filter(function (v) { return verhaeltnisse[v.verhaeltnis_id]; });
     return zeilen.filter(function (z) { return konten[z.beitragskonto_id]; });
+  }
+
+  function aktivGueltig(z, tag) {
+    return (!z.gueltig_von || z.gueltig_von <= tag) && (!z.gueltig_bis || z.gueltig_bis >= tag);
   }
 
   function mitgliedFuer(m, ix, kreis, ktx, heute) {
@@ -388,13 +395,28 @@ var SnapshotKern = (function () {
       var bisAlter = Number(ix.konfig.jugend_bis_alter);
       o.jugend = Mitgliedschaft.istJugend(m.geburtsdatum, heute, isFinite(bisAlter) && ix.konfig.jugend_bis_alter !== '' && ix.konfig.jugend_bis_alter !== undefined ? bisAlter : 17);
     }
+    if (hat(sicht, 'finanz')) {
+      var laufend = (ix.zuordnungenJe[id] || []).filter(function (z) {
+        var v = ix.verhaeltnis[z.verhaeltnis_id];
+        return v && aktivGueltig(z, heute) && aktivGueltig(v, heute);
+      }).sort(function (a, b) { return String(b.gueltig_von || '').localeCompare(String(a.gueltig_von || '')); })[0];
+      if (laufend) {
+        var v = ix.verhaeltnis[laufend.verhaeltnis_id];
+        o.verhaeltnis_id = v.verhaeltnis_id;
+        o.beitragsart_id = v.beitragsart_id;
+        if (v.beitragskonto_id !== null && v.beitragskonto_id !== undefined) o.beitragskonto_id = v.beitragskonto_id;
+        o.beitragsrolle = laufend.rolle;
+      }
+    }
     o.abteilungen = (ix.zugehJe[id] || []).filter(function (a) {
       return Mitgliedschaft.aktuell(a.eintrittsdatum || '0000-01-01', a.austrittsdatum, heute) && zeileSichtbar('Abteilungszugehoerigkeit', a, kreis, ktx);
     }).map(function (a) { return a.abteilung_id; });
     o.funktionen_laufend = (ix.funktionenJe[id] || []).filter(function (f) {
       return Mitgliedschaft.aktuell(f.von, f.bis, heute) && zeileSichtbar('Funktion', f, kreis, ktx);
     }).map(function (f) { return f.funktionsart_id; });
-    if (hat(sicht, 'hochsensibel')) o.fz_ampel = fzAmpel(id, ix, heute, function (f) { return zeileSichtbar('Funktion', f, kreis, ktx); });
+    if (hat(sicht, 'hochsensibel') && hochsensibelSichtbar(id, kreis, ktx)) {
+      o.fz_ampel = fzAmpel(id, ix, heute, function (f) { return zeileSichtbar('Funktion', f, kreis, ktx); });
+    }
     return o;
   }
 
@@ -410,7 +432,7 @@ var SnapshotKern = (function () {
    */
   function zeileSichtbarFuer(basis, ktx, heute, tab, zeile) {
     var ix = indexiere(basis);
-    return !!zeile && zeileSichtbar(tab, zeile, personenkreis(basis, ix, ktx, heute), ktx);
+    return !!zeile && zeileSichtbar(tab, zeile, personenkreisGemerkt(basis, ix, ktx, heute), ktx);
   }
 
   // ------------------------------------------------------------------ Write-through
@@ -460,8 +482,15 @@ var SnapshotKern = (function () {
       }
       vormerken(a.tab, a.neu ? a.neu[idSpalte(a.tab)] : a.entfernt);
       if (a.neu && a.neu.mitglied_id !== undefined && a.neu.mitglied_id !== null) betroffen[a.neu.mitglied_id] = true;
+      if (a.tab === 'Beitragsverhaeltnis' && a.neu) {
+        (basisNeu.tabs.Beitragszuordnung || []).forEach(function (z) {
+          if (z.verhaeltnis_id === a.neu.verhaeltnis_id) betroffen[z.mitglied_id] = true;
+        });
+      }
       if (a.tab === 'Beitragskonto' && a.neu) {
-        basisNeu.tabs.Mitglied.forEach(function (m) { if (m.beitragskonto_id === a.neu.beitragskonto_id) betroffen[m.mitglied_id] = true; });
+        var vids = {};
+        (basisNeu.tabs.Beitragsverhaeltnis || []).forEach(function (v) { if (v.beitragskonto_id === a.neu.beitragskonto_id) vids[v.verhaeltnis_id] = true; });
+        (basisNeu.tabs.Beitragszuordnung || []).forEach(function (z) { if (vids[z.verhaeltnis_id]) betroffen[z.mitglied_id] = true; });
       }
     });
     Object.keys(betroffen).forEach(function (id) { vormerken('Mitglied', id); });

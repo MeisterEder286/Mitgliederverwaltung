@@ -4,7 +4,7 @@
   Zweck:      Mitglieder suchen, filtern und sortieren (alles im Browser auf App.daten), Detail mit Reitern
               (Stammdaten · Mitgliedschaft & Abteilungen · Beitrag & Zahlungen · Nachweise & Ehrungen · Einwilligungen ·
               Dokumente, Schreiben & Notizen), Bearbeiten, Neuaufnahme einzeln oder als Familie mit Zahler (IBAN-Abgleich, Konto
-              einer anderen Person, Beitragsgemeinschaft, Vertretung nur unter 18, Dublettenprüfung), Austritt (mit Konto-Guard), Wiedereintritt, Sterbefall,
+              einer anderen Person, Beitragsverhältnis & Rolle, Vertretung nur unter 18, Dublettenprüfung), Austritt (mit Konto-Guard), Wiedereintritt, Sterbefall,
               Abteilungszugehörigkeiten, Exaktsuche „Mitglied der Abteilung zuordnen“ für Abteilungsleiter,
               Listen (Kontakt, Jahrgang, Geburtstage, Passive) als CSV/Druck, E-Mail-Verteiler (Schnellknöpfe „Alle
               aktiven“, „Abteilung …“/„Meine Abteilung“, „Aktuelle Auswahl“ → Adressliste zum Kopieren, BCC).
@@ -25,7 +25,7 @@
       (h2 mit altem Titel, id „mitglied-teil-<id>“) untereinander. Eine Erweiterung, deren id in keiner Gruppe
       steht, wird ein eigener Reiter am Ende. param.reiter darf ein Reiter- oder Teil-Schlüssel sein
       (z. B. 'zahlungen', 'funktionen', 'notizen'): dann wird der passende Reiter gewählt und zum Abschnitt gescrollt.
-    - Familienleiste unter dem Detail-Kopf: weitere Personen derselben Beitragsgemeinschaft (Familien-/Ehegattenbeitrag)
+    - Familienleiste unter dem Detail-Kopf: weitere Personen desselben Beitragsverhältnisses (Familien-/Ehegattenbeitrag)
       als Sprunglinks mit param.von; „← Zurück zu <Name>“ führt über den Verlauf zur Ausgangsperson zurück.
     - Exporte werden vor dem Herunterladen/Drucken auf dem Server protokolliert (ohne Personendaten).
     - E-Mail-Verteiler sendet nichts: Adressen aus dem Snapshot der Rolle (Minderjährige über die Vertretung wie in
@@ -85,6 +85,7 @@
   .mv-link { background: none; border: 0; padding: 0; color: var(--akzent); text-decoration: underline; font: inherit; cursor: pointer; text-align: left; min-height: 36px; }
   .mv-ibantreffer label { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .mv-person [hidden], .mv-zahlung [hidden], .mv-gemeinschaft [hidden], .mv-neu-gruppe[hidden] { display: none; }
+  .mv-beitrag-person select, #mv-bz-verh-rolle { min-height: 44px; padding: 4px 8px; border: 1px solid var(--rand); border-radius: var(--radius); font: inherit; background: var(--grund); max-width: 100%; }
 </style>
 <script>
 (function () {
@@ -98,7 +99,7 @@
     ort: 'Ort', land: 'Land', geburtsdatum: 'Geburtsdatum', geschlecht: 'Geschlecht', anrede: 'Anrede',
     briefanrede: 'Briefanrede', titel: 'Titel', vorname: 'Vorname', nachname: 'Nachname', versandart: 'Versandart',
     ehrenmitglied: 'Ehrenmitglied', ehrenmitglied_seit: 'Ehrenmitglied seit', nur_funktionstraeger: 'Nur Funktionsträger (kein Mitglied)',
-    beitragsart_id: 'Beitragsart', beitragskonto_id: 'Beitragskonto', beitragsgemeinschaft_id: 'Beitragsgemeinschaft',
+    beitragsart_id: 'Beitragsart', beitragskonto_id: 'Beitragskonto', verhaeltnis_id: 'Beitragsverhältnis', beitragsrolle: 'Beitragsrolle',
     vertreter_mitglied_id: 'Gesetzliche Vertretung (Mitglied)', vertreter_name: 'Gesetzliche Vertretung (Name)',
     vertreter_kontakt: 'Vertretung Kontakt', bemerkung: 'Bemerkung', abteilung_id: 'Abteilung', status: 'Status',
     passnummer: 'Passnummer', eintrittsdatum: 'Eintritt', austrittsdatum: 'Austritt', funktionsart_id: 'Funktion',
@@ -206,15 +207,23 @@
     Object.keys(zusatz || {}).forEach(function (k) { f[k] = zusatz[k]; });
     return f;
   }
+  var ROLLE_TEXT = { einzel: 'Einzel', erwachsener: 'Erwachsener', kind: 'Kind' };
+  var TYP_TEXT = { einzel: 'Einzel', ehegatten: 'Ehegatten', familie: 'Familie' };
+  function istKombiArt(b) { return !!(b && b.typ && b.typ !== 'einzel'); }
+  function istVerhBeendet(v) { return !!(v && v.gueltig_bis && v.gueltig_bis < heute()); }
   function fkOptionen(name) {
-    // Gemeinschaftstarife (Familie/Ehepaar) gelten nur über eine Beitragsgemeinschaft, nie je Person
-    if (name === 'beitragsart_id') return A.daten.liste('beitragsarten').filter(function (b) { return b.aktiv !== false && !b.als_gemeinschaft; })
+    // Kombitarife (Familie/Ehepaar) gelten nur über ein Kombi-Beitragsverhältnis
+    if (name === 'beitragsart_id') return A.daten.liste('beitragsarten').filter(function (b) { return b.aktiv !== false && !istKombiArt(b); })
       .map(function (b) { return { wert: b.beitragsart_id, text: b.bezeichnung + ' (' + A.betrag(b.betrag) + ')' }; });
     if (name === 'beitragskonto_id') return A.daten.liste('konten').filter(function (k) { return k.aktiv !== false; })
       .map(function (k) { return { wert: k.beitragskonto_id, text: k.beitragskonto_id + ' – ' + (k.kontoinhaber_name || '') + ' (' + (k.zahlweg || '') + ')' }; })
       .sort(function (a, b) { return a.text.localeCompare(b.text); });
-    if (name === 'beitragsgemeinschaft_id') return A.daten.liste('gemeinschaften').filter(function (g) { return g.aktiv !== false; })
-      .map(function (g) { return { wert: g.beitragsgemeinschaft_id, text: g.bezeichnung + (g.festbetrag ? ' (' + A.betrag(g.festbetrag) + ')' : '') }; });
+    if (name === 'verhaeltnis_id') return A.daten.liste('verhaeltnisse').filter(function (v) { return !istVerhBeendet(v); })
+      .map(function (v) {
+        var art = v.beitragsart_id ? A.daten.hole('beitragsarten', v.beitragsart_id) : null;
+        var betrag = v.sonderbetrag !== undefined && v.sonderbetrag !== null && v.sonderbetrag !== '' ? v.sonderbetrag : (art ? art.betrag : null);
+        return { wert: v.verhaeltnis_id, text: (v.bezeichnung || (art ? art.bezeichnung : 'Verhältnis ' + v.verhaeltnis_id)) + (betrag !== null ? ' (' + A.betrag(betrag) + ')' : '') };
+      });
     if (name === 'vertreter_mitglied_id') return A.daten.liste('mitglieder').filter(function (m) { return statusVon(m) === 'aktiv' && (m.alter === undefined || m.alter >= 18); })
       .map(function (m) { return { wert: m.mitglied_id, text: A.name(m) + ' (' + m.mitgliedsnummer + ')' }; })
       .sort(function (a, b) { return a.text.localeCompare(b.text); });
@@ -247,7 +256,7 @@
     var alter = geburtsdatum ? jahreSeit(geburtsdatum) : null;
     if (alter === null) return null;
     var passend = A.daten.liste('beitragsarten').filter(function (b) {
-      return b.aktiv !== false && !b.als_gemeinschaft && (b.alter_von === undefined || b.alter_von === null || alter >= b.alter_von) &&
+      return b.aktiv !== false && !istKombiArt(b) && (b.alter_von === undefined || b.alter_von === null || alter >= b.alter_von) &&
         (b.alter_bis === undefined || b.alter_bis === null || alter <= b.alter_bis) && (b.alter_von !== undefined || b.alter_bis !== undefined);
     });
     return passend.length ? passend[0].beitragsart_id : null;
@@ -783,21 +792,23 @@
   }
 
   /**
-   * Familienleiste unter dem Kopf (auf jedem Reiter): alle weiteren Personen derselben Beitragsgemeinschaft
-   * (Familien-/Ehegattenbeitrag) als Sprunglinks. beitragsgemeinschaft_id ist Sichtklasse „finanz“ – ohne diese
+   * Familienleiste unter dem Kopf (auf jedem Reiter): alle weiteren Personen desselben Beitragsverhältnisses
+   * (Familien-/Ehegattenbeitrag) als Sprunglinks. verhaeltnis_id ist Sichtklasse „finanz“ – ohne diese
    * Sicht fehlt das Feld im Snapshot und die Leiste entfällt. Die Bezeichnung kommt aus dem Bereich 'finanzen'
    * und wird bei Bedarf still nachgeladen.
    */
   function familienleiste(m) {
-    var gid = m.beitragsgemeinschaft_id;
-    if (!gid) return null;
-    var andere = A.daten.liste('mitglieder').filter(function (x) { return x.beitragsgemeinschaft_id === gid && x.mitglied_id !== m.mitglied_id; })
+    var vid = m.verhaeltnis_id;
+    if (!vid) return null;
+    var art = m.beitragsart_id ? A.daten.hole('beitragsarten', m.beitragsart_id) : null;
+    var andere = A.daten.liste('mitglieder').filter(function (x) { return x.verhaeltnis_id === vid && x.mitglied_id !== m.mitglied_id; })
       .sort(function (a, b) { return String(a.geburtsdatum || '9999').localeCompare(String(b.geburtsdatum || '9999')) || A.name(a).localeCompare(A.name(b)); });
-    var titel = A.el('strong', 'Familien-/Ehegattenbeitrag');
-    var leiste = A.el('div', null, { className: 'mv-familie', role: 'group', aria: { label: 'Weitere Personen der Beitragsgemeinschaft' } }, [titel]);
+    if (!andere.length && !istKombiArt(art)) return null;
+    var titel = A.el('strong', art ? art.bezeichnung : 'Familien-/Ehegattenbeitrag');
+    var leiste = A.el('div', null, { className: 'mv-familie', role: 'group', aria: { label: 'Weitere Personen im Beitragsverhältnis' } }, [titel]);
     function benenne() {
-      var g = A.daten.hole('gemeinschaften', gid);
-      if (g && g.bezeichnung) titel.textContent = g.bezeichnung;
+      var v = A.daten.hole('verhaeltnisse', vid);
+      if (v && v.bezeichnung) titel.textContent = v.bezeichnung;
     }
     if (A.daten.geladen('finanzen')) benenne();
     else A.daten.lade('finanzen').then(benenne, function () {});
@@ -805,6 +816,7 @@
     andere.forEach(function (x) {
       var s = statusVon(x);
       var eintrag = A.el('span', null, { className: 'mv-familie-person' }, [mitgliedLink(x, m.mitglied_id)]);
+      if (x.beitragsrolle && x.beitragsrolle !== 'einzel') eintrag.appendChild(A.el('span', ROLLE_TEXT[x.beitragsrolle] || x.beitragsrolle, { className: 'leise' }));
       if (x.alter !== undefined && x.alter !== null) eintrag.appendChild(A.el('span', x.alter + ' J.', { className: 'leise' }));
       if (s !== 'aktiv') eintrag.appendChild(A.el('span', '(' + statusText(x) + ')', { className: 'leise' }));
       leiste.appendChild(eintrag);
@@ -941,16 +953,19 @@
     beitrag: function (z, m) {
       laedt(z, 'finanzen', function () {
         var konto = m.beitragskonto_id ? A.daten.hole('konten', m.beitragskonto_id) : null;
-        var gem = m.beitragsgemeinschaft_id ? A.daten.hole('gemeinschaften', m.beitragsgemeinschaft_id) : null;
-        var art = m.beitragsart_id ? A.daten.hole('beitragsarten', m.beitragsart_id) : null;
+        var verh = m.verhaeltnis_id ? A.daten.hole('verhaeltnisse', m.verhaeltnis_id) : null;
+        var art = (verh && verh.beitragsart_id ? A.daten.hole('beitragsarten', verh.beitragsart_id) : null) ||
+          (m.beitragsart_id ? A.daten.hole('beitragsarten', m.beitragsart_id) : null);
+        var hatSonder = verh && verh.sonderbetrag !== undefined && verh.sonderbetrag !== null && verh.sonderbetrag !== '';
         var kontoLink = konto ? A.el('a', 'Konto ' + konto.beitragskonto_id + ' – ' + (konto.kontoinhaber_name || ''), { href: '#', onclick: function (e) { e.preventDefault(); A.zeige('konto', { id: konto.beitragskonto_id }); } }) : null;
         z.appendChild(A.details([
           ['Beitragskonto', kontoLink || 'kein Konto zugeordnet'],
           ['Zahlweg', konto ? A.zahlweg(konto.zahlweg) : null],
           ['IBAN', konto ? konto.iban_maskiert : null],
           ['Mandat', konto && konto.mandatsreferenz ? konto.mandatsreferenz + (konto.mandatsdatum ? ' vom ' + A.datum(konto.mandatsdatum) : '') : null],
-          ['Beitragsgemeinschaft', gem ? gem.bezeichnung + (gem.festbetrag ? ' – Pauschale ' + A.betrag(gem.festbetrag) : '') : null],
-          ['Beitragsart', art ? art.bezeichnung + ' – ' + A.betrag(art.betrag) : (gem && gem.festbetrag ? '– (in der Pauschale)' : null)]
+          ['Beitragsverhältnis', verh ? (verh.bezeichnung || (art ? art.bezeichnung : 'Verhältnis ' + verh.verhaeltnis_id)) + (hatSonder ? ' – Sonderbetrag ' + A.betrag(verh.sonderbetrag) : '') : 'kein aktives Beitragsverhältnis'],
+          ['Beitragsart', art ? art.bezeichnung + ' (' + (TYP_TEXT[art.typ] || art.typ || 'Einzel') + ') – ' + A.betrag(art.betrag) : null],
+          ['Beitragsrolle', m.beitragsrolle ? (ROLLE_TEXT[m.beitragsrolle] || m.beitragsrolle) : null]
         ], true));
         if (konto) {
           var mitzahler = A.daten.liste('mitglieder').filter(function (x) { return x.beitragskonto_id === konto.beitragskonto_id && x.mitglied_id !== m.mitglied_id; });
@@ -1026,7 +1041,7 @@
     { titel: 'Person', felder: ['anrede', 'titel', 'vorname', 'nachname', 'geburtsdatum', 'geschlecht', 'briefanrede'] },
     { titel: 'Anschrift', felder: ['strasse', 'hausnummer', 'plz', 'ort', 'land'] },
     { titel: 'Kontakt', felder: ['telefon', 'handy', 'email', 'versandart'] },
-    { titel: 'Beitrag', felder: ['beitragsart_id', 'beitragskonto_id', 'beitragsgemeinschaft_id', 'ausbildung_art', 'ausbildung_bis', 'ausbildung_nachweis_am'] },
+    { titel: 'Beitrag', felder: ['ausbildung_art', 'ausbildung_bis', 'ausbildung_nachweis_am'] },
     { titel: 'Gesetzliche Vertretung', felder: ['vertreter_mitglied_id', 'vertreter_name', 'vertreter_kontakt'] },
     { titel: 'Weitere Angaben', felder: ['ehrenmitglied', 'ehrenmitglied_seit', 'nur_funktionstraeger'] },
     { titel: 'Bemerkung', felder: ['bemerkung'] }
@@ -1092,11 +1107,11 @@
       A.daten.lade('finanzen').then(function () { A.neuZeichnen(); }).catch(function () { p.remove(); A.ladefehler(ziel, 'Die Konten konnten nicht geladen werden.', A.neuZeichnen); });
       return;
     }
-    // Wer Konten bearbeiten darf, wählt den Zahler unten im Abschnitt „Wer zahlt?“ statt über Auswahllisten.
-    // Ohne geladene Konten sind Konto/Gemeinschaft nie im Formular (leere Auswahl = Wert gelöscht).
+    // Wer Konten bearbeiten darf, wählt Zahler & Beitragsverhältnis unten im Abschnitt „Wer zahlt?“.
+    // Beitragsfelder stehen nie direkt auf Mitglied (werden über Beitragsverhältnis/-zuordnung gepflegt).
     var mitZahlung = A.sieht('finanz') && A.darf('konto_bearbeiten') && finanzGeladen;
-    var spalten = bearbeitbar('Mitglied', ['mitgliedsnummer', 'sterbedatum', 'adresse_ungueltig', 'adresse_ungueltig_am', 'status']
-      .concat(mitZahlung || !finanzGeladen ? ['beitragskonto_id', 'beitragsgemeinschaft_id'] : []));
+    var spalten = bearbeitbar('Mitglied', ['mitgliedsnummer', 'sterbedatum', 'adresse_ungueltig', 'adresse_ungueltig_am', 'status',
+      'beitragsart_id', 'beitragskonto_id', 'beitragsgemeinschaft_id']);
     var f = A.formular(mitGruppen(spalten.map(function (sp) { return feldDef(sp); })), m, { schutz: true });
     var warnung = A.el('div', null, { className: 'mv-warnung', hidden: true });
     ziel.appendChild(warnung);
@@ -1115,6 +1130,7 @@
     var zahlung = mitZahlung ? zahlungBearbeiten(ziel, m) : null;
     var speichern = A.knopf('Speichern', function () {
       var w = zahlenFK(f.werte(), 'Mitglied');
+      delete w.beitragsart_id; delete w.beitragskonto_id; delete w.beitragsgemeinschaft_id;
       if (zahlung && !zahlung.pruefe()) return null;
       speichern.disabled = true;
       f.setzeFehler([]);
@@ -1139,29 +1155,46 @@
   }
 
   /**
-   * Bearbeiten: Abschnitt „Wer zahlt den Beitrag?“ (statt der Auswahllisten Beitragskonto/Beitragsgemeinschaft).
+   * Bearbeiten: Abschnitt „Wer zahlt den Beitrag?“ und „Beitragsverhältnis“.
    * Unverändert · neues Konto per IBAN (mit Abgleich vorhandener Konten) · zahlt über eine andere Person bzw. ein
-   * vorhandenes Konto · kein Konto. Dazu Familien-/Ehegattenbeitrag: unverändert, keine, Gemeinschaft des Zielkontos
-   * oder neue Gemeinschaft nach Regel mit den übrigen Zahlern des Kontos. Liefert { eingabe(), zeigeFehler(liste), gespeichert() }.
+   * vorhandenes Konto · kein Konto. Dazu Beitragsverhältnis: unverändert, keines, bestehendes Verhältnis am Zielkonto
+   * oder neues Beitragsverhältnis (Einzel- oder Kombitarif) mit expliziter Rolle (einzel/erwachsener/kind).
+   * Liefert { eingabe(), pruefe(), zeigeFehler(liste), gespeichert() }.
    */
   function zahlungBearbeiten(ziel, m) {
     var aktiveMitglieder = A.daten.liste('mitglieder').filter(function (x) { return statusVon(x) === 'aktiv'; });
     var altKonto = m.beitragskonto_id ? A.daten.hole('konten', m.beitragskonto_id) : null;
-    var altGem = m.beitragsgemeinschaft_id ? A.daten.hole('gemeinschaften', m.beitragsgemeinschaft_id) : null;
-    var familie = altGem ? aktiveMitglieder.filter(function (x) { return x.beitragsgemeinschaft_id === altGem.beitragsgemeinschaft_id && x.mitglied_id !== m.mitglied_id; }) : [];
+    var altVerh = m.verhaeltnis_id ? A.daten.hole('verhaeltnisse', m.verhaeltnis_id) : null;
+    var altArt = (altVerh && altVerh.beitragsart_id ? A.daten.hole('beitragsarten', altVerh.beitragsart_id) : null) ||
+      (m.beitragsart_id ? A.daten.hole('beitragsarten', m.beitragsart_id) : null);
+    var familie = altVerh ? aktiveMitglieder.filter(function (x) { return x.verhaeltnis_id === altVerh.verhaeltnis_id && x.mitglied_id !== m.mitglied_id; }) : [];
     function zahlerVon(kontoId) { return aktiveMitglieder.filter(function (x) { return x.beitragskonto_id === Number(kontoId) && x.mitglied_id !== m.mitglied_id; }); }
-    function gemVonKonto(kontoId) {
-      var x = zahlerVon(kontoId).filter(function (y) { return y.beitragsgemeinschaft_id; })[0];
-      return x ? A.daten.hole('gemeinschaften', x.beitragsgemeinschaft_id) : null;
+    function kombiVonKonto(kontoId) {
+      if (!kontoId) return null;
+      return A.daten.liste('verhaeltnisse').filter(function (v) {
+        if (v.beitragskonto_id !== Number(kontoId) || istVerhBeendet(v)) return false;
+        var a = v.beitragsart_id ? A.daten.hole('beitragsarten', v.beitragsart_id) : null;
+        return istKombiArt(a);
+      })[0] || null;
     }
-    function regelName(g) { var r = g && g.beitragsart_id ? A.daten.hole('beitragsarten', g.beitragsart_id) : null; return r ? ' (' + r.bezeichnung + ')' : ''; }
+    function verhTitel(v) {
+      var a = v && v.beitragsart_id ? A.daten.hole('beitragsarten', v.beitragsart_id) : null;
+      return v ? (v.bezeichnung || (a ? a.bezeichnung : 'Verhältnis ' + v.verhaeltnis_id)) : '–';
+    }
+    function artName(v) { var r = v && v.beitragsart_id ? A.daten.hole('beitragsarten', v.beitragsart_id) : null; return r ? ' (' + r.bezeichnung + ')' : ''; }
 
     ziel.appendChild(A.el('h2', 'Wer zahlt den Beitrag?'));
     var box = A.el('section', null, { className: 'karte mv-zahlung' });
     ziel.appendChild(box);
     var mit = altKonto ? zahlerVon(altKonto.beitragskonto_id) : [];
     box.appendChild(A.el('p', 'Bisher: ' + (altKonto ? kontoText(altKonto) + (mit.length ? ' · zahlt auch für: ' + mit.map(A.name).join('; ') : '') : 'kein Beitragskonto (Zahlweg offen)')));
-    if (altGem) box.appendChild(A.el('p', 'Gemeinschaft: „' + altGem.bezeichnung + '“' + regelName(altGem) + (familie.length ? ' mit ' + familie.map(function (x) { return x.vorname || A.name(x); }).join(', ') : ''), { className: 'leise' }));
+    if (altVerh) {
+      box.appendChild(A.el('p', 'Beitragsverhältnis: „' + verhTitel(altVerh) + '“' + (altArt ? ' (' + (TYP_TEXT[altArt.typ] || altArt.typ || 'Einzel') + ', ' + A.betrag(altVerh.sonderbetrag !== undefined && altVerh.sonderbetrag !== null && altVerh.sonderbetrag !== '' ? altVerh.sonderbetrag : altArt.betrag) + ')' : '') +
+        (m.beitragsrolle ? ' · Rolle: ' + (ROLLE_TEXT[m.beitragsrolle] || m.beitragsrolle) : '') +
+        (familie.length ? ' · mit ' + familie.map(function (x) { return x.vorname || A.name(x); }).join(', ') : ''), { className: 'leise' }));
+    } else {
+      box.appendChild(A.el('p', 'Beitragsverhältnis: noch keines zugeordnet.', { className: 'leise' }));
+    }
     var z = {};
     z.art = radios('mv-bz-zahlart', [
       { wert: 'unveraendert', text: 'Unverändert' },
@@ -1208,29 +1241,52 @@
     z.kontoBox.appendChild(z.kontoInfo);
     box.appendChild(z.kontoBox);
 
-    // ganze Familie mitnehmen?
+    // ganzes Verhältnis mitnehmen?
     z.mitFamilie = A.el('input', null, { type: 'checkbox', id: 'mv-bz-familie' });
     z.mitFamilieBox = A.el('label', null, { htmlFor: 'mv-bz-familie', className: 'mv-checkzeile', hidden: true },
-      [z.mitFamilie, A.el('span', ' Ganze Familie wechselt mit (' + familie.map(function (x) { return x.vorname || A.name(x); }).join(', ') + ')')]);
+      [z.mitFamilie, A.el('span', ' Gesamtes Beitragsverhältnis wechselt mit (' + familie.map(function (x) { return x.vorname || A.name(x); }).join(', ') + ')')]);
     box.appendChild(z.mitFamilieBox);
 
-    // Familien-/Ehegattenbeitrag
-    var regeln = regelnAktiv();
-    var gemUeberschrift = A.el('h3', 'Familien-/Ehegattenbeitrag', { className: 'feldgruppe' });
-    box.appendChild(gemUeberschrift);
+    // Beitragsverhältnis
+    var alleArten = A.daten.liste('beitragsarten').filter(function (r) { return r.aktiv !== false; })
+      .sort(function (a, b) { return (istKombiArt(a) ? 1 : 0) - (istKombiArt(b) ? 1 : 0) || a.beitragsart_id - b.beitragsart_id; });
+    var verhUeberschrift = A.el('h3', 'Beitragsverhältnis', { className: 'feldgruppe' });
+    box.appendChild(verhUeberschrift);
     var g = {};
     g.art = radios('mv-bz-gemart', [
-      { wert: 'unveraendert', text: altGem ? 'Bleibt in „' + altGem.bezeichnung + '“' : 'Unverändert (keine Gemeinschaft)' },
-      { wert: 'keine', text: altGem ? 'Verlässt die Gemeinschaft – zahlt die eigene Beitragsart' : 'Keine Gemeinschaft' },
-      { wert: 'bestehend', text: 'In die Gemeinschaft des gewählten Kontos aufnehmen' }
-    ].concat(regeln.map(function (r) { return { wert: 'r' + r.beitragsart_id, text: 'Neu: ' + r.bezeichnung + ' (' + A.betrag(r.betrag) + ')' }; })), 'unveraendert');
+      { wert: 'unveraendert', text: altVerh ? 'Bleibt in „' + verhTitel(altVerh) + '“' : 'Unverändert (kein Beitragsverhältnis)' },
+      { wert: 'neu', text: 'Neues Beitragsverhältnis (Einzel-, Ehegatten- oder Familientarif)' },
+      { wert: 'bestehend', text: 'In das Kombi-Beitragsverhältnis des gewählten Kontos aufnehmen' },
+      { wert: 'keines', text: altVerh ? 'Aktuelles Beitragsverhältnis beenden (kein Beitrag)' : 'Kein Beitragsverhältnis' }
+    ], 'unveraendert');
     box.appendChild(g.art.element);
     g.info = A.el('p', '', { className: 'leise' });
     box.appendChild(g.info);
-    g.form = A.formular([{ name: 'bezeichnung', titel: 'Bezeichnung', typ: 'text', pflicht: true }, { name: 'festbetrag', titel: 'Festbetrag', typ: 'betrag', hilfe: 'Leer = Betrag der Regel.' }], {});
+    g.rolleWahl = A.el('select', null, { id: 'mv-bz-verh-rolle' });
+    g.rolleFehler = A.el('span', '', { className: 'feldfehler' });
+    g.rolleBox = A.el('div', null, { className: 'feld breit', hidden: true }, [A.el('label', 'Rolle dieser Person im Beitragsverhältnis *', { htmlFor: 'mv-bz-verh-rolle' }), g.rolleWahl, g.rolleFehler]);
+    box.appendChild(g.rolleBox);
+    g.form = A.formular([
+      { name: 'beitragsart_id', titel: 'Beitragsart (Tarif)', typ: 'auswahl', pflicht: true, zahl: true,
+        liste: alleArten.map(function (r) { return { wert: r.beitragsart_id, text: r.bezeichnung + ' (' + (TYP_TEXT[r.typ] || r.typ || 'Einzel') + ', ' + A.betrag(r.betrag) + ')' }; }) },
+      { name: 'bezeichnung', titel: 'Bezeichnung (optional)', typ: 'text', hilfe: 'z. B. „Familie Wagner“ – leer = Tarifname' },
+      { name: 'sonderbetrag', titel: 'Sonderbetrag (€, optional)', typ: 'betrag', hilfe: 'Leer = regulärer Tarifbetrag.' },
+      { name: 'gueltig_von', titel: 'Gültig ab', typ: 'datum' }
+    ], { beitragsart_id: m.beitragsart_id || beitragsartVorschlag(m.geburtsdatum) || (alleArten[0] ? alleArten[0].beitragsart_id : ''), gueltig_von: heute() });
     box.appendChild(g.form.element);
     g.form.feld('bezeichnung').addEventListener('input', function () { g.form.feld('bezeichnung').dataset.auto = 'nein'; });
+    g.rolleWahl.addEventListener('change', function () { g.rolleManuell = true; });
 
+    function stdRolleFuer(person, kombi) {
+      if (!kombi) return 'einzel';
+      return (person.alter !== undefined && person.alter !== null && person.alter < 18) ? 'kind' : 'erwachsener';
+    }
+    function aktualisiereRolle(kombi) {
+      var opt = kombi ? [{ wert: 'erwachsener', text: 'Erwachsener' }, { wert: 'kind', text: 'Kind' }] : [{ wert: 'einzel', text: 'Einzel' }];
+      var std = stdRolleFuer(m, kombi);
+      var bisher = g.rolleWahl.value;
+      waehleOptionen(g.rolleWahl, opt, g.rolleManuell && opt.some(function (o) { return o.wert === bisher; }) ? bisher : std);
+    }
     function zielKonto() {
       var a = z.art.wert();
       if (a === 'unveraendert') return altKonto ? String(altKonto.beitragskonto_id) : null;
@@ -1255,38 +1311,45 @@
         z.kontoInfo.textContent = k ? kontoText(k) + (zz.length ? ' · zahlt bisher für: ' + zz.map(A.name).join('; ') : '') : '';
       }
       z.mitFamilieBox.hidden = !(wechsel && familie.length && ziel);
-      // Gemeinschaft: was ist möglich?
-      var zielGem = ziel && ziel !== 'neu' ? gemVonKonto(ziel) : null;
-      if (zielGem && altGem && zielGem.beitragsgemeinschaft_id === altGem.beitragsgemeinschaft_id) zielGem = null;
-      var andereZahler = ziel && ziel !== 'neu' ? zahlerVon(ziel).filter(function (x) { return !x.beitragsgemeinschaft_id || (altGem && x.beitragsgemeinschaft_id === altGem.beitragsgemeinschaft_id); }) : [];
+      var zielVerh = ziel && ziel !== 'neu' ? kombiVonKonto(ziel) : null;
+      if (zielVerh && altVerh && zielVerh.verhaeltnis_id === altVerh.verhaeltnis_id) zielVerh = null;
+      var andereZahler = ziel && ziel !== 'neu' ? zahlerVon(ziel).filter(function (x) {
+        var xArt = x.beitragsart_id ? A.daten.hole('beitragsarten', x.beitragsart_id) : null;
+        return !istKombiArt(xArt) || (altVerh && x.verhaeltnis_id === altVerh.verhaeltnis_id);
+      }) : [];
       var mitzieher = z.mitFamilie.checked && !z.mitFamilieBox.hidden ? familie : [];
-      var bleibtMoeglich = !altGem || !wechsel || !familie.length || z.mitFamilie.checked;
+      var bleibtMoeglich = (!altVerh && !wechsel) || (!!altVerh && (!wechsel || !familie.length || z.mitFamilie.checked));
       g.art.zeige('unveraendert', bleibtMoeglich);
-      g.art.zeige('bestehend', !!zielGem);
-      var neuMoeglich = !!ziel && (andereZahler.length + mitzieher.length > 0 || ziel === 'neu');
-      regeln.forEach(function (r) { g.art.zeige('r' + r.beitragsart_id, neuMoeglich); });
+      g.art.zeige('bestehend', !!zielVerh);
+      g.art.zeige('keines', !!altVerh);
       var w = g.art.wert();
-      if (!g.manuell || (w === 'unveraendert' && !bleibtMoeglich) || (w === 'bestehend' && !zielGem) || (/^r/.test(w) && !neuMoeglich)) {
-        g.art.setze(zielGem ? 'bestehend' : bleibtMoeglich ? 'unveraendert' : 'keine', true);
+      if (!g.manuell || (w === 'unveraendert' && !bleibtMoeglich) || (w === 'bestehend' && !zielVerh) || (w === 'keines' && !altVerh)) {
+        g.art.setze(zielVerh ? 'bestehend' : bleibtMoeglich ? 'unveraendert' : 'neu', true);
         w = g.art.wert();
       }
-      g.zielGem = zielGem;
+      g.zielVerh = zielVerh;
       g.mit = andereZahler.concat(mitzieher).filter(function (x, i, l) { return l.indexOf(x) === i; });
-      gemUeberschrift.hidden = false;
-      g.form.element.hidden = !/^r/.test(w);
-      g.info.textContent = w === 'bestehend' && zielGem ? '„' + zielGem.bezeichnung + '“' + regelName(zielGem) + (zielGem.festbetrag ? ' – Festbetrag ' + A.betrag(zielGem.festbetrag) : '')
-        : /^r/.test(w) ? (g.mit.length ? 'Zusammen mit: ' + g.mit.map(A.name).join('; ') + ' (zahlen über dasselbe Konto).' : 'Weitere Personen kommen über „In die Gemeinschaft aufnehmen“ dazu.')
-        : w === 'unveraendert' && altGem && wechsel && familie.length ? 'Die ganze Familie wechselt auf das neue Konto.' : '';
+      verhUeberschrift.hidden = false;
+      g.form.element.hidden = w !== 'neu';
+      var gewArt = w === 'neu' ? A.daten.hole('beitragsarten', Number(g.form.werte().beitragsart_id))
+        : (w === 'bestehend' && zielVerh ? A.daten.hole('beitragsarten', zielVerh.beitragsart_id) : null);
+      var istKombi = istKombiArt(gewArt);
+      g.rolleBox.hidden = !((w === 'neu' || w === 'bestehend') && istKombi);
+      if (w === 'neu' || w === 'bestehend') aktualisiereRolle(istKombi);
       var bez = g.form.feld('bezeichnung');
-      if (/^r/.test(w) && (!bez.value || bez.dataset.auto !== 'nein')) {
-        var r = A.daten.hole('beitragsarten', Number(w.slice(1)));
-        bez.value = ((r && Number(r.max_kinder) === 0 && r.max_kinder !== undefined) ? 'Ehepaar ' : 'Familie ') + (m.nachname || '');
+      if (w === 'neu' && istKombi && (!bez.value || bez.dataset.auto !== 'nein')) {
+        bez.value = (gewArt.typ === 'ehegatten' ? 'Ehepaar ' : 'Familie ') + (m.nachname || '');
         bez.dataset.auto = 'ja';
+      } else if (w === 'neu' && !istKombi && bez.dataset.auto === 'ja') {
+        bez.value = '';
       }
+      g.info.textContent = w === 'bestehend' && zielVerh ? '„' + verhTitel(zielVerh) + '“' + artName(zielVerh)
+        : w === 'neu' && istKombi ? (g.mit.length ? 'Zusammen mit: ' + g.mit.map(A.name).join('; ') + ' (zahlen über dasselbe Konto).' : 'Weitere Personen können im Bereich Finanzen zugeordnet werden.')
+        : w === 'unveraendert' && altVerh && wechsel && familie.length ? 'Das gesamte Beitragsverhältnis wechselt auf das neue Konto.' : '';
     }
     z.art.beiAenderung(zeige);
     g.art.beiAenderung(function () { g.manuell = true; zeige(); });
-    [z.inhaber, z.kontoWahl, z.mitFamilie, z.form.feld('zahlweg')].forEach(function (e) { e.addEventListener('change', zeige); });
+    [z.inhaber, z.kontoWahl, z.mitFamilie, z.form.feld('zahlweg'), g.form.feld('beitragsart_id')].forEach(function (e) { if (e) e.addEventListener('change', zeige); });
     z.form.feld('iban').addEventListener('change', function () {
       ibanPruefen(z, function (t) {
         if (!z.kontoWahl.querySelector('option[value="' + t.beitragskonto_id + '"]')) z.kontoWahl.appendChild(A.el('option', kontoText(t), { value: String(t.beitragskonto_id) }));
@@ -1298,15 +1361,30 @@
 
     return {
       eingabe: function () {
-        var a = z.art.wert(), w = g.art.wert(), e = { zahlung: { art: a }, mitGemeinschaft: z.mitFamilie.checked && !z.mitFamilieBox.hidden, gemeinschaft: { art: w } };
+        var a = z.art.wert(), w = g.art.wert(), e = { zahlung: { art: a }, mitVerhaeltnis: z.mitFamilie.checked && !z.mitFamilieBox.hidden, verhaeltnis: { art: w } };
         if (a === 'neu') {
           var k = z.form.werte();
           if (z.inhaber.value !== 'frei') delete k.kontoinhaber_name;
           if (k.zahlweg !== 'Lastschrift') { delete k.mandatsdatum; delete k.bic; }
           e.zahlung = { art: 'neu', konto: k, inhaber: z.inhaber.value === 'selbst' ? { art: 'selbst' } : null, trotzIban: z.trotz.checked };
         } else if (a === 'konto') e.zahlung = { art: 'konto', beitragskonto_id: z.kontoWahl.value ? Number(z.kontoWahl.value) : null };
-        if (w === 'bestehend' && g.zielGem) e.gemeinschaft = { art: 'bestehend', beitragsgemeinschaft_id: g.zielGem.beitragsgemeinschaft_id };
-        else if (/^r\d+$/.test(w)) e.gemeinschaft = { art: 'neu', beitragsart_id: Number(w.slice(1)), bezeichnung: g.form.werte().bezeichnung, festbetrag: g.form.werte().festbetrag, mit: g.mit.map(function (x) { return x.mitglied_id; }) };
+        if (w === 'bestehend' && g.zielVerh) {
+          var zArt = A.daten.hole('beitragsarten', g.zielVerh.beitragsart_id);
+          e.verhaeltnis = { art: 'bestehend', verhaeltnis_id: g.zielVerh.verhaeltnis_id, rolle: istKombiArt(zArt) ? g.rolleWahl.value : 'einzel' };
+        } else if (w === 'neu') {
+          var fw = g.form.werte();
+          var nArt = A.daten.hole('beitragsarten', Number(fw.beitragsart_id));
+          var kombi = istKombiArt(nArt);
+          e.verhaeltnis = {
+            art: 'neu',
+            beitragsart_id: fw.beitragsart_id ? Number(fw.beitragsart_id) : null,
+            bezeichnung: fw.bezeichnung || null,
+            sonderbetrag: fw.sonderbetrag,
+            gueltig_von: fw.gueltig_von || heute(),
+            rolle: kombi ? g.rolleWahl.value : 'einzel',
+            mit: kombi ? g.mit.map(function (x) { return { mitglied_id: x.mitglied_id, rolle: stdRolleFuer(x, true) }; }) : []
+          };
+        }
         return e;
       },
       pruefe: function () {
@@ -1321,647 +1399,17 @@
         var kf = zf.filter(function (f) { return f.feld === 'beitragskonto_id'; })[0];
         z.kontoFehler.textContent = kf ? kf.meldung : '';
         if (zf.some(function (f) { return f.feld === 'iban' && /bereits zu Konto/.test(f.meldung); })) { z.geprueft = null; z.form.feld('iban').dispatchEvent(new Event('change')); }
-        var gf = l.filter(function (f) { return f.bereich === 'gemeinschaft'; });
+        var gf = l.filter(function (f) { return f.bereich === 'verhaeltnis'; });
         g.form.setzeFehler(gf);
-        var gm = gf.filter(function (f) { return f.feld === 'beitragsgemeinschaft_id'; })[0];
+        var rf = gf.filter(function (f) { return f.feld === 'rolle'; })[0];
+        g.rolleFehler.textContent = rf ? rf.meldung : '';
+        var gm = gf.filter(function (f) { return f.feld === 'verhaeltnis_id'; })[0];
         if (gm) { g.info.className = 'feldfehler'; g.info.textContent = gm.meldung; } else g.info.className = 'leise';
       },
       gespeichert: function () { z.form.gespeichert(); g.form.gespeichert(); }
     };
   }
 
-
-  // ================================================================== Neues Mitglied (Person oder Familie + Zahlung)
-
-  var NEU_OHNE = ['mitgliedsnummer', 'sterbedatum', 'adresse_ungueltig', 'adresse_ungueltig_am', 'status', 'ehrenmitglied', 'ehrenmitglied_seit',
-    'beitragskonto_id', 'beitragsgemeinschaft_id', 'vertreter_mitglied_id', 'vertreter_name', 'vertreter_kontakt'];
-  var UEBERNEHMEN = ['nachname', 'strasse', 'hausnummer', 'plz', 'ort', 'land', 'telefon', 'email', 'versandart'];
-
-  /** Suchfeld für eine Person aus dem Bestand; beiWahl(m). */
-  function personSuche(beschriftung, beiWahl) {
-    var id = 'mv-ps-' + Math.random().toString(36).slice(2, 7);
-    var feld = A.el('input', null, { type: 'search', id: id, placeholder: 'Name oder Mitgliedsnummer …', autocomplete: 'off' });
-    var ul = A.el('ul', null, { className: 'mv-treffer', hidden: true });
-    feld.addEventListener('input', A.verzoegert(function () {
-      var t = A.falte(feld.value).trim();
-      A.leere(ul);
-      if (!t) { ul.hidden = true; return; }
-      var l = A.daten.liste('mitglieder').filter(function (m) {
-        return statusVon(m) === 'aktiv' && (String(m.mitgliedsnummer || '') === feld.value.trim() ||
-          A.falte([m.nachname, m.vorname].join(' ')).indexOf(t) >= 0 || A.falte([m.vorname, m.nachname].join(' ')).indexOf(t) >= 0);
-      }).slice(0, 8);
-      ul.hidden = !l.length;
-      l.forEach(function (m) {
-        var b = A.el('button', A.name(m) + ' · ' + (m.mitgliedsnummer || '') + (m.ort ? ' · ' + m.ort : ''), { type: 'button' });
-        b.addEventListener('click', function () { ul.hidden = true; feld.value = A.name(m); beiWahl(m); });
-        ul.appendChild(A.el('li', null, null, [b]));
-      });
-    }, 120));
-    return A.el('div', null, { className: 'feld breit mv-personsuche' }, [A.el('label', beschriftung, { htmlFor: id }), feld, ul]);
-  }
-
-  /** Abteilungen zum Ankreuzen (mit Status aktiv/passiv). */
-  function abteilungsWahl() {
-    var box = A.el('div', null, { className: 'mv-abteilungswahl' }), wahl = [];
-    A.daten.liste('abteilungen').filter(function (a) { return a.aktiv !== false && darfAbteilung(a.abteilung_id); }).forEach(function (a) {
-      var cb = A.el('input', null, { type: 'checkbox', value: String(a.abteilung_id) });
-      var st = A.el('select', null, { aria: { label: 'Status ' + a.bezeichnung } }, [A.el('option', 'aktiv', { value: 'aktiv' }), A.el('option', 'passiv', { value: 'passiv' })]);
-      wahl.push({ cb: cb, st: st });
-      box.appendChild(A.el('label', null, null, [cb, A.el('span', a.bezeichnung), st]));
-    });
-    return { element: box, werte: function () {
-      return wahl.filter(function (x) { return x.cb.checked; }).map(function (x) { return { abteilung_id: Number(x.cb.value), status: x.st.value }; });
-    } };
-  }
-
-  /** Auswahl aus Radioknöpfen; optionen = [{ wert, text }]. Liefert { element, wert(), setze(w), beiAenderung(fn) }. */
-  function radios(name, optionen, start) {
-    var box = A.el('div', null, { className: 'mv-optionen', role: 'radiogroup' }), knoepfe = {}, hoerer = [];
-    optionen.forEach(function (o) {
-      var r = A.el('input', null, { type: 'radio', name: name, value: o.wert, checked: o.wert === start });
-      r.addEventListener('change', function () { hoerer.forEach(function (fn) { fn(o.wert); }); });
-      knoepfe[o.wert] = r;
-      box.appendChild(A.el('label', null, null, [r, A.el('span', o.text)]));
-    });
-    return {
-      element: box,
-      wert: function () { var w = null; Object.keys(knoepfe).forEach(function (k) { if (knoepfe[k].checked) w = k; }); return w; },
-      /** still: ohne die Hörer zu benachrichtigen (Vorbelegung durch die Ansicht, nicht durch den Benutzer). */
-      setze: function (w, still) { if (knoepfe[w]) { knoepfe[w].checked = true; if (!still) hoerer.forEach(function (fn) { fn(w); }); } },
-      zeige: function (w, sichtbar) { if (knoepfe[w]) knoepfe[w].parentNode.hidden = !sichtbar; },
-      beiAenderung: function (fn) { hoerer.push(fn); }
-    };
-  }
-
-  function waehleOptionen(select, optionen, wert) {
-    A.leere(select);
-    optionen.forEach(function (o) { select.appendChild(A.el('option', o.text, { value: o.wert })); });
-    if (optionen.some(function (o) { return o.wert === wert; })) select.value = wert;
-    return select.value;
-  }
-
-  function regelnAktiv() {
-    return A.daten.liste('beitragsarten').filter(function (r) { return r.aktiv !== false && r.als_gemeinschaft; })
-      .sort(function (a, b) { return a.beitragsart_id - b.beitragsart_id; });
-  }
-  function konfigZahl(k, standard) { var v = ((A.startdaten && A.startdaten.konfig) || {})[k]; return v === undefined || v === null || v === '' || isNaN(Number(v)) ? standard : Number(v); }
-  /** Grenzen einer Regel (Beitragsart mit „als Gemeinschaft“) – leere Felder wie auf dem Server (Familie.einstellungenFuer). */
-  function regelGrenzen(r) {
-    var hat = function (v) { return v !== undefined && v !== null && v !== ''; };
-    return {
-      kinderBis: hat(r.kinder_bis_alter) ? Number(r.kinder_bis_alter) : konfigZahl('familie_kinder_bis_alter', 17),
-      ausbildungBis: hat(r.ausbildung_bis_alter) ? Number(r.ausbildung_bis_alter) : null,
-      maxErwachsene: hat(r.max_erwachsene) ? Number(r.max_erwachsene) : null,
-      maxKinder: hat(r.max_kinder) ? Number(r.max_kinder) : null
-    };
-  }
-  function regelText(r) {
-    var e = regelGrenzen(r), t = [];
-    t.push(e.maxErwachsene === null ? 'beliebig viele Erwachsene' : e.maxErwachsene + ' Erwachsene');
-    if (e.maxKinder === 0) t.push('keine Kinder');
-    else t.push((e.maxKinder === null ? 'beliebig viele' : e.maxKinder) + ' Kinder bis ' + (e.kinderBis + 1) + (e.ausbildungBis !== null ? ', in Ausbildung bis ' + e.ausbildungBis : ''));
-    return t.join(', ');
-  }
-  /** Ausbildungsfelder nur zeigen, wo sie für den Familienbeitrag zählen (über der Kinder-Altersgrenze) oder schon belegt sind. */
-  function ausbildungRelevant(alter) {
-    var max = null, min = null;
-    regelnAktiv().forEach(function (r) { var e = regelGrenzen(r); if (e.ausbildungBis !== null) { max = Math.max(max || 0, e.ausbildungBis); min = min === null ? e.kinderBis : Math.min(min, e.kinderBis); } });
-    if (max === null) { max = konfigZahl('familie_ausbildung_bis_alter', 25); min = konfigZahl('familie_kinder_bis_alter', 17); }
-    return alter !== null && alter > min && alter <= max;
-  }
-
-  /**
-   * IBAN beim Verlassen des Feldes prüfen (Server: apiFinanzenIbanSuchen, Treffer nur maskiert). z = { form, ibanInfo,
-   * trotz, geprueft }. Gibt es die IBAN schon, erscheint „Dieses Konto verwenden“ (beiVerwenden(treffer)) und der Haken
-   * „Trotzdem ein eigenes, neues Konto anlegen“.
-   */
-  function ibanPruefen(z, beiVerwenden) {
-    var wert = z.form.feld('iban').value.trim();
-    if (wert === z.geprueft) return;   // z. B. erneutes „change“ beim Verlassen des Feldes – Hinweis stehen lassen
-    z.geprueft = wert;
-    A.leere(z.ibanInfo);
-    z.ibanInfo.hidden = true;
-    z.trotz.checked = false;
-    if (!wert) return;
-    A.rufe('apiFinanzenIbanSuchen', wert, A.still).then(function (r) {
-      if (z.form.feld('iban').value.trim() !== wert) return;   // inzwischen geändert
-      A.leere(z.ibanInfo);
-      z.ibanInfo.hidden = false;
-      if (!r.gueltig) { z.ibanInfo.className = 'feldfehler'; z.ibanInfo.textContent = r.fehler || 'Die IBAN ist ungültig.'; return; }
-      var treffer = r.treffer.filter(function (t) { return t.aktiv; });
-      if (!treffer.length) {
-        var still = r.treffer.filter(function (t) { return !t.aktiv; });
-        z.ibanInfo.className = 'leise';
-        z.ibanInfo.textContent = still.length ? 'IBAN gültig. Sie gehörte zu einem stillgelegten Konto (' + still.map(function (t) { return 'Konto ' + t.beitragskonto_id + ' – ' + t.kontoinhaber_name; }).join('; ') + ') – es wird ein neues Konto angelegt.'
-          : 'IBAN gültig – noch kein Konto damit vorhanden.';
-        return;
-      }
-      z.ibanInfo.className = 'mv-warnung mv-ibantreffer';
-      z.ibanInfo.appendChild(A.el('strong', 'Diese IBAN gibt es schon.'));
-      treffer.forEach(function (t) {
-        var text = kontoText(t) + (t.zahler.length ? ' · zahlt für: ' + t.zahler.map(function (x) { return x.name; }).join('; ') : '') +
-          (t.gemeinschaften.length ? ' · Gemeinschaft „' + t.gemeinschaften.map(function (g) { return g.bezeichnung; }).join('“, „') + '“' : '');
-        z.ibanInfo.appendChild(A.el('p', text));
-        z.ibanInfo.appendChild(A.knopf('Dieses Konto verwenden', function () { beiVerwenden(t); }, 'klein'));
-      });
-      z.ibanInfo.appendChild(A.el('label', null, null, [z.trotz, A.el('span', ' Trotzdem ein eigenes, neues Konto anlegen')]));
-    }).catch(function () {});
-  }
-
-  function kontoText(k) {
-    return 'Konto ' + k.beitragskonto_id + ' – ' + (k.kontoinhaber_name || '–') + ' (' + (k.zahlweg || '–') + (k.iban_maskiert ? ', ' + k.iban_maskiert : '') + ')';
-  }
-
-  function zeichneNeu(ziel) {
-    ziel.appendChild(A.knopf('← Zurück', function () { A.zurueck(); }, 'zweit klein'));
-    ziel.appendChild(A.el('h1', 'Neues Mitglied'));
-    var finanzen = A.sieht('finanz') && A.darf('konto_bearbeiten');
-    if (A.sieht('finanz') && !A.daten.geladen('finanzen')) {
-      var p = A.el('p', 'Lädt Konten …', { className: 'laedt' });
-      ziel.appendChild(p);
-      A.daten.lade('finanzen').then(function () { A.neuZeichnen(); }).catch(function () { p.remove(); A.ladefehler(ziel, 'Die Konten konnten nicht geladen werden.', A.neuZeichnen); });
-      return;
-    }
-    ziel.appendChild(A.el('p', 'Eine Person oder eine ganze Familie aufnehmen. Die Mitgliedsnummern vergibt das System.' +
-      (finanzen ? ' Danach festlegen, wer den Beitrag zahlt.' : ''), { className: 'leise' }));
-
-    var kopf = A.formular([{ name: 'eintrittsdatum', titel: 'Eintritt', typ: 'datum', pflicht: true }], { eintrittsdatum: heute() }, { schutz: true });
-    ziel.appendChild(kopf.element);
-
-    // ---------------------------------------------------------------- 1. Personen
-    var spalten = bearbeitbar('Mitglied', NEU_OHNE);
-    var personen = [];
-    var personenBox = A.el('div');
-    ziel.appendChild(A.el('h2', 'Wer tritt bei?'));
-    ziel.appendChild(personenBox);
-    var weitere = A.knopf('+ Weitere Person (Familie)', function () { neuePerson(true); }, 'zweit');
-    ziel.appendChild(A.el('div', null, { className: 'knopfleiste' }, [weitere]));
-
-    function personName(p, i) {
-      var w = p.form.werte();
-      var n = [w.vorname, w.nachname].filter(Boolean).join(' ');
-      return n || 'Person ' + (i + 1);
-    }
-    function alterVon(p) { var g = p.form.werte().geburtsdatum; return g && /^\d{4}-\d{2}-\d{2}$/.test(g) ? jahreSeit(g) : null; }
-    function minderjaehrig(p) { var a = alterVon(p); return a !== null && a < 18; }
-
-    function neuePerson(uebernehmen) {
-      var i = personen.length;
-      var start = { land: 'DE', versandart: 'E-Mail' };
-      if (uebernehmen && personen[0]) {
-        var w0 = personen[0].form.werte();
-        UEBERNEHMEN.forEach(function (n) { if (w0[n] !== null && w0[n] !== undefined) start[n] = w0[n]; });
-      }
-      var p = {};
-      p.karte = A.el('section', null, { className: 'karte mv-person' });
-      p.titel = A.el('h3', 'Person ' + (i + 1));
-      var kopfzeile = A.el('div', null, { className: 'mv-personkopf' }, [p.titel]);
-      if (i > 0) kopfzeile.appendChild(A.knopf('Entfernen', function () {
-        personen.splice(personen.indexOf(p), 1);
-        p.karte.remove();
-        aktualisiere();
-      }, 'zweit klein'));
-      p.karte.appendChild(kopfzeile);
-      if (uebernehmen && i > 0) p.karte.appendChild(A.el('p', 'Nachname, Anschrift und Kontakt von Person 1 übernommen – bitte prüfen.', { className: 'leise' }));
-      p.form = A.formular(mitGruppen(spalten.map(function (sp) { return feldDef(sp); })), start, { schutz: true });
-      p.karte.appendChild(p.form.element);
-      briefanredeKnopf(p.form);
-      if (i === 0) A.mitgliedNeuFormular = p.form;   // für Erweiterungen (z. B. Formularhilfen), die das Formular vorbefüllen
-      A.rufeErweiterungen('mitglied.formular', p.form, p.karte, i === 0 ? 'neu' : 'neu_weitere', null);
-
-      var ausbArt = p.form.feld('ausbildung_art');
-      if (ausbArt && ausbArt.parentNode) {
-        p.ausbildungHinweis = A.el('p', 'Über 17: Bei Schule, Studium oder Ausbildung bleibt die Person im Familienbeitrag – Art und voraussichtliches Ende angeben.', { className: 'leise breit mv-ausbildung-hinweis' });
-        ausbArt.parentNode.parentNode.insertBefore(p.ausbildungHinweis, ausbArt.parentNode);
-      }
-
-      // Dubletten
-      p.dublette = A.el('div', null, { className: 'mv-warnung', hidden: true });
-      p.trotz = A.el('input', null, { type: 'checkbox' });
-      p.karte.appendChild(p.dublette);
-      ['nachname', 'geburtsdatum'].forEach(function (n) { var e = p.form.feld(n); if (e) e.addEventListener('change', function () { pruefeDublette(p); }); });
-
-      // Beitragsart nach Alter vorschlagen
-      var geb = p.form.feld('geburtsdatum');
-      if (geb && p.form.feld('beitragsart_id')) geb.addEventListener('change', function () {
-        var feld = p.form.feld('beitragsart_id');
-        if (feld.value) return;
-        var v = beitragsartVorschlag(A.isoDatum(geb.value));
-        if (v) feld.value = String(v);
-      });
-
-      // Abteilungen
-      p.karte.appendChild(A.el('h3', 'Abteilungen', { className: 'feldgruppe' }));
-      p.abt = abteilungsWahl();
-      p.karte.appendChild(p.abt.element);
-
-      // Gesetzliche Vertretung – nur bei Minderjährigen
-      p.vertretungBox = A.el('div', null, { className: 'mv-vertretung', hidden: true });
-      p.vertretungWahl = A.el('select', null, { id: 'mv-vt-' + Math.random().toString(36).slice(2, 7) });
-      p.vertretungMitglied = null;
-      p.vertretungSuche = personSuche('Mitglied suchen', function (m) { p.vertretungMitglied = m; p.vertretungGewaehlt.textContent = 'Gewählt: ' + A.name(m) + ' (' + (m.mitgliedsnummer || '') + ')'; });
-      p.vertretungGewaehlt = A.el('p', '', { className: 'leise' });
-      p.vertretungFrei = A.formular([{ name: 'name', titel: 'Name', typ: 'text' }, { name: 'kontakt', titel: 'Kontakt (Telefon/E-Mail)', typ: 'text' }], {});
-      p.vertretungFehler = A.el('span', '', { className: 'feldfehler' });
-      p.vertretungBox.appendChild(A.el('h3', 'Gesetzliche Vertretung', { className: 'feldgruppe' }));
-      p.vertretungBox.appendChild(A.el('p', 'Die Person ist unter 18 – bitte angeben, wer sie gesetzlich vertritt.', { className: 'leise' }));
-      p.vertretungBox.appendChild(A.el('div', null, { className: 'feld breit' }, [A.el('label', 'Wer vertritt?', { htmlFor: p.vertretungWahl.id }), p.vertretungWahl, p.vertretungFehler]));
-      var sucheBox = A.el('div', null, null, [p.vertretungSuche, p.vertretungGewaehlt]);
-      p.vertretungBox.appendChild(sucheBox);
-      p.vertretungBox.appendChild(p.vertretungFrei.element);
-      p.vertretungWahl.addEventListener('change', function () { p.vertretungGewaehltManuell = true; zeigeVertretung(p); });
-      p.sucheBox = sucheBox;
-      p.karte.appendChild(p.vertretungBox);
-
-      p.form.element.addEventListener('change', function () { aktualisiere(); });
-      personen.push(p);
-      personenBox.appendChild(p.karte);
-      aktualisiere();
-      if (i > 0) { var vn = p.form.feld('vorname'); if (vn) try { vn.focus(); } catch (e) { /* egal */ } }
-      return p;
-    }
-
-    function zeigeVertretung(p) {
-      var w = p.vertretungWahl.value;
-      p.sucheBox.hidden = w !== 'mitglied';
-      p.vertretungFrei.element.hidden = w !== 'frei';
-    }
-
-    function pruefeDublette(p) {
-      var w = p.form.werte();
-      if (!w.nachname || !w.geburtsdatum || !/^\d{4}-\d{2}-\d{2}$/.test(w.geburtsdatum)) { p.dublette.hidden = true; return; }
-      A.rufe('apiMitgliedDublettenPruefen', w.nachname, w.geburtsdatum, A.still).then(function (liste) {
-        A.leere(p.dublette);
-        if (!liste.length) { p.dublette.hidden = true; return; }
-        p.dublette.appendChild(A.el('p', 'Achtung: Es gibt bereits ' + (liste.length === 1 ? 'eine Person' : liste.length + ' Personen') + ' mit diesem Namen und Geburtsdatum:'));
-        liste.forEach(function (x) {
-          var zeile = A.el('p', null, null, [A.el('span', x.name + ' (Nr. ' + x.mitgliedsnummer + ', ' + (x.status || '–') + ') ')]);
-          if (mitglied(x.mitglied_id)) zeile.appendChild(A.knopf(x.status === 'ausgetreten' ? 'Wiedereintritt erfassen' : 'Ansehen', function () {
-            personen.forEach(function (q) { q.form.gespeichert(); }); kopf.gespeichert();
-            A.zeige('mitglied', { id: x.mitglied_id });
-            if (x.status === 'ausgetreten') wiedereintrittDialog(mitglied(x.mitglied_id));
-          }, 'zweit klein'));
-          p.dublette.appendChild(zeile);
-        });
-        p.dublette.appendChild(A.el('label', null, null, [p.trotz, A.el('span', ' Es ist eine andere Person – trotzdem anlegen')]));
-        p.dublette.hidden = false;
-      }).catch(function () {});
-    }
-
-    // ---------------------------------------------------------------- 2. Wer zahlt?
-    var zahlung = null, gem = null, gefundenesKonto = null;
-    if (finanzen) {
-      ziel.appendChild(A.el('h2', 'Wer zahlt den Beitrag?'));
-      var zBox = A.el('section', null, { className: 'karte mv-zahlung' });
-      ziel.appendChild(zBox);
-      zahlung = {};
-      zahlung.art = radios('mv-zahlart', [
-        { wert: 'neu', text: 'Neues Konto anlegen (IBAN bzw. Zahlweg eingeben)' },
-        { wert: 'konto', text: 'Zahlt über eine andere Person bzw. ein vorhandenes Konto' },
-        { wert: 'spaeter', text: 'Noch offen – später im Bereich Finanzen klären' }
-      ], 'neu');
-      zBox.appendChild(zahlung.art.element);
-
-      // a) neues Konto
-      zahlung.neuBox = A.el('div', null, { className: 'mv-zahlteil' });
-      zahlung.inhaber = A.el('select', null, { id: 'mv-inhaber' });
-      zahlung.inhaberFehler = A.el('span', '', { className: 'feldfehler' });
-      zahlung.neuBox.appendChild(A.el('div', null, { className: 'feld breit' }, [A.el('label', 'Kontoinhaber *', { htmlFor: 'mv-inhaber' }), zahlung.inhaber, zahlung.inhaberFehler]));
-      zahlung.form = A.formular([
-        { name: 'kontoinhaber_name', titel: 'Name des Kontoinhabers', typ: 'text', hilfe: 'Nur nötig, wenn der Inhaber nicht im Antrag steht (z. B. Großeltern).' },
-        { name: 'zahlweg', titel: 'Zahlweg', typ: 'auswahl', liste: liste('zahlweg'), pflicht: true },
-        { name: 'iban', titel: 'IBAN', typ: 'text' },
-        { name: 'bic', titel: 'BIC', typ: 'text', hilfe: 'Bei deutscher IBAN nicht nötig.' },
-        { name: 'mandatsdatum', titel: 'Mandat unterschrieben am', typ: 'datum' }
-      ], { zahlweg: 'Lastschrift', mandatsdatum: heute() }, { schutz: true });
-      zahlung.neuBox.appendChild(zahlung.form.element);
-      zahlung.ibanInfo = A.el('div', null, { hidden: true });
-      zahlung.trotz = A.el('input', null, { type: 'checkbox' });
-      zahlung.form.feld('iban').parentNode.appendChild(zahlung.ibanInfo);
-      zahlung.neuBox.appendChild(A.el('p', 'Die Mandatsreferenz vergibt das System (TSV-Jahr-Mitgliedsnummer). Das unterschriebene Mandat bitte ablegen.', { className: 'leise' }));
-      zBox.appendChild(zahlung.neuBox);
-
-      // b) vorhandenes Konto
-      zahlung.kontoBox = A.el('div', null, { className: 'mv-zahlteil', hidden: true });
-      zahlung.kontoBox.appendChild(personSuche('Person suchen, über die gezahlt wird', function (m) {
-        if (!m.beitragskonto_id) { zahlung.kontoInfo.textContent = A.name(m) + ' hat noch kein Beitragskonto. Bitte ein anderes Konto wählen oder ein neues anlegen.'; zahlung.kontoInfo.className = 'mv-warnung'; return; }
-        zahlung.kontoWahl.value = String(m.beitragskonto_id);
-        zeigeKonto();
-      }));
-      zahlung.kontoWahl = A.el('select', null, { id: 'mv-kontowahl' });
-      waehleOptionen(zahlung.kontoWahl, [{ wert: '', text: '–' }].concat(fkOptionen('beitragskonto_id').map(function (o) { return { wert: String(o.wert), text: o.text }; })), '');
-      zahlung.kontoFehler = A.el('span', '', { className: 'feldfehler' });
-      zahlung.kontoBox.appendChild(A.el('div', null, { className: 'feld breit' }, [A.el('label', 'oder Konto direkt wählen', { htmlFor: 'mv-kontowahl' }), zahlung.kontoWahl, zahlung.kontoFehler]));
-      zahlung.kontoInfo = A.el('p', '', { className: 'leise' });
-      zahlung.kontoBox.appendChild(zahlung.kontoInfo);
-      zahlung.kontoWahl.addEventListener('change', zeigeKonto);
-      zBox.appendChild(zahlung.kontoBox);
-
-      zahlung.art.beiAenderung(function () { zeigeZahlung(); aktualisiere(); });
-      zahlung.form.feld('zahlweg').addEventListener('change', zeigeZahlung);
-      zahlung.inhaber.addEventListener('change', function () { zahlung.inhaberManuell = true; zeigeZahlung(); });
-      var iban = zahlung.form.feld('iban');
-      iban.setAttribute('autocomplete', 'off');
-      iban.addEventListener('change', pruefeIban);
-
-      // ---------------------------------------------------------------- 3. Familienbeitrag
-      gem = {};
-      gem.regeln = regelnAktiv();
-      gem.ueberschrift = A.el('h2', 'Familien-/Ehegattenbeitrag', { className: 'mv-neu-gruppe' });
-      gem.box = A.el('section', null, { className: 'karte mv-gemeinschaft' });
-      gem.art = radios('mv-gemart', [{ wert: 'keine', text: 'Keiner – jede Person zahlt ihre eigene Beitragsart' }]
-        .concat(gem.regeln.map(function (r) { return { wert: 'r' + r.beitragsart_id, text: r.bezeichnung + ' (' + A.betrag(r.betrag) + ') – ' + regelText(r) }; }))
-        .concat(gem.regeln.length ? [] : [{ wert: 'neu', text: 'Als Familie (neue Beitragsgemeinschaft) führen' }])
-        .concat([{ wert: 'bestehend', text: 'In die bestehende Beitragsgemeinschaft aufnehmen' }]), 'keine');
-      gem.box.appendChild(gem.art.element);
-      gem.form = A.formular([
-        { name: 'bezeichnung', titel: 'Bezeichnung', typ: 'text', pflicht: true },
-        { name: 'festbetrag', titel: 'Festbetrag', typ: 'betrag', hilfe: 'Vorbelegt mit dem Betrag der Regel. Ein anderer Betrag wird als Abweichung gemeldet.' }
-      ], {});
-      gem.box.appendChild(gem.form.element);
-      gem.form.feld('festbetrag').addEventListener('input', function () { gem.form.feld('festbetrag').dataset.auto = 'nein'; });
-      gem.form.feld('bezeichnung').addEventListener('input', function () { gem.form.feld('bezeichnung').dataset.auto = 'nein'; });
-      gem.bestehendInfo = A.el('p', '', { className: 'leise' });
-      gem.box.appendChild(gem.bestehendInfo);
-      gem.pruefung = A.el('div', null, { className: 'mv-regelpruefung', hidden: true });
-      gem.box.appendChild(gem.pruefung);
-      gem.art.beiAenderung(function () { gem.manuell = true; zeigeGemeinschaft(); });
-      gem.form.element.addEventListener('change', function () { zeigeGemeinschaft(); });
-      ziel.appendChild(gem.ueberschrift);
-      ziel.appendChild(gem.box);
-    }
-
-    function inhaberOptionen() {
-      var o = personen.map(function (p, i) { return { wert: 'p' + i, text: personName(p, i) + (minderjaehrig(p) ? ' (minderjährig)' : '') }; });
-      return o.concat([{ wert: 'frei', text: 'Jemand anderes (z. B. Großeltern) – Name eingeben' }]);
-    }
-    function ersterErwachsener() {
-      for (var i = 0; i < personen.length; i++) if (!minderjaehrig(personen[i])) return i;
-      return -1;
-    }
-
-    function zeigeZahlung() {
-      if (!zahlung) return;
-      var art = zahlung.art.wert();
-      zahlung.neuBox.hidden = art !== 'neu';
-      zahlung.kontoBox.hidden = art !== 'konto';
-      var e = ersterErwachsener();
-      var vorschlag = e >= 0 ? 'p' + e : 'frei';
-      waehleOptionen(zahlung.inhaber, inhaberOptionen(), zahlung.inhaberManuell ? zahlung.inhaber.value : vorschlag);
-      zahlung.form.feld('kontoinhaber_name').parentNode.hidden = zahlung.inhaber.value !== 'frei';
-      var lastschrift = zahlung.form.feld('zahlweg').value === 'Lastschrift';
-      zahlung.form.feld('mandatsdatum').parentNode.hidden = !lastschrift;
-      zahlung.form.feld('bic').parentNode.hidden = !lastschrift;
-    }
-
-    function konto(id) { return id ? A.daten.hole('konten', Number(id)) : null; }
-    function gemeinschaftVonKonto(kontoId) {
-      if (!kontoId) return null;
-      var m = A.daten.liste('mitglieder').filter(function (x) { return x.beitragskonto_id === Number(kontoId) && x.beitragsgemeinschaft_id && statusVon(x) === 'aktiv'; })[0];
-      return m ? A.daten.hole('gemeinschaften', m.beitragsgemeinschaft_id) : null;
-    }
-    function zeigeKonto() {
-      var k = konto(zahlung.kontoWahl.value);
-      zahlung.kontoInfo.className = 'leise';
-      if (!k) { zahlung.kontoInfo.textContent = ''; aktualisiere(); return; }
-      var mit = A.daten.liste('mitglieder').filter(function (x) { return x.beitragskonto_id === k.beitragskonto_id && statusVon(x) === 'aktiv'; });
-      zahlung.kontoInfo.textContent = kontoText(k) + (mit.length ? ' · zahlt bisher für: ' + mit.map(A.name).join('; ') : '');
-      aktualisiere();
-    }
-
-    function pruefeIban() {
-      ibanPruefen(zahlung, function (t) {
-        if (!zahlung.kontoWahl.querySelector('option[value="' + t.beitragskonto_id + '"]')) {
-          zahlung.kontoWahl.appendChild(A.el('option', kontoText(t), { value: String(t.beitragskonto_id) }));
-        }
-        gefundenesKonto = t;
-        zahlung.kontoWahl.value = String(t.beitragskonto_id);
-        zahlung.art.setze('konto');
-        zeigeKonto();
-        try { zahlung.kontoBox.scrollIntoView({ block: 'nearest' }); } catch (e) { /* egal */ }
-      });
-    }
-
-    function regel(id) { return gem ? gem.regeln.filter(function (r) { return String(r.beitragsart_id) === String(id); })[0] || null : null; }
-    function gewaehlteRegel() {
-      if (!gem) return null;
-      var w = gem.art.wert() || '';
-      if (/^r\d+$/.test(w)) return regel(w.slice(1));
-      if (w === 'bestehend' && gem.bestehend && gem.bestehend.beitragsart_id) return A.daten.hole('beitragsarten', gem.bestehend.beitragsart_id);
-      return null;
-    }
-    /** Vorschlag: Kinder dabei → Regel mit Kindern (Familienbeitrag), genau zwei Erwachsene → Regel ohne Kinder (Ehegattenbeitrag). */
-    function regelVorschlag() {
-      var kinder = personen.filter(function (p) { var a = alterVon(p); return a !== null && a <= 17; }).length +
-        (gem.mit || []).filter(function (m) { return m.alter !== undefined && m.alter <= 17; }).length;
-      var anzahl = personen.length + (gem.mit || []).length;
-      var ohneKinder = gem.regeln.filter(function (r) { return Number(r.max_kinder) === 0 && r.max_kinder !== undefined; })[0];
-      var mitKindern = gem.regeln.filter(function (r) { return !(r.max_kinder !== undefined && Number(r.max_kinder) === 0); })[0];
-      var r = !kinder && anzahl === 2 && ohneKinder ? ohneKinder : mitKindern || ohneKinder;
-      return r ? 'r' + r.beitragsart_id : (gem.regeln.length ? 'keine' : 'neu');
-    }
-
-    function zeigeGemeinschaft() {
-      if (!gem) return;
-      var art = zahlung.art.wert();
-      var kontoId = art === 'konto' ? zahlung.kontoWahl.value : null;
-      var bestehend = gemeinschaftVonKonto(kontoId) ||
-        (gefundenesKonto && String(gefundenesKonto.beitragskonto_id) === String(kontoId) && gefundenesKonto.gemeinschaften[0] ? A.daten.hole('gemeinschaften', gefundenesKonto.gemeinschaften[0].beitragsgemeinschaft_id) : null);
-      gem.bestehend = bestehend;
-      // Wer zahlt schon über das gewählte Konto und ist in keiner Gemeinschaft? (z. B. Eltern beim Neuzugang eines Kindes)
-      gem.mit = !bestehend && kontoId ? A.daten.liste('mitglieder').filter(function (x) {
-        return x.beitragskonto_id === Number(kontoId) && !x.beitragsgemeinschaft_id && statusVon(x) === 'aktiv';
-      }) : [];
-      var mehrere = personen.length > 1 || gem.mit.length > 0;
-      var sichtbar = art !== 'spaeter' && (mehrere || !!bestehend);
-      gem.ueberschrift.hidden = !sichtbar;
-      gem.box.hidden = !sichtbar;
-      var neuMoeglich = mehrere && art !== 'spaeter';
-      gem.regeln.forEach(function (r) { gem.art.zeige('r' + r.beitragsart_id, neuMoeglich); });
-      gem.art.zeige('neu', neuMoeglich);
-      gem.art.zeige('bestehend', !!bestehend);
-      if (!gem.manuell) gem.art.setze(bestehend ? 'bestehend' : mehrere ? regelVorschlag() : 'keine', true);
-      if (gem.art.wert() === 'bestehend' && !bestehend) gem.art.setze('keine', true);
-      if (/^r|^neu$/.test(gem.art.wert() || '') && !neuMoeglich) gem.art.setze('keine', true);
-      var w = gem.art.wert() || 'keine';
-      var r = gewaehlteRegel();
-      var neu = w === 'neu' || /^r\d+$/.test(w);
-      gem.form.element.hidden = !neu;
-      gem.bestehendInfo.hidden = !((w === 'bestehend' && bestehend) || (neu && gem.mit.length));
-      gem.bestehendInfo.textContent = neu && gem.mit.length ? 'Zusammen mit: ' + gem.mit.map(A.name).join('; ') + ' (zahlen schon über dieses Konto).' : bestehend ? 'Gemeinschaft „' + bestehend.bezeichnung + '“' + (r ? ' (' + r.bezeichnung + ')' : '') +
-        (bestehend.festbetrag ? ' – Festbetrag ' + A.betrag(bestehend.festbetrag) : ' – Einzeltarife') : '';
-      var bez = gem.form.feld('bezeichnung'), fest = gem.form.feld('festbetrag');
-      if (!bez.value || bez.dataset.auto !== 'nein') {
-        var n = personen[0] && personen[0].form.werte().nachname;
-        bez.value = n ? (r && Number(r.max_kinder) === 0 && r.max_kinder !== undefined ? 'Ehepaar ' : 'Familie ') + n : '';
-        bez.dataset.auto = 'ja';
-      }
-      if (fest.dataset.auto !== 'nein') { fest.value = r && neu && r.betrag !== undefined ? String(r.betrag).replace('.', ',') : ''; fest.dataset.auto = 'ja'; }
-      // Mit Familien-/Ehegattenbeitrag (Pauschale) entfällt die Beitragsart der einzelnen Personen
-      var pauschale = !gem.box.hidden && ((neu && (gem.form.werte().festbetrag !== null)) || (w === 'bestehend' && bestehend && bestehend.festbetrag !== undefined));
-      personen.forEach(function (p) {
-        var ba = p.form.feld('beitragsart_id');
-        if (!ba) return;
-        ba.disabled = pauschale;
-        if (!p.beitragsartHinweis) { p.beitragsartHinweis = A.el('span', 'Entfällt – zahlt über den Familien-/Ehegattenbeitrag.', { className: 'leise hilfe' }); ba.parentNode.insertBefore(p.beitragsartHinweis, ba.nextSibling); }
-        p.beitragsartHinweis.hidden = !pauschale;
-      });
-      zeigeRegelpruefung(w, r);
-    }
-
-    /**
-     * Vorab-Prüfung gegen die Regel (wie Familie.pruefeGemeinschaft auf dem Server, vereinfacht): wer zählt als Kind
-     * (bis zur Altersgrenze bzw. in Ausbildung mit voraussichtlichem Ende), wer als Erwachsener. Abweichungen sind erlaubt,
-     * werden aber gezeigt – der Server meldet sie nach dem Speichern und im Bericht „Familien → Abweichungen“.
-     */
-    function zeigeRegelpruefung(w, r) {
-      A.leere(gem.pruefung);
-      if (!r || !(w === 'bestehend' || /^r\d+$/.test(w))) { gem.pruefung.hidden = true; return; }
-      var e = regelGrenzen(r), heuteIso = heute();
-      var personenListe = personen.map(function (p, i) { var x = p.form.werte(); return { name: personName(p, i), alter: alterVon(p), ausbildung_art: x.ausbildung_art, ausbildung_bis: x.ausbildung_bis }; });
-      if (/^r/.test(w)) gem.mit.forEach(function (m) { personenListe.push({ name: [m.vorname, m.nachname].filter(Boolean).join(' '), alter: m.alter === undefined ? null : m.alter, ausbildung_art: m.ausbildung_art, ausbildung_bis: m.ausbildung_bis }); });
-      if (w === 'bestehend' && gem.bestehend) A.daten.liste('mitglieder').forEach(function (m) {
-        if (m.beitragsgemeinschaft_id === gem.bestehend.beitragsgemeinschaft_id && statusVon(m) === 'aktiv') personenListe.push({ name: [m.vorname, m.nachname].filter(Boolean).join(' '), alter: m.alter === undefined ? null : m.alter, ausbildung_art: m.ausbildung_art, ausbildung_bis: m.ausbildung_bis });
-      });
-      // Zählweise wie der Server (src/lib/familie.js, rollen/bewerte): Wer mindestens GENERATIONEN_ABSTAND Jahre jünger
-      // ist als die älteste Person, gehört zur Kinder-Generation; über der Altersgrenze ohne laufende Ausbildung fällt
-      // er aus dem Familienbeitrag heraus (statt als weiterer Erwachsener gezählt zu werden).
-      var GENERATIONEN_ABSTAND = 15;
-      var aeltester = personenListe.reduce(function (mx, y) { return y.alter !== null && (mx === null || y.alter > mx) ? y.alter : mx; }, null);
-      var erw = 0, kinder = 0, meldungen = [];
-      personenListe.forEach(function (x) {
-        if (x.alter === null || aeltester === null || x.alter >= aeltester - GENERATIONEN_ABSTAND) { erw++; return; }
-        if (x.alter <= e.kinderBis) { kinder++; return; }
-        var inAusbildung = e.ausbildungBis !== null && x.alter <= e.ausbildungBis && x.ausbildung_bis && x.ausbildung_bis >= heuteIso;
-        if (inAusbildung) { kinder++; return; }
-        meldungen.push(x.name + ': Altersgrenze erreicht (Alter ' + x.alter + ' > ' + e.kinderBis + ') – gehört nicht mehr in den ' + r.bezeichnung + '.' +
-          (e.ausbildungBis !== null && x.alter <= e.ausbildungBis ? ' Falls in Schule/Studium/Ausbildung: „Ausbildung voraussichtlich abgeschlossen am“ eintragen.' : ''));
-      });
-      if (e.maxErwachsene !== null && erw > e.maxErwachsene) meldungen.unshift(erw + ' Erwachsene – ' + r.bezeichnung + ' erlaubt ' + e.maxErwachsene + '.');
-      if (e.maxKinder !== null && kinder > e.maxKinder) meldungen.unshift(kinder + (kinder === 1 ? ' Kind' : ' Kinder') + ' – ' + r.bezeichnung + ' erlaubt ' + (e.maxKinder === 0 ? 'keine' : e.maxKinder) + '.');
-      var fest = gem.form.werte().festbetrag;
-      if (/^r/.test(w) && fest !== null && r.betrag !== undefined && Math.abs(Number(fest) - Number(r.betrag)) > 0.004) meldungen.push('Festbetrag ' + A.betrag(fest) + ' weicht vom Betrag der Regel (' + A.betrag(r.betrag) + ') ab.');
-      gem.pruefung.hidden = false;
-      if (!meldungen.length) { gem.pruefung.className = 'mv-regelpruefung leise'; gem.pruefung.textContent = 'Passt zur Regel: ' + erw + (erw === 1 ? ' Erwachsener, ' : ' Erwachsene, ') + kinder + (kinder === 1 ? ' Kind' : ' Kinder') + '.'; return; }
-      gem.pruefung.className = 'mv-regelpruefung mv-warnung';
-      gem.pruefung.appendChild(A.el('strong', 'Abweichung von der Regel (Speichern ist trotzdem möglich, wird aber gemeldet):'));
-      var ul = A.el('ul');
-      meldungen.forEach(function (t) { ul.appendChild(A.el('li', t)); });
-      gem.pruefung.appendChild(ul);
-    }
-
-    function aktualisiere() {
-      personen.forEach(function (p, i) {
-        var ausb = ['ausbildung_art', 'ausbildung_bis', 'ausbildung_nachweis_am'].map(function (n) { return p.form.feld(n); }).filter(Boolean);
-        var zeigeAusb = ausbildungRelevant(alterVon(p)) || ausb.some(function (x) { return x.value; });
-        ausb.forEach(function (x) { x.parentNode.hidden = !zeigeAusb; });
-        if (p.ausbildungHinweis) p.ausbildungHinweis.hidden = !zeigeAusb;
-        p.titel.textContent = personen.length > 1 ? 'Person ' + (i + 1) + (personName(p, i) !== 'Person ' + (i + 1) ? ' – ' + personName(p, i) : '') : 'Person';
-        var mj = minderjaehrig(p);
-        p.vertretungBox.hidden = !mj;
-        if (mj) {
-          var opt = [{ wert: '', text: '– noch offen –' }];
-          personen.forEach(function (q, j) { if (j !== i && !minderjaehrig(q)) opt.push({ wert: 'p' + j, text: personName(q, j) + ' (aus diesem Antrag)' }); });
-          opt.push({ wert: 'mitglied', text: 'Ein Mitglied aus dem Bestand …' });
-          opt.push({ wert: 'frei', text: 'Jemand anderes (Name eingeben)' });
-          var e = ersterErwachsener();
-          var vorschlag = e >= 0 && e !== i ? 'p' + e : '';
-          var bisher = p.vertretungWahl.value;
-          var w = waehleOptionen(p.vertretungWahl, opt, p.vertretungGewaehltManuell ? bisher : vorschlag);
-          p.vertretungWahl.value = w;
-          zeigeVertretung(p);
-        }
-      });
-      weitere.hidden = personen.length >= 20;
-      anlegen.textContent = personen.length > 1 ? personen.length + ' Mitglieder anlegen' : 'Mitglied anlegen';
-      zeigeZahlung();
-      zeigeGemeinschaft();
-    }
-
-    var anlegen = A.knopf('Mitglied anlegen', speichern);
-    var leiste = A.el('div', null, { className: 'knopfleiste' }, [anlegen, A.knopf('Abbrechen', function () { A.zurueck(); }, 'zweit')]);
-
-    function eingabe() {
-      var e = { eintrittsdatum: kopf.werte().eintrittsdatum, personen: [] };
-      personen.forEach(function (p) {
-        var w = zahlenFK(p.form.werte(), 'Mitglied');
-        if (!w.briefanrede && p.form.feld('briefanrede')) w.briefanrede = briefanredeVorschlag(w) || null;
-        var v = null;
-        if (minderjaehrig(p)) {
-          var art = p.vertretungWahl.value;
-          if (/^p\d+$/.test(art)) v = { art: 'antrag', index: Number(art.slice(1)) };
-          else if (art === 'mitglied' && p.vertretungMitglied) v = { art: 'mitglied', mitglied_id: p.vertretungMitglied.mitglied_id };
-          else if (art === 'frei') v = { art: 'frei', name: p.vertretungFrei.werte().name, kontakt: p.vertretungFrei.werte().kontakt };
-        }
-        e.personen.push({ mitglied: w, abteilungen: p.abt.werte(), trotzDublette: p.trotz.checked, vertretung: v });
-      });
-      if (!zahlung) { e.zahlung = { art: 'spaeter' }; return e; }
-      var za = zahlung.art.wert();
-      if (za === 'neu') {
-        var k = zahlung.form.werte();
-        var inh = zahlung.inhaber.value;
-        if (inh !== 'frei') delete k.kontoinhaber_name;
-        if (k.zahlweg !== 'Lastschrift') { delete k.mandatsdatum; delete k.bic; }
-        e.zahlung = { art: 'neu', konto: k, inhaber: /^p\d+$/.test(inh) ? { art: 'antrag', index: Number(inh.slice(1)) } : null, trotzIban: zahlung.trotz.checked };
-      } else if (za === 'konto') e.zahlung = { art: 'konto', beitragskonto_id: zahlung.kontoWahl.value ? Number(zahlung.kontoWahl.value) : null };
-      else e.zahlung = { art: 'spaeter' };
-      var ga = gem.box.hidden ? 'keine' : gem.art.wert();
-      if (ga === 'neu' || /^r\d+$/.test(ga)) e.gemeinschaft = { art: 'neu', beitragsart_id: /^r\d+$/.test(ga) ? Number(ga.slice(1)) : null, bezeichnung: gem.form.werte().bezeichnung, festbetrag: gem.form.werte().festbetrag,
-        mit: (gem.mit || []).map(function (x) { return x.mitglied_id; }) };
-      else if (ga === 'bestehend' && gem.bestehend) e.gemeinschaft = { art: 'bestehend', beitragsgemeinschaft_id: gem.bestehend.beitragsgemeinschaft_id };
-      else e.gemeinschaft = { art: 'keine' };
-      return e;
-    }
-
-    function zeigeFehler(liste) {
-      kopf.setzeFehler(liste.filter(function (f) { return f.person === undefined && !f.bereich; }));
-      personen.forEach(function (p, i) {
-        var eigene = liste.filter(function (f) { return f.person === i; });
-        p.form.setzeFehler(eigene.filter(function (f) { return f.feld !== 'vertretung'; }));
-        var vf = eigene.filter(function (f) { return f.feld === 'vertretung'; })[0];
-        p.vertretungFehler.textContent = vf ? vf.meldung : '';
-        if (eigene.some(function (f) { return f.feld === 'nachname' && /Gleicher Name/.test(f.meldung); })) pruefeDublette(p);
-      });
-      if (zahlung) {
-        var zf = liste.filter(function (f) { return f.bereich === 'zahlung'; });
-        zahlung.form.setzeFehler(zf);
-        var inhF = zf.filter(function (f) { return f.feld === 'kontoinhaber_name' && zahlung.inhaber.value !== 'frei'; })[0];
-        zahlung.inhaberFehler.textContent = inhF ? inhF.meldung : '';
-        var kf = zf.filter(function (f) { return f.feld === 'beitragskonto_id'; })[0];
-        zahlung.kontoFehler.textContent = kf ? kf.meldung : '';
-        if (zf.some(function (f) { return f.feld === 'iban' && /bereits zu Konto/.test(f.meldung); })) { zahlung.geprueft = null; pruefeIban(); }
-        gem.form.setzeFehler(liste.filter(function (f) { return f.bereich === 'gemeinschaft'; }));
-        var gf = liste.filter(function (f) { return f.bereich === 'gemeinschaft' && f.feld === 'beitragsgemeinschaft_id'; })[0];
-        if (gf) gem.bestehendInfo.textContent = gf.meldung;
-      }
-    }
-
-    function speichern() {
-      var e = eingabe();
-      if (e.zahlung.art === 'konto' && !e.zahlung.beitragskonto_id) {
-        zahlung.kontoFehler.textContent = 'Bitte eine Person suchen oder ein Konto wählen.';
-        return null;
-      }
-      anlegen.disabled = true;
-      zeigeFehler([]);
-      return A.rufe('apiMitgliedAufnehmen', e).then(function (d) {
-        A.daten.uebernehme(d);
-        kopf.gespeichert(); personen.forEach(function (p) { p.form.gespeichert(); });
-        if (zahlung) { zahlung.form.gespeichert(); gem.form.gespeichert(); }
-        var nr = d.mitglieder.map(function (m) { return m.mitgliedsnummer; }).join(', ');
-        A.meldung((d.mitglieder.length > 1 ? d.mitglieder.length + ' Mitglieder angelegt (Nr. ' + nr + ').' : 'Angelegt mit Mitgliedsnummer ' + nr + '.') +
-          (d.hinweise && d.hinweise.length ? ' ' + d.hinweise.join(' ') : ''), d.hinweise && d.hinweise.length ? 'hinweis' : 'ok');
-        A.zeige('mitglied', { id: d.mitglieder[0].mitglied_id }, true);
-      }, function (err) {
-        anlegen.disabled = false;
-        if (err.felder) zeigeFehler(err.felder);
-      });
-    }
-
-    neuePerson(false);
-    ziel.appendChild(leiste);
-    aktualisiere();
-  }
 
   // ================================================================== Dialoge
 
@@ -2113,16 +1561,18 @@
   });
   A.registriere('mitglied', { titel: 'Mitglied', aktion: 'mitglied_lesen', versteckt: true, gehoertZu: 'mitglieder', zeichne: zeichneDetail });
   A.registriere('mitglied_bearbeiten', { titel: 'Mitglied bearbeiten', aktion: 'mitglied_bearbeiten', versteckt: true, gehoertZu: 'mitglieder', zeichne: zeichneBearbeiten });
-  A.registriere('mitglied_neu', { titel: 'Neues Mitglied', aktion: 'mitglied_anlegen', versteckt: true, gehoertZu: 'mitglieder', zeichne: zeichneNeu });
 
   // Navigationstitel für Abteilungsleiter: „Meine Abteilung“ (dynamischer Titel, ausgewertet von client/kern)
   A.ansichten.mitglieder.titel = function () { return istAL() ? 'Meine Abteilung' : 'Mitglieder'; };
 
   /** Für client/ansicht_funktionen. */
   A.MitgliederHilfe = {
-    titel: titel, feldDef: feldDef, fkOptionen: fkOptionen, statusVon: statusVon, laeuft: laeuft,
+    titel: titel, liste: liste, feldDef: feldDef, fkOptionen: fkOptionen, statusVon: statusVon, laeuft: laeuft,
     abteilungsname: abteilungsname, funktionsart: funktionsart, mitglied: mitglied, alleZeilen: alleZeilen,
-    darfAbteilung: darfAbteilung, jahreSeit: jahreSeit, ampelText: ampelText, heute: heute, hinweiseZeigen: hinweiseZeigen
+    darfAbteilung: darfAbteilung, jahreSeit: jahreSeit, ampelText: ampelText, heute: heute, hinweiseZeigen: hinweiseZeigen,
+    istKombiArt: istKombiArt, istVerhBeendet: istVerhBeendet, bearbeitbar: bearbeitbar, sichtbar: sichtbar,
+    briefanredeVorschlag: briefanredeVorschlag, beitragsartVorschlag: beitragsartVorschlag, zahlenFK: zahlenFK,
+    laedt: laedt, mitGruppen: mitGruppen, briefanredeKnopf: briefanredeKnopf
   };
 })();
 </script>

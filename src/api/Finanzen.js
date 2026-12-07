@@ -1,5 +1,5 @@
 /**
- * API Finanzen – öffentliche Server-Funktionen für den Bereich „Finanzen“ (Beitragskonten, Gemeinschaften,
+ * API Finanzen – öffentliche Server-Funktionen für den Bereich „Finanzen“ (Beitragskonten, Beitragsverhältnisse,
  * Sollstellungen, SEPA). Die eigentliche Arbeit steckt in src/modul/Finanzen.js.
  *
  * Zweck:      Einzige Einstiegspunkte für google.script.run aus client/ansicht_finanzen.
@@ -35,7 +35,7 @@ function apiFinanzenKontoSpeichern(kontoId, version, werte) {
   });
 }
 
-/** Neuaufnahme: Gibt es diese IBAN schon? Treffer nur maskiert (Kontoinhaber, Zahler, Gemeinschaften). */
+/** Neuaufnahme: Gibt es diese IBAN schon? Treffer nur maskiert (Kontoinhaber, Zahler, Verhältnisse). */
 function apiFinanzenIbanSuchen(iban) {
   return Api.ausfuehren('apiFinanzenIbanSuchen', 'konto_bearbeiten', function (ktx) { return Finanzen.ibanSuchen(ktx, String(iban || '').slice(0, 64)); });
 }
@@ -45,30 +45,42 @@ function apiFinanzenKontoStilllegen(kontoId, version) {
   return Api.ausfuehren('apiFinanzenKontoStilllegen', 'konto_bearbeiten', function (ktx) { return Finanzen.kontoStilllegen(ktx, finanzenZahl_(kontoId), finanzenZahl_(version)); });
 }
 
-/** Person (ggf. mit ganzer Gemeinschaft) einem Konto zuordnen. */
-function apiFinanzenPersonZuordnen(mitgliedId, version, kontoId, mitGemeinschaft) {
+/** Beitragsverhältnis einem Beitragskonto zuordnen (kontoId leer = Zahlweg offen). */
+function apiFinanzenKontoZuordnen(verhaeltnisId, version, kontoId) {
+  return Api.ausfuehren('apiFinanzenKontoZuordnen', 'konto_bearbeiten', function (ktx) {
+    return Finanzen.kontoZuordnen(ktx, finanzenZahl_(verhaeltnisId), finanzenZahl_(version),
+      kontoId === null || kontoId === undefined || kontoId === '' ? null : finanzenZahl_(kontoId));
+  });
+}
+
+/** Person (bzw. ihr aktives Beitragsverhältnis) einem Konto zuordnen; legt bei Bedarf ein Einzel-Verhältnis an. */
+function apiFinanzenPersonZuordnen(mitgliedId, kontoId, beitragsartId) {
   return Api.ausfuehren('apiFinanzenPersonZuordnen', 'konto_bearbeiten', function (ktx) {
-    return Finanzen.personZuordnen(ktx, finanzenZahl_(mitgliedId), finanzenZahl_(version), finanzenZahl_(kontoId), mitGemeinschaft === true);
+    return Finanzen.personZuordnen(ktx, finanzenZahl_(mitgliedId),
+      kontoId === null || kontoId === undefined || kontoId === '' ? null : finanzenZahl_(kontoId),
+      beitragsartId === null || beitragsartId === undefined || beitragsartId === '' ? null : finanzenZahl_(beitragsartId));
   });
 }
 
-/** Gemeinschaft anlegen (id leer) oder ändern. */
-function apiFinanzenGemeinschaftSpeichern(id, version, werte) {
-  return Api.ausfuehren('apiFinanzenGemeinschaftSpeichern', 'konto_bearbeiten', function (ktx) {
-    return Finanzen.gemeinschaftSpeichern(ktx, id === null || id === undefined || id === '' ? null : finanzenZahl_(id), finanzenZahl_(version), werte || {});
+/** Beitragsverhältnis anlegen (id leer) oder ändern. */
+function apiFinanzenVerhaeltnisSpeichern(id, version, werte) {
+  return Api.ausfuehren('apiFinanzenVerhaeltnisSpeichern', 'konto_bearbeiten', function (ktx) {
+    return Finanzen.verhaeltnisSpeichern(ktx, id === null || id === undefined || id === '' ? null : finanzenZahl_(id), finanzenZahl_(version), werte || {});
   });
 }
 
-/** Person in Gemeinschaft aufnehmen ('hinzu') oder herausnehmen ('entfernen'). */
-function apiFinanzenGemeinschaftMitglied(gemeinschaftId, mitgliedId, version, aktion) {
-  return Api.ausfuehren('apiFinanzenGemeinschaftMitglied', 'konto_bearbeiten', function (ktx) {
-    return Finanzen.gemeinschaftMitglied(ktx, finanzenZahl_(gemeinschaftId), finanzenZahl_(mitgliedId), finanzenZahl_(version), String(aktion || ''));
+/** Mitglied einem Beitragsverhältnis zuordnen ('hinzu'), entfernen ('entfernen') oder Rolle ändern ('rolle'). */
+function apiFinanzenVerhaeltnisZuordnung(verhaeltnisId, mitgliedId, aktion, optionen) {
+  return Api.ausfuehren('apiFinanzenVerhaeltnisZuordnung', 'konto_bearbeiten', function (ktx) {
+    return Finanzen.verhaeltnisZuordnung(ktx, finanzenZahl_(verhaeltnisId), finanzenZahl_(mitgliedId), String(aktion || ''), optionen && typeof optionen === 'object' ? optionen : {});
   });
 }
 
-/** Gemeinschaft auflösen. */
-function apiFinanzenGemeinschaftAufloesen(id, version) {
-  return Api.ausfuehren('apiFinanzenGemeinschaftAufloesen', 'konto_bearbeiten', function (ktx) { return Finanzen.gemeinschaftAufloesen(ktx, finanzenZahl_(id), finanzenZahl_(version)); });
+/** Beitragsverhältnis (und alle offenen Zuordnungen) zum Datum beenden. */
+function apiFinanzenVerhaeltnisBeenden(id, version, datum) {
+  return Api.ausfuehren('apiFinanzenVerhaeltnisBeenden', 'konto_bearbeiten', function (ktx) {
+    return Finanzen.verhaeltnisBeenden(ktx, finanzenZahl_(id), finanzenZahl_(version), datum ? String(datum) : null);
+  });
 }
 
 /** Probelauf Sollstellungen eines Jahres (schreibt nichts). */
@@ -119,7 +131,7 @@ function apiFinanzenSepaXml(jahr, einzugsdatum, modus) {
   });
 }
 
-/** Klärliste (Waisen, Mandate, Gemeinschaften …). */
+/** Klärliste (Waisen, Mandate, Beitragsverhältnisse …). */
 function apiFinanzenKlaerliste(jahr) {
   return Api.ausfuehren('apiFinanzenKlaerliste', 'konto_lesen', function (ktx) { return Finanzen.klaerliste(ktx, finanzenZahl_(jahr)); });
 }
@@ -129,21 +141,21 @@ function apiFinanzenTarifwechsel(jahr) {
   return Api.ausfuehren('apiFinanzenTarifwechsel', 'konto_lesen', function (ktx) { return Finanzen.tarifwechsel(ktx, finanzenZahl_(jahr)); });
 }
 
-/** Ausgewählte Tarifwechsel übernehmen (ändert Mitglied.beitragsart_id). */
+/** Ausgewählte Tarifwechsel übernehmen (aktualisiert Beitragsverhältnis/Zuordnung). */
 function apiFinanzenTarifwechselUebernehmen(jahr, mitgliedIds) {
   return Api.ausfuehren('apiFinanzenTarifwechselUebernehmen', 'mitglied_bearbeiten', function (ktx) {
     return Finanzen.tarifwechselUebernehmen(ktx, finanzenZahl_(jahr), Array.isArray(mitgliedIds) ? mitgliedIds.map(finanzenZahl_) : []);
   });
 }
 
-/** Vorschau einer Beitragsänderung ab 01.01. des Jahres (Tarife, Pauschalen, Wirkung je Konto). */
+/** Vorschau einer Beitragsänderung ab 01.01. des Jahres (Tarife, Wirkung je Konto). */
 function apiFinanzenBeitragsaenderungVorschau(jahr, eingabe) {
   return Api.ausfuehren('apiFinanzenBeitragsaenderungVorschau', 'konto_lesen', function (ktx) {
     return Finanzen.beitragsaenderungVorschau(ktx, finanzenZahl_(jahr), eingabe || {});
   });
 }
 
-/** Beitragsänderung übernehmen (ändert Beitragsarten und Pauschalen mit Stichtag; braucht zusätzlich die Finanzsicht). */
+/** Beitragsänderung übernehmen (ändert Beitragsarten mit Stichtag; braucht zusätzlich die Finanzsicht). */
 function apiFinanzenBeitragsaenderungUebernehmen(jahr, eingabe) {
   return Api.ausfuehren('apiFinanzenBeitragsaenderungUebernehmen', 'stammdaten_bearbeiten', function (ktx) {
     if (!Rechte.darf(ktx, 'konto_lesen')) throw Fehler.keinZugriff();

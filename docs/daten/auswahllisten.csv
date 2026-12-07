@@ -23,6 +23,9 @@ sollstellung_status,gemahnt
 sollstellung_status,ruecklastschrift
 sollstellung_status,widerspruch
 sollstellung_status,storniert
+sollstellung_art,jahreslauf
+sollstellung_art,nachlauf
+sollstellung_art,korrektur
 ebene,Verein
 ebene,Abteilung
 bestellung,Wahl JHV
@@ -37,8 +40,12 @@ ehrung_status,verliehen
 ehrung_status,verschoben
 ehrung_status,abgelehnt
 intervall,jährlich
-gemeinschaft_art,Familie
-gemeinschaft_art,Ehepaar
+tarif_typ,einzel
+tarif_typ,ehegatten
+tarif_typ,familie
+beitragsrolle,einzel
+beitragsrolle,erwachsener
+beitragsrolle,kind
 rolle,Vorstand
 rolle,Mitgliederverwalter
 rolle,Kassier

@@ -175,7 +175,7 @@
 
   /** importiere(entscheidungen) → Promise mit dem Import-Ergebnis (je Quelle eigener API-Aufruf). */
   function zeigeVorschau(bereich, v, importiere) {
-    var entscheidungen = v.antraege.map(function (a, i) { return { index: i, eingang_id: a.eingang_id || null, ueberspringen: false, gemeinschaft: true, personen: {} }; });
+    var entscheidungen = v.antraege.map(function (a, i) { return { index: i, eingang_id: a.eingang_id || null, ueberspringen: false, kombi: true, personen: {} }; });
     if (v.hinweis) bereich.appendChild(A.el('p', v.hinweis, { className: 'leise' }));
     v.antraege.forEach(function (a, i) {
       var e = entscheidungen[i];
@@ -185,28 +185,34 @@
       mit.addEventListener('change', function () { e.ueberspringen = !mit.checked; });
       karte.appendChild(A.el('div', null, { className: 'bt-zeile' }, [A.el('label', null, null, [mit, A.el('span', 'Diesen Antrag importieren')])]));
       var angaben = [];
-      if (a.tarif) angaben.push(['Tarif (Online-Formular)', a.tarif.beitragsart
-        ? a.tarif.beitragsart + (a.tarif.gemeinschaft ? ' – ' + a.tarif.gemeinschaft : '') + (a.tarif.betrag !== undefined ? ' (' + A.betrag(a.tarif.betrag) + ')' : '')
-        : '„' + a.tarif.schluessel + '“ – nicht zugeordnet']);
+      if (a.tarif) {
+        var typText = a.tarif.typ === 'familie' ? 'Familie' : a.tarif.typ === 'ehegatten' ? 'Ehegatten' : a.tarif.typ === 'einzel' ? 'Einzel' : null;
+        angaben.push(['Tarif (Online-Formular)', a.tarif.beitragsart
+          ? a.tarif.beitragsart + (typText ? ' [' + typText + ']' : '') + (a.tarif.verhaeltnis ? ' – ' + a.tarif.verhaeltnis : '') + (a.tarif.betrag !== undefined ? ' (' + A.betrag(a.tarif.betrag) + ')' : '')
+          : '„' + a.tarif.schluessel + '“ – nicht zugeordnet']);
+      }
       if (a.konto) {
         angaben.push(['Konto' + (a.konto_extern ? ' (Inhaber ist kein Mitglied)' : ' (Person 1)'), [a.konto.inhaber, a.konto.zahlweg, a.konto.iban_maskiert].filter(Boolean).join(' · ')]);
         angaben.push(['Mandatsdatum', a.konto.mandatsdatum ? A.datum(a.konto.mandatsdatum) : '–']);
       }
       if (a.einwilligungen && a.einwilligungen.length) angaben.push(['Einwilligungen', a.einwilligungen.join(', ')]);
       if (angaben.length) karte.appendChild(A.details(angaben));
-      if (a.gemeinschaft) {
+      if (a.verhaeltnis) {
         var gm = A.el('input', null, { type: 'checkbox', checked: true });
-        gm.addEventListener('change', function () { e.gemeinschaft = gm.checked; });
+        gm.addEventListener('change', function () { e.kombi = gm.checked; });
         karte.appendChild(A.el('div', null, { className: 'bt-zeile' }, [A.el('label', null, null, [gm,
-          A.el('span', 'Als ' + a.gemeinschaft.bezeichnung + ' (' + A.betrag(a.gemeinschaft.festbetrag) + ' gemeinsam) führen')])]));
+          A.el('span', 'Als ' + a.verhaeltnis.bezeichnung + ' (' + A.betrag(a.verhaeltnis.betrag) + ' gemeinsam) führen')])]));
       }
       a.warnungen.forEach(function (w) { karte.appendChild(A.el('p', '⚠ ' + w, { className: 'bt-warnung' })); });
       a.personen.forEach(function (p) {
         var box = A.el('div', null, { className: 'bt-person' });
-        var art = (A.daten.liste('beitragsarten').filter(function (b) { return b.beitragsart_id === p.beitragsart_id; })[0] || {}).bezeichnung;
+        var art = (A.daten.liste('beitragsarten').filter(function (b) { return b.beitragsart_id === p.beitragsart_id; })[0] || {});
+        var bRolle = p.beitragsrolle === 'kind' ? 'Kind' : p.beitragsrolle === 'erwachsener' ? 'Erwachsener' : null;
+        var tarifAnzeige = p.in_kombi
+          ? ((art.bezeichnung || 'Kombibeitrag') + (bRolle ? ' (' + bRolle + ')' : ''))
+          : (art.bezeichnung || 'Beitragsart offen');
         box.appendChild(A.el('strong', 'Nr. ' + p.nummer_vorlaeufig + ' (vorläufig) · ' + p.name));
-        box.appendChild(A.el('div', [p.geburtsdatum ? 'geb. ' + A.datum(p.geburtsdatum) : null, p.rolle,
-          p.in_gemeinschaft ? 'Familienbeitrag' : (art ? art : 'Beitragsart offen')].filter(Boolean).join(' · '), { className: 'leise' }));
+        box.appendChild(A.el('div', [p.geburtsdatum ? 'geb. ' + A.datum(p.geburtsdatum) : null, p.rolle, tarifAnzeige].filter(Boolean).join(' · '), { className: 'leise' }));
         p.warnungen.forEach(function (w) { box.appendChild(A.el('p', '⚠ ' + w, { className: 'bt-warnung' })); });
         if (p.dubletten.length) {
           var d = p.dubletten[0];
@@ -244,7 +250,7 @@
     r.ergebnisse.forEach(function (x) {
       var k = A.el('section', null, { className: 'karte' });
       if (!x.ok) { k.appendChild(A.el('p', 'NICHT importiert: ' + x.datei + ' – ' + x.grund)); bereich.appendChild(k); return; }
-      k.appendChild(A.el('strong', 'Datei: ' + x.datei + ' (' + x.personen.length + ' Person(en))' + (x.gemeinschaft ? ' · ' + x.gemeinschaft : '')));
+      k.appendChild(A.el('strong', 'Datei: ' + x.datei + ' (' + x.personen.length + ' Person(en))' + (x.verhaeltnis ? ' · ' + x.verhaeltnis : '')));
       var ul = A.el('ul', null, { className: 'liste bt-bericht' });
       x.personen.forEach(function (p) {
         var li = A.el('li');

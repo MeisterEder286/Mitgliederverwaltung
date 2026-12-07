@@ -25,7 +25,7 @@ var Wartung = (function () {
   var MESSUNG_MONATE = 3;
   var SCHRITTE = ['status', 'fristen', 'loeschbarkeit', 'protokoll', 'messung', 'korrespondenz', 'notizen', 'snapshot'];
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   /** System-Kontext: volle Sicht, Rollen wie Vorstand – nur serverintern (Wartungslauf). */
   function systemKontext(email) {

@@ -199,14 +199,13 @@
       kurz: 'Text, der beim Mitglied auf dem Kontoauszug steht.' },
     konten: { titel: 'Konten', begriffe: ['Konten'],
       kurz: 'Alle Beitragskonten: Bankverbindung, Zahlweg, Mandat und wer darüber zahlt.' },
-    gemeinschaft: { titel: 'Gemeinschaft', begriffe: ['Gemeinschaft', 'Gemeinschaften', 'Beitragsgemeinschaft', 'Pauschalen der Gemeinschaften'],
-      kurz: 'Mehrere Personen, die zusammen einen Pauschalbeitrag zahlen – eine Familie oder ein Ehepaar.',
-      lang: 'Statt jeder Einzelbeitrag gilt dann der Familien- bzw. Ehegattenbeitrag. Welche Pauschale gilt, steht unter „Regel“. ' +
-        'Die Regeln selbst werden unter Verwaltung → Stammdaten → Beitragsarten eingestellt.' },
-    regel: { titel: 'Regel', begriffe: ['Regel'],
-      kurz: 'Die Beitragsregel (Tarif), nach der eine Gemeinschaft zahlt, z. B. Familienbeitrag oder Ehegattenbeitrag.' },
-    festbetrag: { titel: 'Festbetrag', begriffe: ['Festbetrag', 'Festbetrag (€)'],
-      kurz: 'Fester Jahresbetrag, z. B. für eine Familie – ersetzt die Summe der Einzelbeiträge.' },
+    verhaeltnis: { titel: 'Beitragsverhältnis', begriffe: ['Beitragsverhältnis', 'Beitragsverhältnisse', 'Kombitarife', 'Familien-/Ehegattenbeiträge'],
+      kurz: 'Verbindung aus Tarif (Beitragsart), Beitragskonto und den zugeordneten Personen – für Einzel- sowie Familien- und Ehegattenbeiträge.',
+      lang: 'Jedes aktive Mitglied ist über eine Beitragszuordnung (mit Rolle: Einzel, Erwachsener oder Kind) einem Beitragsverhältnis zugeordnet. ' +
+        'Bei Familien- und Ehegattenbeiträgen gilt der Tarifbetrag einmal für alle zugeordneten Personen. ' +
+        'Die Tarife und Regeln selbst werden unter Verwaltung → Stammdaten → Beitragsarten eingestellt.' },
+    sonderbetrag: { titel: 'Sonderbetrag', begriffe: ['Sonderbetrag', 'Sonderbetrag (€)'],
+      kurz: 'Individueller Jahresbetrag an einem Beitragsverhältnis, der vom Standardbetrag des Tarifs abweicht (leer = Standardbetrag).' },
     beitragsart: { titel: 'Beitragsart', begriffe: ['Beitragsart', 'Beitragsarten', 'Beitrag', 'Beiträge'],
       kurz: 'Der Tarif einer Person, z. B. Erwachsener, Kind/Jugendlicher, Fördermitglied – mit dem Jahresbetrag.',
       lang: 'Die Beitragsarten werden unter Verwaltung → Stammdaten gepflegt. Bei Tarifen mit Altersgrenze wechselt das ' +
@@ -316,14 +315,12 @@
       lang: '„Prognostiziert“ heißt: vom System geschätztes Ende, solange kein Datum eingetragen ist.' },
     prognose: { titel: 'Prognose', begriffe: ['Prognose'],
       kurz: 'Vorausschau auf die nächsten Jahre bei unverändertem Bestand.' },
-    abweichungen: { titel: 'Abweichungen', begriffe: ['Abweichungen'],
-      kurz: 'Gemeinschaften, die nicht zu ihrer Beitragsregel passen – z. B. zu viele Erwachsene, Kind über der Altersgrenze, falscher Betrag.',
+    abweichungen: { titel: 'Abweichungen', begriffe: ['Abweichungen', 'Eingestellte Regeln'],
+      kurz: 'Beitragsverhältnisse, die nicht zu ihrem Tarif passen – z. B. zu viele Erwachsene, Kind über der Altersgrenze, unpassende Rolle oder Sonderbetrag.',
       lang: 'Speichern ist trotzdem möglich; die Liste dient zum Prüfen. Das Alter zählt zum Stichtag (01.01.). Dieselben ' +
         'Punkte stehen auch in Verwaltung → Datenqualität.' },
     nachweis_vorgelegt: { titel: 'Nachweis vorgelegt', begriffe: ['Nachweis vom', 'Nachweis vorgelegt am', 'Nachweis anfordern'],
       kurz: 'Wann ein Schul-, Studien- oder Ausbildungsnachweis vorgelegt wurde (für den Familienbeitrag).' },
-    regeln_zuordnen: { titel: 'Regeln zuordnen', begriffe: ['Regeln zuordnen', 'Eingestellte Regeln'],
-      kurz: 'Für Gemeinschaften ohne Regel schlägt das System den passenden Tarif vor. Häkchen prüfen, dann „Ausgewählte zuordnen“.' },
 
     // ---------------------------------------------------------------- Funktionen / Nachweise / Ehrungen
     funktionsart: { titel: 'Funktionsart', begriffe: ['Funktionsarten', 'Funktion'],

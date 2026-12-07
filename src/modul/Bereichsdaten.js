@@ -23,12 +23,13 @@ var Bereichsdaten = (function () {
 
   /**
    * Daten für ktx: { daten: { Tab: [zeilen] }, konfig, heute, alle: bool }.
-   * alle = true → vollständige Basis (nur bei Zeilensicht „alle“), sonst der beschnittene Ausschnitt.
+   * alle = true → vollständige Basis (nur bei Zeilensicht „alle“ für die angefragte Sichtklasse), sonst der beschnittene Ausschnitt.
    */
-  function fuer(ktx) {
+  function fuer(ktx, optionen) {
     var basis = Snapshot.basis();
-    var heute = DB.jetzt().slice(0, 10);
-    var alle = Rechte.zeilenSicht(ktx).alle === true;
+    var heute = DB.heute();
+    var sichtklasse = optionen && optionen.sichtklasse;
+    var alle = sichtklasse ? Rechte.zeilenSichtFuerSicht(ktx, sichtklasse).alle === true : Rechte.zeilenSicht(ktx).alle === true;
     if (alle) return { daten: basis.tabs, konfig: basis.konfig || {}, heute: heute, alle: true };
     var schnitt = SnapshotKern.fuer(basis, ktx, heute);
     var zuTab = tabZuListe();

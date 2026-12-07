@@ -10,7 +10,7 @@
  * Wer darf was (geprüft in src/api/Datenschutz.js über Api.ausfuehren):
  *   - datenschutz_bearbeiten (Vorstand, Mitgliederverwalter): alles außer dem Lesen des Protokolls.
  *   - protokoll_lesen (Vorstand, Mitgliederverwalter, Kassier): Protokoll. Der Kassier sieht nur Einträge zu
- *     Beitragskonten, Sollstellungen, Beitragsgemeinschaften und SEPA-Läufen.
+ *     Beitragskonten, Beitragsverhältnissen, Beitragszuordnungen, Sollstellungen und SEPA-Läufen.
  * Besonderheiten:
  *   - Alle Schreibvorgänge unter DB.mitSperre, mit Protokolleintrag. Bei Anonymisierung/Löschung werden bewusst
  *     KEINE Klartextwerte protokolliert (sonst lebten die gelöschten Daten im Protokoll weiter).
@@ -25,13 +25,13 @@
 var Datenschutz = (function () {
 
   var BASIS_TABS = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilung', 'Abteilungszugehoerigkeit', 'Funktionsart', 'Funktion',
-    'Beitragsart', 'Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
+    'Beitragsart', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
     'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Anschreiben', 'Dokument', 'Notiz', 'Aufnahmeantrag'];   // Aufnahmeantrag: Archiv (Auskunft, Anonymisierung)
-  var KASSIER_TABELLEN = ['Beitragskonto', 'Sollstellung', 'Beitragsgemeinschaft', 'SEPA'];
+  var KASSIER_TABELLEN = ['Beitragskonto', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Sollstellung', 'SEPA'];
   var ABGESCHLOSSEN = ['vollständig umgesetzt', 'teilweise umgesetzt', 'abgelehnt'];
   var SEITE = 50;
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   /**
    * Platzhalter statt leerer Mandatsreferenz. Grund: DB.pruefeEindeutig wertet zwei LEERE Werte als gleich – eine
@@ -398,13 +398,37 @@ var Datenschutz = (function () {
       var id = m.mitglied_id;
       var verweise = (d.Mitglied || []).filter(function (x) { return x.mitglied_id !== id && x.vertreter_mitglied_id === id; });
       if (verweise.length) throw Fehler.fachlich('Die Person ist noch als gesetzliche Vertretung bei ' + verweise.length + ' Mitglied(ern) eingetragen.');
-      // Konten, die nur noch diese Person betreffen, samt Sollstellungen entfernen
+      // Zuordnungen, verwaiste Beitragsverhältnisse und Konten, die nur noch diese Person betreffen, samt Sollstellungen entfernen
+      var eigeneZuord = (d.Beitragszuordnung || []).filter(function (z) { return z.mitglied_id === id; });
+      var eigeneVerhIds = {}, fremdeVerhIds = {}, fremdeKontoIds = {};
+      var verhNachId = {};
+      (d.Beitragsverhaeltnis || []).forEach(function (v) { verhNachId[v.verhaeltnis_id] = v; });
+      (d.Beitragszuordnung || []).forEach(function (z) {
+        if (z.mitglied_id === id) {
+          eigeneVerhIds[z.verhaeltnis_id] = true;
+        } else {
+          fremdeVerhIds[z.verhaeltnis_id] = true;
+          var v = verhNachId[z.verhaeltnis_id];
+          if (v && v.beitragskonto_id) fremdeKontoIds[v.beitragskonto_id] = true;
+        }
+      });
+      var eigeneKontoIds = {};
+      Object.keys(eigeneVerhIds).forEach(function (vid) {
+        var v = verhNachId[vid];
+        if (v && v.beitragskonto_id) eigeneKontoIds[v.beitragskonto_id] = true;
+      });
       var konten = (d.Beitragskonto || []).filter(function (k) {
-        if (k.kontoinhaber_mitglied_id !== id && k.beitragskonto_id !== m.beitragskonto_id) return false;
-        return !(d.Mitglied || []).some(function (x) { return x.mitglied_id !== id && x.beitragskonto_id === k.beitragskonto_id; });
+        if (k.kontoinhaber_mitglied_id !== id && !eigeneKontoIds[k.beitragskonto_id]) return false;
+        return !fremdeKontoIds[k.beitragskonto_id];
       }).map(function (k) { return k.beitragskonto_id; });
+      var verhaeltnisse = (d.Beitragsverhaeltnis || []).filter(function (v) {
+        if (!eigeneVerhIds[v.verhaeltnis_id] && konten.indexOf(v.beitragskonto_id) < 0) return false;
+        return !fremdeVerhIds[v.verhaeltnis_id];
+      }).map(function (v) { return v.verhaeltnis_id; });
       var soll = (d.Sollstellung || []).filter(function (s) { return konten.indexOf(s.beitragskonto_id) >= 0; }).map(function (s) { return s.sollstellung_id; });
       var plan = {
+        Beitragszuordnung: eigeneZuord.map(function (z) { return z.zuordnung_id; }),
+        Beitragsverhaeltnis: verhaeltnisse,
         Sollstellung: soll,
         Beitragskonto: konten,
         Mitgliedschaftszeitraum: (d.Mitgliedschaftszeitraum || []).filter(function (z) { return z.mitglied_id === id; }).map(function (z) { return z.zeitraum_id; }),
@@ -437,6 +461,11 @@ var Datenschutz = (function () {
       })[0];
       if (!kandidat) throw Fehler.fachlich('Für dieses Konto ist die Frist noch nicht abgelaufen oder es wird noch genutzt.');
       var r = DB.aktualisieren('Beitragskonto', kontoId, { iban: null, bic: null, iban_vorher: null, iban_geaendert_am: null, mandatsreferenz: mandatPlatzhalter(kontoId), mandatsdatum: null, aktiv: false }, version, ktx);
+      // Alte Protokollwerte (insb. historische IBAN/BIC-Altwerte) dieses Kontos ebenfalls leeren (A-09 / H5)
+      var kontoProtIds = (d._Protokoll || []).filter(function (p) {
+        return p.tabelle === 'Beitragskonto' && String(p.datensatz_id) === String(kontoId) && (p.alt_wert || p.neu_wert);
+      }).map(function (p) { return p.protokoll_id; });
+      if (kontoProtIds.length) protokollLeeren_(kontoProtIds);
       var prot = [{ aktion: 'gelöscht', tabelle: 'Beitragskonto', datensatz_id: kontoId, feld: 'iban',
         kommentar: 'IBAN, BIC und Mandat nach Frist geleert – Klartextwerte bewusst nicht protokolliert' }];
       var aenderungen = [{ tab: 'Beitragskonto', neu: r.neu }];
@@ -521,12 +550,98 @@ var Datenschutz = (function () {
     });
   }
 
+  /**
+   * Schritt B (Dry-Run-Vorschau) der Jahresarchivierung (A-10): zeigt archivierbare Zeilen, Hinweise und
+   * erwartete Quittung für ein abgeschlossenes Kalenderjahr, ohne etwas zu verändern.
+   */
+  function archivVorschau(ktx, jahr) {
+    var d = DB.lese(['_Protokoll', 'Anschreiben', 'Sollstellung', 'Aufbewahrungsfrist']);
+    var p = Archiv.plan(d, jahr, heute(), d.Aufbewahrungsfrist || []);
+    if (p.fehler) throw Fehler.fachlich(p.fehler);
+    return {
+      jahr: p.jahr,
+      heute: p.heute,
+      gesamt: p.gesamt,
+      tabs: p.tabs,
+      uebersprungen: p.uebersprungen,
+      hinweise: p.hinweise,
+      quittung: p.quittung
+    };
+  }
+
+  /** Ermittelt 1-basierte Zeilennummern für gegebene IDs in einem Tab und entfernt sie über DB.zeilenEntfernen. Nur in DB.mitSperre. */
+  function tabZeilenNachIdsEntfernen_(tab, ids) {
+    if (!ids || !ids.length) return 0;
+    var b = DB.blatt(tab);
+    var kopf = DB.kopf(b);
+    var idSpalte = Archiv.ID_SPALTE[tab] || Schema.TABELLEN[tab].idSpalte;
+    var sp = kopf.indexOf(idSpalte);
+    var letzte = b.getLastRow();
+    DB.zaehle(1);
+    if (sp < 0 || letzte < 2) return 0;
+    var werte = b.getRange(2, sp + 1, letzte - 1, 1).getValues();
+    DB.zaehle(1);
+    var gesucht = {};
+    ids.forEach(function (id) { gesucht[String(id)] = true; });
+    var zeilen = [];
+    for (var i = 0; i < werte.length; i++) {
+      if (werte[i][0] !== '' && gesucht[String(werte[i][0])]) zeilen.push(i + 2);
+    }
+    return DB.zeilenEntfernen(b, zeilen);
+  }
+
+  /**
+   * Schritt B der Jahresarchivierung (A-10): entfernt exakt die geprüften Zeilen eines abgeschlossenen Jahres
+   * unter DB.mitSperre nach Abgleich der Quittung aus Schritt A (backup/Archiv.js), schreibt einen Sammeleintrag
+   * ins _Protokoll und verwirft den Snapshot-Cache.
+   */
+  function archivBereinigen(ktx, jahr, quittungCode) {
+    if (!quittungCode || !String(quittungCode).trim()) {
+      throw Fehler.fachlich('Bitte die Quittung aus dem Jahresarchiv (Schritt A) angeben.', [{ feld: 'quittung', meldung: 'Quittung fehlt.' }]);
+    }
+    return DB.mitSperre(function () {
+      var d = DB.lese(['_Protokoll', 'Anschreiben', 'Sollstellung', 'Aufbewahrungsfrist']);
+      var p = Archiv.plan(d, jahr, heute(), d.Aufbewahrungsfrist || []);
+      if (p.fehler) throw Fehler.fachlich(p.fehler);
+      if (p.gesamt === 0) throw Fehler.fachlich('Für das Jahr ' + p.jahr + ' gibt es keine archivierbaren Zeilen.');
+      if (!Archiv.quittungPruefen(p.quittung, quittungCode)) {
+        throw Fehler.fachlich('Die Quittung stimmt nicht mit dem aktuellen Bestand für ' + p.jahr + ' überein (erwartet: ' +
+          p.quittung.code + '). Bitte Schritt A erneut ausführen oder Vorschau prüfen.',
+          [{ feld: 'quittung', meldung: 'Quittung stimmt nicht überein.' }]);
+      }
+      // Zähler vor dem Entfernen aus _Protokoll in _Konfig sichern, damit protokoll_id danach streng monoton bleibt.
+      if (p.ids._Protokoll.length > 0 && typeof Protokoll !== 'undefined' && Protokoll.zaehlerSichern) {
+        Protokoll.zaehlerSichern();
+      }
+      var entfernt = {};
+      Archiv.TABS.forEach(function (t) {
+        entfernt[t] = tabZeilenNachIdsEntfernen_(t, p.ids[t]);
+      });
+      var gesamt = entfernt._Protokoll + entfernt.Anschreiben + entfernt.Sollstellung;
+      Protokoll.schreibe(ktx, [{
+        aktion: 'gelöscht',
+        tabelle: 'Archiv',
+        datensatz_id: String(p.jahr),
+        kommentar: 'Jahresarchivierung ' + p.jahr + ' (' + p.quittung.code + '): _Protokoll ' + entfernt._Protokoll +
+          ', Anschreiben ' + entfernt.Anschreiben + ', Sollstellung ' + entfernt.Sollstellung
+      }]);
+      Snapshot.verwerfen();
+      return {
+        jahr: p.jahr,
+        quittung: p.quittung,
+        entfernt: entfernt,
+        gesamt: gesamt
+      };
+    });
+  }
+
   return {
     uebersicht: uebersicht,
     einwilligungSpeichern: einwilligungSpeichern, einwilligungWiderrufen: einwilligungWiderrufen,
     anfragen: anfragen, anfrageSpeichern: anfrageSpeichern, auskunft: auskunft,
     loeschliste: loeschliste, sperren: sperren, anonymisierungsplan: anonymisierungsplan, anonymisieren: anonymisieren,
     loeschen: loeschen, kontoLeeren: kontoLeeren,
-    protokoll: protokoll, protokollBereinigen: protokollBereinigen
+    protokoll: protokoll, protokollBereinigen: protokollBereinigen,
+    archivVorschau: archivVorschau, archivBereinigen: archivBereinigen
   };
 })();

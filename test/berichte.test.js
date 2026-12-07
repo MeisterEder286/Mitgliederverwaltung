@@ -11,8 +11,8 @@ const { erzeugeVerein } = require('./daten/generator');
 
 const VEREIN = erzeugeVerein({ seed: 5, mitglieder: 300 });
 function benutzer(rolle, abt) {
-  const b = VEREIN.tabs.Benutzer, k = b[0];
-  return b.slice(1).find(z => z[k.indexOf('rolle')] === rolle && (!abt || z[k.indexOf('abteilung_id')] === abt))[k.indexOf('email')];
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  return emailFuerRolle(VEREIN.tabs, rolle, abt);
 }
 function als(rolle, abt) {
   const f = erzeugeFakes({ tabs: JSON.parse(JSON.stringify(VEREIN.tabs)), email: benutzer(rolle, abt) });
@@ -31,6 +31,8 @@ test('BLSV: Bestand je Sportart, Verein einmal; Export protokolliert; AL bekommt
   const al = rein(als('Abteilungsleiter', 1).g.apiBerichteBlsv('2026-01-01'));
   assert.strictEqual(al.ok, false); assert.strictEqual(al.fehler.art, 'fachlich');
   assert.strictEqual(rein(g.apiBerichteBlsv('kein Datum')).fehler.art, 'fachlich');
+  assert.strictEqual(rein(g.apiBerichteBlsv('2025-99-99')).fehler.art, 'fachlich');
+  assert.strictEqual(rein(g.apiBerichteBlsv('2026-02-31')).fehler.art, 'fachlich');
 });
 
 test('Jahresstatistik einfrieren: nur konfig_aendern, einmal je Jahr, Jahresvergleich zeigt sie', () => {

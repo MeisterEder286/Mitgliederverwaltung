@@ -14,8 +14,8 @@
  */
 var Testdaten = (function () {
   var ART = 'mitgliederverwaltung-testdaten';
-  var ERLAUBT = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Funktion', 'Beitragsgemeinschaft',
-    'Beitragskonto', 'Sollstellung', 'Qualifikation', 'Ehrung', 'Einwilligung'];
+  var ERLAUBT = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilungszugehoerigkeit', 'Funktion', 'Beitragsverhaeltnis',
+    'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikation', 'Ehrung', 'Einwilligung'];
   var MAX_BLOCK = 1000;   // Zeilen je Aufruf vom Browser
 
   function istTestName(name) { return /test/i.test(String(name || '')); }

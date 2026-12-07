@@ -80,9 +80,7 @@ var AuswertungModul = (function () {
 
   /** Im Browser erzeugten Export vermerken (Liste bereinigt, keine Personendaten im Protokoll). */
   function exportVermerken(ktx, liste, anzahl) {
-    Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Auswertung', datensatz_id: '-',
-      kommentar: Protokoll.listenname(liste) + ': ' + Math.max(0, Math.min(100000, Number(anzahl) || 0)) + ' Zeilen' }]);
-    return true;
+    return Protokoll.exportVermerken(ktx, 'Auswertung', liste, anzahl);
   }
 
   return { alle: alle, entwicklung: entwicklung, exportVermerken: exportVermerken };

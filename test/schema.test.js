@@ -51,7 +51,10 @@ test('V1: version/geaendert_am/geaendert_von an allen bearbeitbaren Tabs', () =>
 
 test('V2/V3/V4/V6/V9 umgesetzt', () => {
   assert.deepStrictEqual(Array.from(T.Ehrung.eindeutig[0]), ['mitglied_id', 'ehrungsregel_id', 'funktion_id']);
-  assert.deepStrictEqual(Array.from(T.Benutzer.eindeutig[0]), ['email', 'rolle', 'abteilung_id']);
+  assert.deepStrictEqual(Array.from(T.Benutzer.eindeutig[0]), ['email']);
+  assert.deepStrictEqual(Array.from(T.Benutzerrolle.eindeutig[0]), ['benutzer_id', 'rolle', 'abteilung_id']);
+  assert.deepStrictEqual(Array.from(T.Statistik_Jahr.eindeutig[0]), ['jahr', 'ebene', 'abteilung_id']);
+  assert.ok(T.Anschreiben.spalten.some(s => s.name === 'sollstellung_id' && s.typ === 'FK'));
   assert.ok(!g.Schema.LISTEN.intervall.includes('halbjährlich'));
   assert.ok(T.Mitglied.spalten.some(s => s.name === 'nur_funktionstraeger'));
   assert.ok(T._Messung);

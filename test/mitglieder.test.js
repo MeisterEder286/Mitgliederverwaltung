@@ -226,7 +226,7 @@ test('Zugehörigkeit: passiv setzen, beenden; Export wird protokolliert', () => 
   assert.strictEqual(u.obj('Abteilungszugehoerigkeit').find(z => z.zugehoerigkeit_id === zug.zugehoerigkeit_id).austrittsdatum, '2026-10-24');
   ok(u.g.apiMitgliederExport('kontaktliste', 42));
   fehler(u.g.apiMitgliederExport('alles', 1), 'fachlich');
-  const p = u.obj('_Protokoll').filter(x => x.aktion === 'exportiert');
+  const p = u.g.DB.lese(['_Protokoll'])._Protokoll.filter(x => x.aktion === 'exportiert');
   assert.ok(p.some(x => /kontaktliste: 42/.test(x.kommentar)));
   const al = als(AL);
   ok(al.g.apiMitgliederExport('kontaktliste', 3));   // Abteilungsleiter dürfen Listen ihrer Abteilung exportieren

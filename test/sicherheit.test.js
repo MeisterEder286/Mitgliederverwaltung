@@ -11,9 +11,8 @@ const { erzeugeVerein } = require('./daten/generator');
 
 const verein = erzeugeVerein({ seed: 3, mitglieder: 200 });
 function als(rolle) {
-  const k = verein.tabs.Benutzer[0];
-  const z = verein.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === rolle);
-  const f = erzeugeFakes({ tabs: verein.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: verein.tabs, email: emailFuerRolle(verein.tabs, rolle) });
   return { f, g: ladeProjekt(f.globale) };
 }
 

@@ -27,9 +27,8 @@ function xmlAntrag(datei, personen) {
 
 function umgebung(rolle) {
   const v = erzeugeVerein({ seed: 5, mitglieder: 300 });
-  const k = v.tabs.Benutzer[0];
-  const z = v.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === (rolle || 'Mitgliederverwalter'));
-  const f = erzeugeFakes({ tabs: v.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: v.tabs, email: emailFuerRolle(v.tabs, rolle || 'Mitgliederverwalter') });
   const g = ladeProjekt(f.globale);
   const obj = tab => { const d = f.daten(tab); return d.slice(1).map(r => Object.fromEntries(d[0].map((h, i) => [h, r[i]]))); };
   return { f, g, obj };
@@ -44,8 +43,8 @@ test('Vorschau: Familie mit 3 Personen – ein Konto (maskiert), Gemeinschaft, f
   assert.strictEqual(a.personen.length, 3);
   assert.strictEqual(a.konto.zahlweg, 'Lastschrift');
   assert.ok(a.konto.iban_maskiert && !a.konto.iban_maskiert.includes('0532'));
-  assert.strictEqual(a.gemeinschaft.festbetrag, 180);
-  assert.match(a.gemeinschaft.bezeichnung, /Beispielhuber/);
+  assert.strictEqual(a.verhaeltnis.betrag, 180);
+  assert.match(a.verhaeltnis.bezeichnung, /Beispielhuber/);
   const max = maxNr(u.obj);
   assert.deepStrictEqual(a.personen.map(p => Number(p.nummer_vorlaeufig)), [max + 1, max + 2, max + 3]);
   assert.strictEqual(a.personen[0].rolle, 'zahlt selbst');
@@ -70,10 +69,13 @@ test('Import Familie: neue Nummern max+1…, ein Konto mit IBAN und Mandatsrefer
   assert.strictEqual(konto.zahlweg, 'Lastschrift');
   assert.strictEqual(konto.mandatsreferenz, 'TSV-2026-' + r.personen[0].nummer);
   assert.strictEqual(konto.kontoinhaber_mitglied_id, r.personen[0].mitglied_id);
-  assert.ok(neu.every(m => m.beitragskonto_id === r.konto_id));
-  const gem = u.obj('Beitragsgemeinschaft').find(x => x.beitragsgemeinschaft_id === neu[0].beitragsgemeinschaft_id);
-  assert.strictEqual(Number(gem.festbetrag), 180);
-  assert.ok(neu.every(m => m.beitragsgemeinschaft_id === gem.beitragsgemeinschaft_id));
+  const zuords = u.obj('Beitragszuordnung').filter(z => neu.some(m => m.mitglied_id === z.mitglied_id));
+  assert.strictEqual(zuords.length, 3);
+  const verh = u.obj('Beitragsverhaeltnis').find(x => x.verhaeltnis_id === zuords[0].verhaeltnis_id);
+  const art = u.obj('Beitragsart').find(x => x.beitragsart_id === verh.beitragsart_id);
+  assert.strictEqual(verh.beitragskonto_id, r.konto_id);
+  assert.strictEqual(u.g.Beitrag.verhaeltnisBetrag(verh, art, '2026-10-01'), 180);
+  assert.ok(zuords.every(z => z.verhaeltnis_id === verh.verhaeltnis_id));
   const lena = neu.find(m => m.vorname === 'Lena');
   assert.strictEqual(lena.vertreter_mitglied_id, r.personen[0].mitglied_id);
   assert.strictEqual(neu[0].hausnummer, '12a');
@@ -99,9 +101,14 @@ test('Zwei Anträge: Nummern laufen weiter; erwachsener Sohn mit eigenem Beitrag
   const alle = d.ergebnisse.flatMap(r => r.personen.map(p => Number(p.nummer)));
   assert.deepStrictEqual(alle, [max + 1, max + 2, max + 3]);
   const r = d.ergebnisse[1];
-  assert.strictEqual(r.gemeinschaft, null);
+  assert.strictEqual(r.verhaeltnis, null);
   const ms = u.obj('Mitglied').filter(m => r.personen.some(p => p.mitglied_id === m.mitglied_id));
-  assert.ok(ms.every(m => m.beitragskonto_id === r.konto_id && !m.beitragsgemeinschaft_id && m.beitragsart_id));
+  const zuords = u.obj('Beitragszuordnung').filter(z => ms.some(m => m.mitglied_id === z.mitglied_id));
+  assert.strictEqual(zuords.length, 2);
+  assert.ok(zuords.every(z => z.rolle === 'einzel'));
+  const verhs = zuords.map(z => u.obj('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === z.verhaeltnis_id));
+  assert.strictEqual(new Set(verhs.map(v => v.verhaeltnis_id)).size, 2);
+  assert.ok(verhs.every(v => v.beitragskonto_id === r.konto_id && v.beitragsart_id));
   // Einzelperson: Kontoinhaber leer → Name der Person
   const k1 = u.obj('Beitragskonto').find(k => k.beitragskonto_id === d.ergebnisse[0].konto_id);
   assert.strictEqual(k1.kontoinhaber_name, 'Musterfrau, Erika');
@@ -163,7 +170,7 @@ test('Ungültige IBAN → nicht übernommen, Zahlweg Überweisung, Warnung', () 
 
 test('Atomar: Fehler beim Schreiben der Zugehörigkeiten → nichts bleibt stehen, Zähler unverändert', () => {
   const u = umgebung();
-  const vorher = { m: u.obj('Mitglied').length, k: u.obj('Beitragskonto').length, g: u.obj('Beitragsgemeinschaft').length, z: u.obj('Mitgliedschaftszeitraum').length,
+  const vorher = { m: u.obj('Mitglied').length, k: u.obj('Beitragskonto').length, v: u.obj('Beitragsverhaeltnis').length, bz: u.obj('Beitragszuordnung').length, z: u.obj('Mitgliedschaftszeitraum').length,
     n: u.obj('_Konfig').find(k => k.schluessel === 'mitgliedsnummer_naechste').wert };
   const orig = u.g.DB.einfuegenViele;
   u.g.DB.einfuegenViele = function (tab) { if (tab === 'Abteilungszugehoerigkeit') throw new Error('erzwungen'); return orig.apply(null, arguments); };
@@ -173,7 +180,8 @@ test('Atomar: Fehler beim Schreiben der Zugehörigkeiten → nichts bleibt stehe
   assert.match(d.ergebnisse[0].grund, /nichts gespeichert/);
   assert.strictEqual(u.obj('Mitglied').length, vorher.m);
   assert.strictEqual(u.obj('Beitragskonto').length, vorher.k);
-  assert.strictEqual(u.obj('Beitragsgemeinschaft').length, vorher.g);
+  assert.strictEqual(u.obj('Beitragsverhaeltnis').length, vorher.v);
+  assert.strictEqual(u.obj('Beitragszuordnung').length, vorher.bz);
   assert.strictEqual(u.obj('Mitgliedschaftszeitraum').length, vorher.z);
   assert.strictEqual(u.obj('_Konfig').find(k => k.schluessel === 'mitgliedsnummer_naechste').wert, vorher.n);
 });

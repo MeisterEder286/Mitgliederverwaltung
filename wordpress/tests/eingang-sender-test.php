@@ -83,6 +83,7 @@ pruefe( [ 'fotos' => true ] === $k['einwilligungen'], 'nur vorhandene Einwilligu
 $k2 = tsv_antrag_erzeugen( array_merge( $kind, [ 'erziehungsberechtigter_name' => 'Paul Wpkind' ] ), '2026-10-24' );
 pruefe( 'Paul Wpkind' === $k2['unterschriften']['antrag']['name'], 'Feld erziehungsberechtigter_name hat Vorrang' );
 pruefe( 'fitness-turnen' === tsv_antrag_schluessel( 'Fitness Turnen' ) && 'fussball' === tsv_antrag_schluessel( 'Fußball' ), 'Schlüssel vereinheitlicht' );
+pruefe( null === tsv_antrag_datum( '2026-02-31' ) && '2026-02-28' === tsv_antrag_datum( '2026-02-28' ), 'Kalenderdatum geprüft' );
 
 // ---------- Sender
 $weiter = [ 'code' => 302, 'headers' => [ 'location' => 'https://script.googleusercontent.com/macros/echo?user_content_key=x' ] ];
@@ -126,6 +127,14 @@ pruefe( 'antrag_ungueltig' === tsv_eingang_senden( [ 'format' => 'alt' ], $pdf, 
 $gross = $a;
 $gross['bemerkung'] = str_repeat( 'x', TSV_EINGANG_MAX_INHALT );
 pruefe( 'antrag_zu_gross' === tsv_eingang_senden( $gross, $pdf, 'x' )['fehler'] && 0 === count( $GLOBALS['aufrufe'] ), 'zu großer Antrag nicht gesendet' );
+$pdf_gross = sys_get_temp_dir() . '/tsv-beitritt-zu-gross.pdf';
+$fh = fopen( $pdf_gross, 'wb' );
+fseek( $fh, TSV_EINGANG_MAX_PDF_BYTES );
+fwrite( $fh, 'x' );
+fclose( $fh );
+zuruecksetzen( [] );
+pruefe( 'pdf_zu_gross' === tsv_eingang_senden( $a, $pdf_gross, 'x' )['fehler'] && 0 === count( $GLOBALS['aufrufe'] ), 'zu großes PDF nicht eingelesen/gesendet' );
+@unlink( $pdf_gross );
 zuruecksetzen( [ $weiter, $ok ] );
 tsv_eingang_senden( $a, '', 'x' );
 pruefe( '' === json_decode( $GLOBALS['aufrufe'][0][2]['body'], true )['pdf_base64'], 'ohne PDF' );

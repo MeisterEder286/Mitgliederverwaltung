@@ -35,8 +35,20 @@
 var Mail = (function () {
   var POSTAUSGANG_TAGE = 60;
   var BANK_TAGE = 30;
+  var CACHE_VORSCHLAEGE = 'mail:vorschlaege:';
+  var CACHE_VORSCHLAEGE_S = 300;
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function vorschlaegeCacheKey(ktx) {
+    var r = ((ktx && ktx.rollen) || []).slice().sort().join(',');
+    var a = ((ktx && ktx.abteilungen) || []).slice().sort().join(',');
+    return CACHE_VORSCHLAEGE + heute() + ':' + r + ':' + a;
+  }
+
+  function vorschlaegeCacheLeeren(ktx) {
+    try { CacheService.getScriptCache().remove(vorschlaegeCacheKey(ktx)); } catch (e) { /* egal */ }
+  }
+
+  function heute() { return DB.heute(); }
   function leer(v) { return v === null || v === undefined || v === ''; }
   function ja(v) { return v === true || /^(ja|true|1)$/i.test(String(v === null || v === undefined ? '' : v).trim()); }
   function minusTage(iso, n) { return Mitgliedschaft.plusTage(iso, -n); }
@@ -113,6 +125,7 @@ var Mail = (function () {
       var ok = ergebnisse.filter(function (x) { return x.ok; }).length;
       Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'E-Mail', datensatz_id: kennung,
         kommentar: anlass + ': ' + ok + ' gesendet' + (ergebnisse.length - ok ? ', ' + (ergebnisse.length - ok) + ' fehlgeschlagen' : '') + (e.test_an ? ' (Testmodus)' : '') }]);
+      vorschlaegeCacheLeeren(ktx);
       return Snapshot.schreibe(ktx, r.map(function (x) { return { tab: 'Anschreiben', neu: x.neu }; }).concat(zusatzZeilen || []));
     });
   }
@@ -201,7 +214,12 @@ var Mail = (function () {
     if (!Rechte.darf(ktx, 'anschreiben_erstellen')) throw Fehler.keinZugriff();
     var e = einstellungen();
     pruefeEingeschaltet(e);
-    ids = (ids || []).map(Number).filter(function (n) { return n > 0; });
+    var gesehen = {};
+    ids = (ids || []).map(Number).filter(function (n) {
+      if (!(n > 0 && Math.floor(n) === n && isFinite(n)) || gesehen[n]) return false;
+      gesehen[n] = true;
+      return true;
+    });
     if (!ids.length) throw Fehler.fachlich('Bitte mindestens ein Schreiben auswählen.');
     var alle = {};
     (DB.lese(['Anschreiben']).Anschreiben || []).forEach(function (a) { alle[a.anschreiben_id] = a; });
@@ -322,24 +340,43 @@ var Mail = (function () {
       var protGrenze = grenze + 'T00:00:00', bankGrenze = minusTage(h, BANK_TAGE) + 'T00:00:00';
 
       // 3) Umstellung auf Einzelbeitrag, Person zahlt weiter über das Konto eines anderen Mitglieds → Rückfrage
+      var zuordnungenNachId = {};
+      (s.zuordnungen || []).forEach(function (z) { zuordnungenNachId[z.zuordnung_id] = z; });
       var umgestellt = {};
       protokoll.forEach(function (p) {
-        if (p.tabelle !== 'Mitglied' || String(p.zeitpunkt || '') < protGrenze) return;
+        if (String(p.zeitpunkt || '') < protGrenze) return;
         var umst = /Umstellung auf Einzelbeitrag/.test(String(p.kommentar || ''));
-        if (!umst && !(p.feld === 'beitragsgemeinschaft_id' && leer(p.neu_wert) && !leer(p.alt_wert))) return;
-        var id = Number(p.datensatz_id), w = /zum (\d{4}-\d{2}-\d{2})/.exec(String(p.kommentar || ''));
+        if (!umst && !(p.tabelle === 'Mitglied' && p.feld === 'beitragsgemeinschaft_id' && leer(p.neu_wert) && !leer(p.alt_wert))) return;
+        if (p.tabelle !== 'Mitglied' && p.tabelle !== 'Beitragszuordnung') return;
+        var id = p.tabelle === 'Mitglied' ? Number(p.datensatz_id)
+          : (zuordnungenNachId[Number(p.datensatz_id)] ? Number(zuordnungenNachId[Number(p.datensatz_id)].mitglied_id) : 0)
+            || Number((/Mitglied\s+(\d+)/.exec(String(p.kommentar || '')) || [])[1] || 0);
+        if (!id) return;
+        var w = /zum (\d{4}-\d{2}-\d{2})/.exec(String(p.kommentar || ''));
         var alt = umgestellt[id];
         if (!alt || alt.datum < String(p.zeitpunkt)) umgestellt[id] = { datum: String(p.zeitpunkt), wirksam: w ? w[1] : (alt && alt.wirksam) || null };
       });
+      var beitragsDaten = {
+        Mitglied: s.mitglieder || [],
+        Beitragsart: s.beitragsarten || [],
+        Beitragsverhaeltnis: s.verhaeltnisse || [],
+        Beitragszuordnung: s.zuordnungen || [],
+        Beitragskonto: s.konten || []
+      };
       var rueck = [], wirksamZaehler = {};
-      Object.keys(umgestellt).forEach(function (id) {
-        var m = mitglieder[id], u = umgestellt[id];
-        if (!m || (m.status_abgeleitet || m.status) !== 'aktiv' || !leer(m.beitragsgemeinschaft_id)) return;
-        var k = m.beitragskonto_id ? konten[m.beitragskonto_id] : null;
-        if (!k || leer(k.kontoinhaber_mitglied_id) || k.kontoinhaber_mitglied_id === m.mitglied_id) return;
-        if (hatPerson(m.mitglied_id, ['Rückfrage Zahler'], u.datum.slice(0, 10))) return;
-        if (u.wirksam) wirksamZaehler[u.wirksam] = (wirksamZaehler[u.wirksam] || 0) + 1;
-        rueck.push({ id: m.mitglied_id, name: nameVon(m), info: 'zahlt über Konto von ' + (k.kontoinhaber_name || 'anderem Mitglied') + (u.wirksam ? ' · ab ' + Vorlagen.datum(u.wirksam) : '') });
+      Beitrag.mitIndex(beitragsDaten, function () {
+        Object.keys(umgestellt).forEach(function (id) {
+          var m = mitglieder[id], u = umgestellt[id];
+          if (!m || (m.status_abgeleitet || m.status) !== 'aktiv') return;
+          var stichtag = u.wirksam && u.wirksam > h ? u.wirksam : h;
+          var aktiv = Beitrag.aktivFuerMitglied(m.mitglied_id, beitragsDaten, stichtag);
+          if (!aktiv || !aktiv.verhaeltnis || !aktiv.art || aktiv.art.typ !== 'einzel') return;
+          var k = aktiv.konto;
+          if (!k || leer(k.kontoinhaber_mitglied_id) || k.kontoinhaber_mitglied_id === m.mitglied_id) return;
+          if (hatPerson(m.mitglied_id, ['Rückfrage Zahler'], u.datum.slice(0, 10))) return;
+          if (u.wirksam) wirksamZaehler[u.wirksam] = (wirksamZaehler[u.wirksam] || 0) + 1;
+          rueck.push({ id: m.mitglied_id, name: nameVon(m), info: 'zahlt über Konto von ' + (k.kontoinhaber_name || 'anderem Mitglied') + (u.wirksam ? ' · ab ' + Vorlagen.datum(u.wirksam) : '') });
+        });
       });
       var wirksam = Object.keys(wirksamZaehler).sort(function (a, b) { return wirksamZaehler[b] - wirksamZaehler[a]; })[0];
       gruppe('rueckfrage', 'Rückfrage an den Zahler', 'Rückfrage Zahler', 'Auf Einzelbeitrag umgestellt, der Beitrag läuft aber noch über das Konto eines anderen Mitglieds (z. B. der Eltern): Von welchem Konto soll künftig abgebucht werden?', 'mitglied_ids', rueck, wirksam ? { wirksam: wirksam } : {});
@@ -403,11 +440,16 @@ var Mail = (function () {
     }
     var anzahl = 0;
     gruppen.forEach(function (g) { anzahl += g.eintraege.length; });
+    try { CacheService.getScriptCache().put(vorschlaegeCacheKey(ktx), String(anzahl), CACHE_VORSCHLAEGE_S); } catch (e) { /* nur Beschleunigung */ }
     return { gruppen: gruppen, anzahl: anzahl, stand: h };
   }
 
-  /** Nur die Zahl (für eine Kachel auf der Startseite). */
+  /** Nur die Zahl (für eine Kachel auf der Startseite) – 5 Minuten im Script-Cache je Rollen-/Abteilungs-Sicht. */
   function vorschlaegeAnzahl(ktx) {
+    try {
+      var v = CacheService.getScriptCache().get(vorschlaegeCacheKey(ktx));
+      if (v !== null && v !== undefined) return { anzahl: Number(v) };
+    } catch (e) { /* neu rechnen */ }
     return { anzahl: vorschlaege(ktx).anzahl };
   }
 

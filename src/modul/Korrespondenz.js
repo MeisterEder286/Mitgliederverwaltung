@@ -5,7 +5,7 @@
  *             Ersetzt die Access-Funktionen MitteilungAustritt (Austrittsbestätigung), RechnungF (Rechnung),
  *             Mahnung_EinzugF (Mahnung) und WordStartenM (Serienbrief-Export für Word).
  * Datenquelle: Snapshot-Basis (Mitglied, Zeiträume, Zugehörigkeiten, Funktionen, Konten ohne IBAN-Klartext,
- *             Gemeinschaften, Sollstellungen, Ehrungen, Dokument, Anschreiben ohne Inhalt), Tab Vorlage (Text) und
+ *             Beitragsverhältnisse, Beitragszuordnungen, Sollstellungen, Ehrungen, Dokument, Anschreiben ohne Inhalt), Tab Vorlage (Text) und
  *             Tab Anschreiben (Inhalt) bei Bedarf, _Konfig (verein_*, brief_*).
  * Wer darf was:
  *   - Dokument-Links anlegen/entfernen: dokumente_verwalten (Vorstand, Mitgliederverwalter, Kassier).
@@ -26,7 +26,7 @@
 var Korrespondenz = (function () {
   var ART_LISTE = 'dokument_art';
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
   function leer(v) { return v === null || v === undefined || v === ''; }
   function feldfehler(liste) { if (liste.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', liste); }
   function nachId(liste, feld) { var m = {}; (liste || []).forEach(function (z) { m[z[feld]] = z; }); return m; }
@@ -146,16 +146,20 @@ var Korrespondenz = (function () {
     var mIds = (auswahl.mitglied_ids || []).map(zahl), kIds = (auswahl.beitragskonto_ids || []).map(zahl),
       sIds = (auswahl.sollstellung_ids || []).map(zahl);
     if (mIds.length + kIds.length + sIds.length > 500) throw Fehler.fachlich('Höchstens 500 Empfänger je Schreiben.');
-    mIds.forEach(function (id) {
-      var m = mitglieder[id];
-      if (!m) throw Fehler.fachlich('Eine ausgewählte Person wurde nicht gefunden.');
-      Snapshot.pruefeMitglied(ktx, id);
-      if (m.verarbeitung_eingeschraenkt === true) {
-        throw Fehler.fachlich('Für ' + [m.vorname, m.nachname].filter(Boolean).join(' ') + ' ist die Verarbeitung eingeschränkt (Art. 18 DSGVO) – kein Schreiben möglich.');
-      }
-      var k = m.beitragskonto_id ? konten[m.beitragskonto_id] : null;
-      liste.push({ mitglied: m, konto: k, inhaber: k && k.kontoinhaber_mitglied_id ? mitglieder[k.kontoinhaber_mitglied_id] : null,
-        sollstellung: k ? sollJe[k.beitragskonto_id] || null : null, quelle: { art: 'mitglied', id: id } });
+    var h = heute();
+    Beitrag.mitIndex(d, function () {
+      mIds.forEach(function (id) {
+        var m = mitglieder[id];
+        if (!m) throw Fehler.fachlich('Eine ausgewählte Person wurde nicht gefunden.');
+        Snapshot.pruefeMitglied(ktx, id);
+        if (m.verarbeitung_eingeschraenkt === true) {
+          throw Fehler.fachlich('Für ' + [m.vorname, m.nachname].filter(Boolean).join(' ') + ' ist die Verarbeitung eingeschränkt (Art. 18 DSGVO) – kein Schreiben möglich.');
+        }
+        var aktiv = Beitrag.aktivFuerMitglied(m.mitglied_id, d, h);
+        var k = aktiv && aktiv.konto ? aktiv.konto : null;
+        liste.push({ mitglied: m, konto: k, aktiv: aktiv, inhaber: k && k.kontoinhaber_mitglied_id ? mitglieder[k.kontoinhaber_mitglied_id] : null,
+          sollstellung: k ? sollJe[k.beitragskonto_id] || null : null, quelle: { art: 'mitglied', id: id } });
+      });
     });
     function ausKonto(k, s, quelle) {
       if (!k) throw Fehler.fachlich('Ein ausgewähltes Konto wurde nicht gefunden.');
@@ -201,9 +205,16 @@ var Korrespondenz = (function () {
         if (a) funktionen.push(a.bezeichnung + (f.abteilung_id && abt[f.abteilung_id] ? ' ' + abt[f.abteilung_id].bezeichnung : ''));
       });
     }
-    var beitragsart = null, gemeinschaft = null;
-    if (m && !leer(m.beitragsgemeinschaft_id)) gemeinschaft = nachId(d.Beitragsgemeinschaft, 'beitragsgemeinschaft_id')[m.beitragsgemeinschaft_id] || null;
-    if (m && !leer(m.beitragsart_id)) beitragsart = nachId(d.Beitragsart, 'beitragsart_id')[m.beitragsart_id] || null;
+    var beitragsart = null, verhaeltnis = null;
+    if (e.mitglied && Rechte.sichtbareSpalten(ktx, 'Beitragsverhaeltnis').length) {
+      var aktiv = e.aktiv !== undefined ? e.aktiv : Beitrag.aktivFuerMitglied(e.mitglied.mitglied_id, d, h);
+      if (aktiv) {
+        beitragsart = aktiv.art ? Object.assign({}, aktiv.art, { betrag: Beitrag.betragAm(aktiv.art, h) }) : null;
+        if (aktiv.verhaeltnis) {
+          verhaeltnis = Object.assign({}, aktiv.verhaeltnis, { betrag: Beitrag.verhaeltnisBetrag(aktiv.verhaeltnis, aktiv.art, h) });
+        }
+      }
+    }
     var ehrung = '';
     if (anlass === 'Ehrung' && e.mitglied) {
       var regeln = nachId(d.Ehrungsregel, 'ehrungsregel_id');
@@ -237,7 +248,7 @@ var Korrespondenz = (function () {
     var geb = e.mitglied ? e.mitglied.geburtsdatum : null;   // Alter steuert die Anschrift (Vertretung) – kein Feldinhalt
     return {
       mitglied: m, konto: k, inhaber: inh, sollstellung: s, zeitraum: zeitraum,
-      abteilungen: abteilungen, funktionen: funktionen, beitragsart: beitragsart, gemeinschaft: gemeinschaft,
+      abteilungen: abteilungen, funktionen: funktionen, beitragsart: beitragsart, verhaeltnis: verhaeltnis,
       alter: geb ? Mitgliedschaft.alter(geb, h) : null,
       alter_im_jahr: geb && m && !leer(m.geburtsdatum) ? Mitgliedschaft.alterImJahr(geb, Number(h.slice(0, 4))) : null,
       jahr: jahr, heute: h, konfig: b.konfig || {}, ehrung: ehrung, ansprechpartner: ansprechpartner, zusatz: zusatz || {},
@@ -296,23 +307,27 @@ var Korrespondenz = (function () {
     });
     feldfehler(f);
     var jahr = jahrAus(zusatz);
-    var mitglieder = nachId(basis().tabs.Mitglied, 'mitglied_id');
-    return { vorlage: v, jahr: jahr, liste: empfaenger(ktx, auswahl, jahr).map(function (e) {
-      var kx = kontext(ktx, e, jahr, zusatz, v.anlass);
-      var b = Vorlagen.brief(v, kx);
-      var m = e.mitglied ? Rechte.schneide(ktx, 'Mitglied', e.mitglied) : {};
-      b.mitglied_id = e.mitglied ? e.mitglied.mitglied_id : null;
-      b.beitragskonto_id = e.konto ? e.konto.beitragskonto_id : null;
-      b.name = e.mitglied ? [e.mitglied.nachname, e.mitglied.vorname].filter(Boolean).join(', ') : (e.konto ? e.konto.kontoinhaber_name : '');
-      b.versandart = m.versandart || 'Post';
-      var ziel = mailZiel(ktx, e, v.anlass, kx.alter, mitglieder);
-      b.email = ziel.email;
-      // Kanal: E-Mail nur, wenn eine Adresse vorhanden ist und der Adressat Post per E-Mail wünscht
-      b.kanal = ziel.email && ziel.versandart === 'E-Mail' ? 'E-Mail' : 'Brief';
-      b.kanal_hinweis = ziel.hinweis || (ziel.versandart === 'E-Mail' && !ziel.email ? 'Keine gültige E-Mail-Adresse – Brief.' : null);
-      b.anlass = v.anlass;
-      b.quelle = e.quelle;
-      return b;
+    var d = basis().tabs;
+    var mitglieder = nachId(d.Mitglied, 'mitglied_id');
+    return { vorlage: v, jahr: jahr, liste: Beitrag.mitIndex(d, function () {
+      return empfaenger(ktx, auswahl, jahr).map(function (e) {
+        var kx = kontext(ktx, e, jahr, zusatz, v.anlass);
+        var b = Vorlagen.brief(v, kx);
+        var m = e.mitglied ? Rechte.schneide(ktx, 'Mitglied', e.mitglied) : {};
+        b.mitglied_id = e.mitglied ? e.mitglied.mitglied_id : null;
+        b.beitragskonto_id = e.konto ? e.konto.beitragskonto_id : null;
+        b.sollstellung_id = kx.sollstellung ? kx.sollstellung.sollstellung_id : null;
+        b.name = e.mitglied ? [e.mitglied.nachname, e.mitglied.vorname].filter(Boolean).join(', ') : (e.konto ? e.konto.kontoinhaber_name : '');
+        b.versandart = m.versandart || 'Post';
+        var ziel = mailZiel(ktx, e, v.anlass, kx.alter, mitglieder);
+        b.email = ziel.email;
+        // Kanal: E-Mail nur, wenn eine Adresse vorhanden ist und der Adressat Post per E-Mail wünscht
+        b.kanal = ziel.email && ziel.versandart === 'E-Mail' ? 'E-Mail' : 'Brief';
+        b.kanal_hinweis = ziel.hinweis || (ziel.versandart === 'E-Mail' && !ziel.email ? 'Keine gültige E-Mail-Adresse – Brief.' : null);
+        b.anlass = v.anlass;
+        b.quelle = e.quelle;
+        return b;
+      });
     }) };
   }
 
@@ -337,7 +352,8 @@ var Korrespondenz = (function () {
       var serie = r.liste.length > 1 ? 'S' + DB.jetzt().replace(/\D/g, '').slice(0, 14) : null;
       var zeilen = r.liste.map(function (b) {
         return {
-          mitglied_id: b.mitglied_id, beitragskonto_id: b.beitragskonto_id, vorlage_id: r.vorlage.vorlage_id,
+          mitglied_id: b.mitglied_id, beitragskonto_id: b.beitragskonto_id, sollstellung_id: b.sollstellung_id || null,
+          vorlage_id: r.vorlage.vorlage_id,
           anlass: r.vorlage.anlass, datum: h, betreff: b.betreff, inhalt: Vorlagen.alsText(b),
           empfaenger: b.empfaenger.join('\n'), serie: serie,
           // gedruckte Briefe (Kanal „Brief“) sind Post – auch wenn die Person sonst E-Mail bevorzugt
@@ -368,7 +384,7 @@ var Korrespondenz = (function () {
     Protokoll.schreibe(ktx, [{ aktion: 'eingesehen', tabelle: 'Anschreiben', datensatz_id: a.anschreiben_id, kommentar: a.anlass }]);
     var c = basis().konfig || {};
     return {
-      anschreiben_id: a.anschreiben_id, mitglied_id: a.mitglied_id, beitragskonto_id: a.beitragskonto_id, anlass: a.anlass,
+      anschreiben_id: a.anschreiben_id, mitglied_id: a.mitglied_id, beitragskonto_id: a.beitragskonto_id, sollstellung_id: a.sollstellung_id || null, anlass: a.anlass,
       datum: a.datum, betreff: a.betreff, inhalt: a.inhalt || '', empfaenger: String(a.empfaenger || '').split('\n').filter(Boolean),
       absender: c.brief_absender || c.verein_name || '', versandart: a.versandart, dokument_link: a.dokument_link || null,
       version: a.version, bereinigt: !a.inhalt
@@ -391,19 +407,22 @@ var Korrespondenz = (function () {
   /** Zeilen für den Word-Seriendruck (Access „WordStartenM“). Protokolliert als „exportiert“ (ohne Personendaten). */
   function serienExport(ktx, auswahl, zusatz) {
     var jahr = jahrAus(zusatz);
-    var liste = empfaenger(ktx, auswahl, jahr);
-    var zeilen = liste.map(function (e) {
-      var kx = kontext(ktx, e, jahr, zusatz || {}, (zusatz || {}).anlass || 'Allgemein');
-      var adr = Vorlagen.anschrift((zusatz || {}).anlass || 'Allgemein', kx);
-      var w = Vorlagen.werte(kx);
-      var m = kx.mitglied || {};
-      return {
-        mitgliedsnummer: m.mitgliedsnummer || '', anrede: m.anrede || '', briefanrede: adr.briefanrede,
-        titel: m.titel || '', vorname: m.vorname || '', nachname: m.nachname || '',
-        anschrift1: adr.zeilen[0] || '', anschrift2: adr.zeilen[1] || '', anschrift3: adr.zeilen[2] || '', anschrift4: adr.zeilen[3] || '',
-        strasse: w.strasse ? [w.strasse, w.hausnummer].filter(Boolean).join(' ') : '', plz: w.plz, ort: w.ort,
-        email: m.email || '', versandart: m.versandart || '', beitrag: w.beitrag, betrag: w.betrag, offen: w.offen
-      };
+    var d = basis().tabs;
+    var zeilen = Beitrag.mitIndex(d, function () {
+      var liste = empfaenger(ktx, auswahl, jahr);
+      return liste.map(function (e) {
+        var kx = kontext(ktx, e, jahr, zusatz || {}, (zusatz || {}).anlass || 'Allgemein');
+        var adr = Vorlagen.anschrift((zusatz || {}).anlass || 'Allgemein', kx);
+        var w = Vorlagen.werte(kx);
+        var m = kx.mitglied || {};
+        return {
+          mitgliedsnummer: m.mitgliedsnummer || '', anrede: m.anrede || '', briefanrede: adr.briefanrede,
+          titel: m.titel || '', vorname: m.vorname || '', nachname: m.nachname || '',
+          anschrift1: adr.zeilen[0] || '', anschrift2: adr.zeilen[1] || '', anschrift3: adr.zeilen[2] || '', anschrift4: adr.zeilen[3] || '',
+          strasse: w.strasse ? [w.strasse, w.hausnummer].filter(Boolean).join(' ') : '', plz: w.plz, ort: w.ort,
+          email: m.email || '', versandart: m.versandart || '', beitrag: w.beitrag, betrag: w.betrag, offen: w.offen
+        };
+      });
     });
     DB.mitSperre(function () {
       Protokoll.schreibe(ktx, [{ aktion: 'exportiert', tabelle: 'Anschreiben', datensatz_id: '-', kommentar: 'Serienbrief-Export: ' + zeilen.length + ' Zeilen' }]);

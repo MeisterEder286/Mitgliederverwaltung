@@ -24,6 +24,8 @@ var Cache = (function () {
   var MAX_SEKUNDEN = 21600;
   var NEU_PACKEN_AB_MS = 3 * 3600 * 1000;   // mehrteilig: ältere Einträge mit neu schreiben (Cache hält höchstens 6 h)
   var PACKEN = true;
+  var PACKEN_AB_ZEICHEN = 4096;             // darunter spart unkomprimiertes JSON gzip/ungzip- und Base64-Aufrufe
+  var vorrat = {};                          // Ausführungs-Vorrat aus vorladen() – spart get()-RPCs für benutzer/konfig/kopf
 
   function cache() { return CacheService.getScriptCache(); }
 
@@ -32,9 +34,39 @@ var Cache = (function () {
     return (typeof Messung !== 'undefined' && Messung.miss ? Messung.miss : function (a, i, f) { return f(); })('cache', { methode: methode }, fn);
   }
 
+  /**
+   * Lädt mehrere kleine Cache-Schlüssel mit EINEM getAll()-Aufruf vor (z. B. benutzer:v1, konfig:v1,
+   * snapshot:basis:kopf zu Beginn von Api.ausfuehren). Leert vorher den Vorrat.
+   */
+  function vorladen(schluesselListe) {
+    vorrat = {};
+    if (!schluesselListe || !schluesselListe.length) return;
+    try {
+      var c = cache();
+      var res = miss('getAll vorladen', function () { return c.getAll(schluesselListe); }) || {};
+      schluesselListe.forEach(function (k) { vorrat[k] = typeof res[k] === 'string' ? res[k] : null; });
+    } catch (e) { vorrat = {}; }
+  }
+
+  /** Liest einen Rohwert aus dem Vorrat oder direkt aus dem ScriptCache. */
+  function rohGet(schluessel, methode) {
+    if (Object.prototype.hasOwnProperty.call(vorrat, schluessel)) return vorrat[schluessel];
+    var c = cache();
+    var v = miss(methode || 'get', function () { return c.get(schluessel); });
+    vorrat[schluessel] = typeof v === 'string' ? v : null;
+    return vorrat[schluessel];
+  }
+
+  function rohMerke(schluessel, wert) {
+    if (wert === undefined || wert === null) delete vorrat[schluessel];
+    else vorrat[schluessel] = String(wert);
+  }
+
+  function vorratLeeren() { vorrat = {}; }
+
   function packe(objekt) {
     var json = JSON.stringify(objekt);
-    if (!PACKEN) return 'J' + json;
+    if (!PACKEN || json.length < PACKEN_AB_ZEICHEN) return 'J' + json;
     var gz = Utilities.gzip(Utilities.newBlob(json, 'application/json'));
     return 'Z' + Utilities.base64Encode(gz.getBytes());
   }
@@ -60,7 +92,9 @@ var Cache = (function () {
       var dauer = Math.min(sekunden || MAX_SEKUNDEN, MAX_SEKUNDEN);
       var c = cache();
       miss('putAll', function () { c.putAll(teile, dauer); });
-      miss('put', function () { c.put(schluessel + ':kopf', JSON.stringify({ generation: generation, teile: n }), dauer); });
+      var kopfJson = JSON.stringify({ generation: generation, teile: n });
+      miss('put', function () { c.put(schluessel + ':kopf', kopfJson, dauer); });
+      rohMerke(schluessel + ':kopf', kopfJson);
       return n;
     } catch (e) {
       console.warn('Cache.speichere(' + schluessel + ') fehlgeschlagen: ' + (e && e.message));
@@ -72,14 +106,14 @@ var Cache = (function () {
 
   /** Kopf vorhanden? (ein Cache-Aufruf, ohne die Teile zu laden) */
   function vorhanden(schluessel) {
-    try { return !!miss('get', function () { return cache().get(schluessel + ':kopf'); }); } catch (e) { return false; }
+    try { return !!rohGet(schluessel + ':kopf', 'get'); } catch (e) { return false; }
   }
 
   /** Lädt ein Objekt oder null (nicht vorhanden, Teil fehlt, defekt). */
   function lade(schluessel) {
     try {
       var c = cache();
-      var kopfText = miss('get', function () { return c.get(schluessel + ':kopf'); });
+      var kopfText = rohGet(schluessel + ':kopf', 'get');
       if (!kopfText) return null;
       var kopf = JSON.parse(kopfText);
       var namen = [];
@@ -99,6 +133,7 @@ var Cache = (function () {
 
   /** Macht den Eintrag ungültig (Kopf entfernen genügt; die Teile verfallen von selbst). */
   function verwerfe(schluessel) {
+    rohMerke(schluessel + ':kopf', null);
     try { cache().remove(schluessel + ':kopf'); } catch (e) { /* nichts zu tun */ }
   }
 
@@ -135,9 +170,11 @@ var Cache = (function () {
         verweise[name] = { generation: gen, teile: teile, am: jetzt };
       });
       var c = cache();
-      if (n) c.putAll(schreiben, dauer);
+      if (n) miss('putAll', function () { c.putAll(schreiben, dauer); });
       var kopf = { mehrteilig: true, daten: daten, eintraege: verweise };
-      c.put(schluessel + ':kopf', JSON.stringify(kopf), dauer);
+      var kopfJson = JSON.stringify(kopf);
+      miss('put', function () { c.put(schluessel + ':kopf', kopfJson, dauer); });
+      rohMerke(schluessel + ':kopf', kopfJson);
       return kopf;
     } catch (e) {
       console.warn('Cache.speichereMehrteilig(' + schluessel + ') fehlgeschlagen: ' + (e && e.message));
@@ -145,22 +182,27 @@ var Cache = (function () {
     }
   }
 
-  /** Lädt { daten, eintraege: { name: objekt }, kopf } oder null (fehlt, Teil fehlt, altes Format, defekt). */
-  function ladeMehrteilig(schluessel) {
+  /**
+   * Lädt { daten, eintraege: { name: objekt }, kopf } oder null (fehlt, Teil fehlt, altes Format, defekt).
+   * nurEintraege (optional): [namen] – lädt und entpackt nur diese Einträge statt aller.
+   */
+  function ladeMehrteilig(schluessel, nurEintraege) {
     try {
       var c = cache();
-      var kopfText = c.get(schluessel + ':kopf');
+      var kopfText = rohGet(schluessel + ':kopf', 'get');
       if (!kopfText) return null;
       var kopf = JSON.parse(kopfText);
       if (!kopf.mehrteilig) return null;
+      var namenListe = nurEintraege
+        ? nurEintraege.filter(function (name) { return Object.prototype.hasOwnProperty.call(kopf.eintraege, name); })
+        : Object.keys(kopf.eintraege);
       var namen = [];
-      Object.keys(kopf.eintraege).forEach(function (name) {
+      namenListe.forEach(function (name) {
         var e = kopf.eintraege[name];
         for (var i = 0; i < e.teile; i++) namen.push(schluessel + ':' + name + ':g' + e.generation + ':' + i);
       });
-      var teile = namen.length ? c.getAll(namen) : {};
+      var teile = namen.length ? miss('getAll', function () { return c.getAll(namen); }) : {};
       var eintraege = {};
-      var namenListe = Object.keys(kopf.eintraege);
       for (var j = 0; j < namenListe.length; j++) {
         var name = namenListe[j], e2 = kopf.eintraege[name], text = '';
         for (var k = 0; k < e2.teile; k++) {
@@ -179,6 +221,7 @@ var Cache = (function () {
 
   return {
     speichere: speichere, lade: lade, vorhanden: vorhanden, verwerfe: verwerfe,
-    speichereMehrteilig: speichereMehrteilig, ladeMehrteilig: ladeMehrteilig
+    speichereMehrteilig: speichereMehrteilig, ladeMehrteilig: ladeMehrteilig,
+    vorladen: vorladen, rohGet: rohGet, rohMerke: rohMerke, vorratLeeren: vorratLeeren
   };
 })();

@@ -20,7 +20,9 @@ var Konfig = (function () {
     if (speicher) return speicher;
     var cache = CacheService.getScriptCache();
     var miss = (typeof Messung !== 'undefined' && Messung.miss ? Messung.miss : function (a, i, f) { return f(); });
-    var json = miss('cache', { methode: 'get konfig' }, function () { return cache.get(SCHLUESSEL); });
+    var json = (typeof Cache !== 'undefined' && Cache.rohGet)
+      ? Cache.rohGet(SCHLUESSEL, 'get konfig')
+      : miss('cache', { methode: 'get konfig' }, function () { return cache.get(SCHLUESSEL); });
     if (json) {
       speicher = JSON.parse(json);
       return speicher;
@@ -29,7 +31,9 @@ var Konfig = (function () {
     DB.lese(['_Konfig'])._Konfig.forEach(function (z) {
       if (z.schluessel) werte[z.schluessel] = z.wert === null ? '' : String(z.wert);
     });
-    try { miss('cache', { methode: 'put konfig' }, function () { cache.put(SCHLUESSEL, JSON.stringify(werte), DAUER_S); }); } catch (e) { console.warn('Konfig: Cache nicht geschrieben – ' + e.message); }
+    var neuJson = JSON.stringify(werte);
+    try { miss('cache', { methode: 'put konfig' }, function () { cache.put(SCHLUESSEL, neuJson, DAUER_S); }); } catch (e) { console.warn('Konfig: Cache nicht geschrieben – ' + e.message); }
+    if (typeof Cache !== 'undefined' && Cache.rohMerke) Cache.rohMerke(SCHLUESSEL, neuJson);
     speicher = werte;
     return speicher;
   }
@@ -71,6 +75,7 @@ var Konfig = (function () {
 
   function vergessen() {
     speicher = null;
+    if (typeof Cache !== 'undefined' && Cache.rohMerke) Cache.rohMerke(SCHLUESSEL, null);
     if (typeof DB !== 'undefined' && DB.vorratLeeren) DB.vorratLeeren();
     CacheService.getScriptCache().remove(SCHLUESSEL);
   }

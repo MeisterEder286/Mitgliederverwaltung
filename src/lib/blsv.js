@@ -5,7 +5,7 @@
  *             Altersklassen, davon passiv), erzeugt daraus die Zeilen für den Tab Statistik_Jahr und eine CSV.
  *             nachmeldung(): Neumitglieder und neue Sportart-Zugehörigkeiten seit dem Meldestichtag.
  * Datenquelle: `daten` je Tab wie aus DB.lese (Mitglied, Mitgliedschaftszeitraum, Abteilung,
- *             Abteilungszugehoerigkeit, Funktion, Beitragsgemeinschaft, Sollstellung).
+ *             Abteilungszugehoerigkeit, Funktion, Beitragsart, Beitragsverhaeltnis, Sollstellung).
  * Wer darf was: – (Rechteprüfung vor dem Aufruf; Bericht/Export: Aktion export, Einfrieren: Verwaltung).
  * Besonderheiten:
  *   - Eine Person in mehreren Abteilungen zählt je Sportart einmal, im Verein aber nur einmal (Übergabe §7).
@@ -233,7 +233,13 @@ var Blsv = (function () {
       soll += Number(s.soll_betrag) || 0;
       ist += Number(s.ist_betrag) || 0;
     });
-    var gemeinschaften = liste(daten, 'Beitragsgemeinschaft').filter(function (g) { return g.aktiv !== false; }).length;
+    var arten = {};
+    liste(daten, 'Beitragsart').forEach(function (a) { arten[a.beitragsart_id] = a; });
+    var gemeinschaften = liste(daten, 'Beitragsverhaeltnis').filter(function (v) {
+      if (!laeuft(v.gueltig_von, v.gueltig_bis, stichtag)) return false;
+      var a = v.beitragsart_id ? arten[v.beitragsart_id] : null;
+      return !!(a && (a.typ === 'familie' || a.typ === 'ehegatten'));
+    }).length;
     return {
       berichtsjahr: berichtsjahr,
       eintritte: ein, austritte: aus, funktionstraeger: Object.keys(ftVerein).length,

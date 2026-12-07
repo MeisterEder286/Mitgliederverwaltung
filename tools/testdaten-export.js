@@ -33,7 +33,7 @@ const { ladeProjekt } = require('../test/hilfe/projekt');
 
 /** Tabs, die `setup` aus der Startbelegung identisch anlegt (der Generator übernimmt sie unverändert). */
 const STAMMDATEN = ['Abteilung', 'Funktionsart', 'Beitragsart', 'Qualifikationsart', 'Ehrungsregel', 'Aufbewahrungsfrist'];
-const NIE = ['_Konfig', '_Protokoll', '_Messung', 'Benutzer'];
+const NIE = ['_Konfig', '_Protokoll', '_Messung', 'Benutzer', 'Benutzerrolle'];
 
 function heute() {
   const d = new Date();
@@ -57,11 +57,15 @@ function exportiere(opt) {
   const benutzer = (o.benutzer || []).map((email, i) => {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Keine gültige E-Mail-Adresse: ' + email);
     return {
-      benutzer_id: i + 1, email, name: 'Test ' + (i + 1), rolle: 'Mitgliederverwalter', abteilung_id: null, mitglied_id: null,
+      benutzer_id: i + 1, email, name: 'Test ' + (i + 1), mitglied_id: null,
       aktiv: true, angelegt_am: o.stichtag, bemerkung: 'Testumgebung', version: 1, geaendert_am: o.stichtag + 'T09:00:00',
       geaendert_von: 'testdaten-export'
     };
   });
+  const benutzerrollen = benutzer.map((b, i) => ({
+    benutzerrolle_id: i + 1, benutzer_id: b.benutzer_id, rolle: 'Mitgliederverwalter', abteilung_id: null,
+    aktiv: true, bemerkung: null, version: 1, geaendert_am: o.stichtag + 'T09:00:00', geaendert_von: 'testdaten-export'
+  }));
 
   fs.mkdirSync(o.ziel, { recursive: true });
   const tabs = {}, dateien = [], json = {};
@@ -82,6 +86,9 @@ function exportiere(opt) {
     const kopf = Array.from(schema.Benutzer.spalten, s => s.name);
     schreibeTab('Benutzer', benutzer, [kopf].concat(benutzer.map(b =>
       Array.from(projekt.Werte.objektZuZeile(kopf, b, 'Benutzer'), v => v === undefined || v === null ? '' : v))));
+    const kopfR = Array.from(schema.Benutzerrolle.spalten, s => s.name);
+    schreibeTab('Benutzerrolle', benutzerrollen, [kopfR].concat(benutzerrollen.map(r =>
+      Array.from(projekt.Werte.objektZuZeile(kopfR, r, 'Benutzerrolle'), v => v === undefined || v === null ? '' : v))));
   }
 
   // _Konfig: nur Zähler der exportierten Tabs, Nummernkreis und Beitragsjahr. Die Anwendung nimmt ohnehin nie eine

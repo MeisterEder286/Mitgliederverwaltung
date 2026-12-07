@@ -31,12 +31,12 @@ var Vorlagen = (function () {
     ['abteilungen', 'Laufende Abteilungen, durch Komma getrennt', 'Mitgliedschaft'],
     ['funktion', 'Laufende Funktionen (Ämter)', 'Mitgliedschaft'],
     ['ausbildung_bis', 'Prognostiziertes Ende von Schule/Studium/Ausbildung', 'Beitrag'],
-    ['beitragsart', 'Beitragsart (bzw. Gemeinschaft)', 'Beitrag'], ['beitrag', 'Jahresbeitrag der Person bzw. Festbetrag der Gemeinschaft', 'Beitrag'],
+    ['beitragsart', 'Beitragsart (bzw. Beitragsverhältnis)', 'Beitrag'], ['beitrag', 'Jahresbeitrag des Beitragsverhältnisses', 'Beitrag'],
     ['jahr', 'Beitragsjahr', 'Beitrag'], ['betrag', 'Soll-Betrag der Sollstellung', 'Beitrag'],
     ['offen', 'Offener Betrag (Soll + Gebühr − eingegangen)', 'Beitrag'], ['gebuehr', 'Rücklastschrift-/Mahngebühr', 'Beitrag'],
     ['mahnstufe', 'Mahnstufe dieses Schreibens (Zahl; erste Mahnung = 1)', 'Beitrag'], ['faellig_am', 'Zahlungsziel (Standard: Briefdatum + 14 Tage)', 'Beitrag'],
     ['einzugsdatum', 'Einzugsdatum der Lastschrift', 'Beitrag'],
-    ['neuer_beitrag', 'Einzelbeitrag der Person (eigene Beitragsart, ohne Gemeinschaft)', 'Beitrag'],
+    ['neuer_beitrag', 'Einzelbeitrag der Person (eigene Beitragsart)', 'Beitrag'],
     ['beitrag_bisher', 'Jahresbeitrag des Kontos im Vorjahr (Schreiben „Beitragsänderung“)', 'Beitrag'],
     ['beitrag_neu', 'Jahresbeitrag des Kontos im Briefjahr (Schreiben „Beitragsänderung“)', 'Beitrag'],
     ['wirksam', 'Wirksam ab (z. B. Umstellung auf Einzelbeitrag; Angabe beim Erstellen)', 'Beitrag'],
@@ -158,7 +158,7 @@ var Vorlagen = (function () {
   /**
    * Platzhalterwerte aus (bereits nach Rolle geschnittenen) Daten. Fehlende Felder bleiben leer.
    * d: { mitglied, konto, inhaber, sollstellung, zeitraum (laufend/letzter), abteilungen: [Text], funktionen: [Text],
-   *      beitragsart: { bezeichnung, betrag }, gemeinschaft: { bezeichnung, festbetrag }, alter, alter_im_jahr, jahr, heute,
+   *      beitragsart: { bezeichnung, betrag }, verhaeltnis: { bezeichnung, betrag, sonderbetrag }, alter, alter_im_jahr, jahr, heute,
    *      konfig, ehrung, ansprechpartner (Name), zusatz: { faellig_am, wirksam, antwort_bis, … },
    *      beitragsaenderung: { bisher, neu } (Jahressoll des Kontos) }
    */
@@ -169,7 +169,8 @@ var Vorlagen = (function () {
     var zusatz = d.zusatz || {};
     var faellig = zusatz.faellig_am || (heute ? plusTage(heute, 14) : null);
     var offen = s ? Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)) : null;
-    var beitrag = d.gemeinschaft && !leer(d.gemeinschaft.festbetrag) ? d.gemeinschaft.festbetrag
+    var beitrag = d.verhaeltnis && !leer(d.verhaeltnis.sonderbetrag) ? d.verhaeltnis.sonderbetrag
+      : d.verhaeltnis && !leer(d.verhaeltnis.betrag) ? d.verhaeltnis.betrag
       : d.beitragsart ? d.beitragsart.betrag : null;
     var w = {
       anrede: m.anrede, titel: m.titel, vorname: m.vorname, nachname: m.nachname, name: name(m),
@@ -181,7 +182,8 @@ var Vorlagen = (function () {
       austritt_wirksam: datum(z.austritt_wirksam || z.austrittsdatum), kuendigung_eingang: datum(z.kuendigung_eingang),
       abteilungen: (d.abteilungen || []).join(', '), funktion: (d.funktionen || []).join(', '),
       ausbildung_bis: datum(m.ausbildung_bis),
-      beitragsart: d.gemeinschaft ? d.gemeinschaft.bezeichnung : d.beitragsart ? d.beitragsart.bezeichnung : '',
+      beitragsart: d.verhaeltnis && d.verhaeltnis.bezeichnung ? d.verhaeltnis.bezeichnung
+        : d.beitragsart ? d.beitragsart.bezeichnung : '',
       beitrag: betrag(beitrag),
       jahr: s ? String(s.jahr) : String(d.jahr || ''),
       betrag: s ? betrag(s.soll_betrag) : '', offen: s ? betrag(offen) : '',

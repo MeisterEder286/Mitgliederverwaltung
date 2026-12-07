@@ -24,21 +24,58 @@
 var GLOBAL_ = this;
 
 /**
+ * Ansichten der Oberfläche und die jeweils nötige Berechtigung (null = für alle aktiven Benutzer).
+ * doGet() bindet nur die Ansichten ein, die der Aufrufer laut seiner Rolle nutzen darf – reduziert die
+ * Initial-Payload (z. B. für Abteilungs- und Jugendleitung um > 300 KB).
+ */
+var ANSICHTEN_ = [
+  ['client/ansicht_start', null],
+  ['client/ansicht_dashboard', 'dashboard_lesen'],
+  ['client/ansicht_mitglieder', 'mitglied_lesen'],
+  ['client/ansicht_mitglied_neu', 'mitglied_anlegen'],
+  ['client/ansicht_beitritt', 'mitglied_anlegen'],
+  ['client/ansicht_funktionen', 'mitglied_lesen'],
+  ['client/ansicht_finanzen', 'konto_lesen'],
+  ['client/ansicht_nachweise', 'qualifikation_lesen'],
+  ['client/ansicht_ehrungen', 'ehrung_bearbeiten'],
+  ['client/ansicht_berichte', 'export'],
+  ['client/ansicht_datenschutz', 'protokoll_lesen'],
+  ['client/ansicht_verwaltung', 'stammdaten_bearbeiten'],
+  ['client/ansicht_familien', 'konto_lesen'],
+  ['client/ansicht_korrespondenz', 'anschreiben_erstellen'],
+  ['client/ansicht_auswertungen', 'export'],
+  ['client/ansicht_notizen', 'notiz_lesen'],
+  ['client/ansicht_messwerte', 'messung_lesen']
+];
+
+function AnsichtenHtml_(aktionen) {
+  var erlaubt = ANSICHTEN_.filter(function (a) { return !a[1] || !aktionen || aktionen.indexOf(a[1]) >= 0; });
+  // Build-Artefakt (tools/build.js): alle Ansichten in einer Datei spart 15 HtmlService-Aufrufe bei Vorstand/MV.
+  if (erlaubt.length === ANSICHTEN_.length) {
+    try { return include_('client/ansichten_alle'); } catch (e) { /* ungebündelter src/-Stand → einzeln laden */ }
+  }
+  return erlaubt.map(function (a) { return include_(a[0]); }).join('\n');
+}
+
+/**
  * Liefert die Oberfläche aus. Mit ?messen=1 hängt das Messwerk einen Bericht an – nur für Rollen mit messung_lesen
  * (Api.ausfuehren prüft das); er steht dann als <script type="application/json" id="mess-start"> in der Seite.
  */
 function doGet(e) {
   var messen = !!(e && e.parameter && e.parameter.messen === '1');
   if (messen) Messung.diagnoseAnfordern();
+  var benutzerAktionen = null;
   var antwort = Api.ausfuehren('doGet', 'start', function (ktx) {
+    benutzerAktionen = ktx.aktionen;
     return Konfig.wert('snapshot_einbetten') === 'ja' ? Startdaten_(ktx) : null;
-  });
+  }, { ohneKopie: true });
   if (!antwort || !antwort.ok) {
     return KeinZugang_(antwort && antwort.fehler && antwort.fehler.art);
   }
   var t0 = Date.now();
   var t = HtmlService.createTemplateFromFile('client/index');
   t.startdatenJson = antwort.daten ? JsonEinbetten_(antwort.daten) : '';
+  t.ansichtenHtml = AnsichtenHtml_(benutzerAktionen);
   var seite = Seite_(t);
   if (antwort._mess) {
     antwort._mess.seite_ms = Date.now() - t0;   // Vorlage auswerten (alle client/*.html einbinden)
@@ -74,7 +111,7 @@ function Startdaten_(ktx) {
     },
     aktionen: ktx.aktionen,
     sicht: ktx.sicht,
-    heute: DB.jetzt().slice(0, 10),
+    heute: DB.heute(),
     konfig: konfig,
     beitragsjahr: konfig.beitragsjahr,
     impressum_url: k.impressum_url || null,
@@ -159,7 +196,9 @@ function apiNachlauf() {
 function apiMessen(name, args) {
   var n = String(name || '');
   if (!/^api[A-Z][A-Za-z0-9]*$/.test(n) || n === 'apiMessen' || typeof GLOBAL_[n] !== 'function') {
-    return { ok: false, fehler: { art: 'fachlich', meldung: 'Unbekannte Funktion.' } };
+    return Api.ausfuehren('apiMessen', 'start', function () {
+      throw Fehler.fachlich('Unbekannte Funktion.');
+    });
   }
   Messung.diagnoseAnfordern();
   try {

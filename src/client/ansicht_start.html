@@ -239,53 +239,33 @@
         platzDsgvo = platz(verw, A.darf('datenschutz_bearbeiten') ? 1 : 0),
         platzWv = platz(verw);
 
-      // Finanzen (nur mit Finanzsicht): Bereich nachladen, dann Kachel ergänzen
+      // Finanzen (nur mit Finanzsicht): bereits geladen → sofort zeigen, sonst im gebündelten Start-Aufruf mitladen
+      var fin = null;
+      function zeichneFinanzen() {
+        if (!fin || A.aktuell().schluessel !== 'start') return;
+        var offen = A.daten.liste('sollstellungen').filter(function (s) {
+          return String(s.jahr) === jahr() && ['offen', 'ruecklastschrift', 'gemahnt', 'widerspruch'].indexOf(s.status) >= 0;
+        });
+        // gleiche Rechnung wie Finanzen → Einzugsstand: Soll + Gebühr − eingegangen, nie negativ
+        var summe = offen.reduce(function (n, s) { return n + Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }, 0);
+        fuelle(fin);
+        fin.appendChild(A.kachel(A.zahl(offen.length), 'offene/strittige Beiträge ' + jahr(), offen.length ? 'warnung' : '', function () { A.zeige('finanzen'); }));
+        fin.appendChild(A.kachel(A.betrag(summe), 'Summe offen/strittig ' + jahr(), '', function () { A.zeige('finanzen'); }));
+        var rl = offen.filter(function (s) { return s.status === 'ruecklastschrift'; }).length;
+        fin.appendChild(A.kachel(A.zahl(rl), 'Rücklastschriften ' + jahr(), rl ? 'fehler' : 'start-null', function () { A.zeige('finanzen'); }));
+      }
+      var ladeFinanzen = A.sieht('finanz') && !A.daten.geladen('finanzen');
       if (A.sieht('finanz')) {
-        var fin = platz(gruppe('Finanzen'), 3);
-        A.daten.lade('finanzen').then(function () {
-          if (A.aktuell().schluessel !== 'start') return;
-          var offen = A.daten.liste('sollstellungen').filter(function (s) {
-            return String(s.jahr) === jahr() && ['offen', 'ruecklastschrift', 'gemahnt', 'widerspruch'].indexOf(s.status) >= 0;
-          });
-          // gleiche Rechnung wie Finanzen → Einzugsstand: Soll + Gebühr − eingegangen, nie negativ
-          var summe = offen.reduce(function (n, s) { return n + Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }, 0);
-          fuelle(fin);
-          fin.appendChild(A.kachel(A.zahl(offen.length), 'offene/strittige Beiträge ' + jahr(), offen.length ? 'warnung' : '', function () { A.zeige('finanzen'); }));
-          fin.appendChild(A.kachel(A.betrag(summe), 'Summe offen/strittig ' + jahr(), '', function () { A.zeige('finanzen'); }));
-          var rl = offen.filter(function (s) { return s.status === 'ruecklastschrift'; }).length;
-          fin.appendChild(A.kachel(A.zahl(rl), 'Rücklastschriften ' + jahr(), rl ? 'fehler' : 'start-null', function () { A.zeige('finanzen'); }));
-        }).catch(scheitert(fin, 'Beiträge'));   // Fehlermeldung zeigt App.rufe
+        fin = platz(gruppe('Finanzen'), ladeFinanzen ? 3 : 0);
+        if (!ladeFinanzen) zeichneFinanzen();
       }
 
-      // Verwaltung: Datenqualität, DSGVO-Fristen, Hinweise (asynchron, Seite ist schon bedienbar)
-      // Postausgang: fehlende Bestätigungen/Rückfragen (berechnet, nichts wird automatisch gesendet)
-      if (A.darf('anschreiben_erstellen')) {
-        A.rufe('apiMailVorschlaegeAnzahl', A.still).then(function (p) {
-          aufgabe(fuelle(platzPost), (p && p.anzahl) || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
-        }).catch(scheitert(platzPost, 'Postausgang'));
-      }
-      // Online-Aufnahmeanträge von der Homepage (nur wenn die Eingangstabelle eingerichtet ist)
-      if (A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten')) {
-        A.rufe('apiBeitrittEingangAnzahl', A.still).then(function (e) {
-          if (e && e.anzahl) platzAntraege.appendChild(A.kachel(A.zahl(e.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
-        }).catch(function () {});
-      }
-      if (A.darf('stammdaten_bearbeiten')) {
-        A.rufe('apiVerwaltungPruefregelnZusammenfassung', A.still).then(function (q) {
-          // die Liste öffnet gefiltert auf die Schwere der Kachel
-          var zu = function (schwere) { return function () { A.zeige('verwaltung', { reiter: 'datenqualitaet', schwere: schwere }); }; };
-          fuelle(platzQualitaet);
-          aufgabe(platzQualitaet, q.fehler, 'Datenfehler (Prüfregeln)', 'fehler', zu('fehler'));
-          aufgabe(platzQualitaet, q.warnung || 0, 'Warnungen Datenqualität', 'warnung', zu('warnung'));
-        }).catch(scheitert(platzQualitaet, 'Datenqualität'));
-      }
-      if (A.darf('datenschutz_bearbeiten')) {
-        A.rufe('apiDatenschutzUebersicht', A.still).then(function (d) {
-          var n = (d.anfragen_offen || 0) + (d.anfragen_ueberfaellig || 0);
-          aufgabe(fuelle(platzDsgvo), n, 'offene DSGVO-Anfragen' + (d.anfragen_ueberfaellig ? ' (' + d.anfragen_ueberfaellig + ' überfällig)' : ''),
-            d.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
-        }).catch(scheitert(platzDsgvo, 'DSGVO-Anfragen'));
-      }
+      var brauchtPost = A.darf('anschreiben_erstellen');
+      var brauchtAntraege = A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten');
+      var brauchtQualitaet = A.darf('stammdaten_bearbeiten');
+      var brauchtDsgvo = A.darf('datenschutz_bearbeiten');
+      var brauchtHinweise = A.darf('konfig_aendern');
+
       // Wiedervorlagen aus den internen Notizen (Leserkreis schneidet der Server; hier nur fällige bis heute)
       if (A.darf('notiz_lesen')) {
         var faellig = A.daten.liste('notizen').filter(function (n) {
@@ -322,13 +302,49 @@
       }
 
       // zuletzt: Länge unbekannt – am Seitenende verschiebt das Nachladen nichts
-      if (A.darf('konfig_aendern')) {
-        var hinweise = ziel.appendChild(A.el('div'));
-        A.rufe('apiVerwaltungHinweise', A.still).then(function (liste) {
-          if (!liste || !liste.length) return;
-          hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
-          hinweise.appendChild(hinweisListe(liste));
-        }).catch(function () {});
+      var hinweise = brauchtHinweise ? ziel.appendChild(A.el('div')) : null;
+
+      // Alle Startseiten-Zusatzdaten (und ggf. Finanzen-Snapshot) in EINEM Server-Aufruf holen
+      if (ladeFinanzen || brauchtPost || brauchtAntraege || brauchtQualitaet || brauchtDsgvo || brauchtHinweise) {
+        A.rufe('apiStartZusatz', ladeFinanzen, A.still).then(function (r) {
+          r = r || {};
+          if (ladeFinanzen) {
+            if (r.finanzen && !r.finanzen.__fehler) { A.daten.setze(r.finanzen, true); zeichneFinanzen(); }
+            else scheitert(fin, 'Beiträge')();
+          }
+          if (brauchtPost) {
+            if (r.postausgang && !r.postausgang.__fehler) {
+              aufgabe(fuelle(platzPost), r.postausgang.anzahl || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
+            } else scheitert(platzPost, 'Postausgang')();
+          }
+          if (brauchtAntraege && r.antraege && !r.antraege.__fehler && r.antraege.anzahl) {
+            platzAntraege.appendChild(A.kachel(A.zahl(r.antraege.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
+          }
+          if (brauchtQualitaet) {
+            if (r.qualitaet && !r.qualitaet.__fehler) {
+              var zu = function (schwere) { return function () { A.zeige('verwaltung', { reiter: 'datenqualitaet', schwere: schwere }); }; };
+              fuelle(platzQualitaet);
+              aufgabe(platzQualitaet, r.qualitaet.fehler, 'Datenfehler (Prüfregeln)', 'fehler', zu('fehler'));
+              aufgabe(platzQualitaet, r.qualitaet.warnung || 0, 'Warnungen Datenqualität', 'warnung', zu('warnung'));
+            } else scheitert(platzQualitaet, 'Datenqualität')();
+          }
+          if (brauchtDsgvo) {
+            if (r.dsgvo && !r.dsgvo.__fehler) {
+              var n = (r.dsgvo.anfragen_offen || 0) + (r.dsgvo.anfragen_ueberfaellig || 0);
+              aufgabe(fuelle(platzDsgvo), n, 'offene DSGVO-Anfragen' + (r.dsgvo.anfragen_ueberfaellig ? ' (' + r.dsgvo.anfragen_ueberfaellig + ' überfällig)' : ''),
+                r.dsgvo.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
+            } else scheitert(platzDsgvo, 'DSGVO-Anfragen')();
+          }
+          if (brauchtHinweise && Array.isArray(r.hinweise) && r.hinweise.length) {
+            hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
+            hinweise.appendChild(hinweisListe(r.hinweise));
+          }
+        }).catch(function () {
+          if (ladeFinanzen) scheitert(fin, 'Beiträge')();
+          if (brauchtPost) scheitert(platzPost, 'Postausgang')();
+          if (brauchtQualitaet) scheitert(platzQualitaet, 'Datenqualität')();
+          if (brauchtDsgvo) scheitert(platzDsgvo, 'DSGVO-Anfragen')();
+        });
       }
     }
   });

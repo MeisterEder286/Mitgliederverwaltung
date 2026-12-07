@@ -104,9 +104,8 @@ test('Ehrungs-Vorschau: Jahre, Aufschlüsselung, Summe stimmt mit der Jahreslist
 
 function als(rolle) {
   const verein = erzeugeVerein({ seed: 1, mitglieder: 120 });
-  const k = verein.tabs.Benutzer[0];
-  const z = verein.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === rolle);
-  const f = erzeugeFakes({ tabs: verein.tabs, email: z[k.indexOf('email')] });
+  const { emailFuerRolle } = require('./hilfe/projekt');
+  const f = erzeugeFakes({ tabs: verein.tabs, email: emailFuerRolle(verein.tabs, rolle) });
   return ladeProjekt(f.globale);
 }
 

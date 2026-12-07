@@ -23,10 +23,11 @@ function objekte(f, tab) { const d = f.daten(tab); return d.slice(1).map(z => Ob
 const ok = (a) => { assert.strictEqual(a.ok, true, JSON.stringify(a.fehler)); return rein(a.daten); };
 const fehler = (a, art) => { assert.strictEqual(a.ok, false); assert.strictEqual(a.fehler.art, art, JSON.stringify(a.fehler)); return rein(a.fehler); };
 
-test('Benutzer: Liste mit Matrix, anlegen, Pflichtabteilung, Eindeutigkeit, Domain-Hinweis, Cache verworfen', () => {
+test('Benutzer: Liste mit Matrix, anlegen, Pflichtabteilung, Eindeutigkeit, Mehrfachrolle, Domain-Hinweis, Cache verworfen', () => {
   const { f, g } = aufbau();
   const l = ok(g.apiVerwaltungBenutzer());
-  assert.strictEqual(l.benutzer.length, 6);
+  assert.strictEqual(l.benutzer.length, 5);
+  assert.strictEqual(l.benutzerrollen.length, 6);
   assert.ok(l.matrix.Abteilungsleiter.aktionen.includes('qualifikation_erfassen'));
   const fe = fehler(rein(g.apiVerwaltungBenutzerSpeichern(null, null, { email: 'neu@tsv-ergoldsbach.de', rolle: 'Abteilungsleiter' })), 'fachlich');
   assert.ok(fe.felder.some(x => x.feld === 'abteilung_id'));
@@ -34,31 +35,45 @@ test('Benutzer: Liste mit Matrix, anlegen, Pflichtabteilung, Eindeutigkeit, Doma
   const neu = ok(g.apiVerwaltungBenutzerSpeichern(null, null, { email: ' Neu@TSV-Ergoldsbach.de ', name: 'Neu', rolle: 'Abteilungsleiter', abteilung_id: 3 }));
   assert.strictEqual(neu.benutzer.email, 'neu@tsv-ergoldsbach.de');
   assert.strictEqual(neu.benutzer.aktiv, true);
+  assert.strictEqual(neu.rolle.rolle, 'Abteilungsleiter');
   assert.strictEqual(neu.hinweis, null);
   fehler(rein(g.apiVerwaltungBenutzerSpeichern(null, null, { email: 'neu@tsv-ergoldsbach.de', rolle: 'Abteilungsleiter', abteilung_id: 3 })), 'fachlich');
+  // Zweite Rolle am selben Zugang + Eindeutigkeit der Rolle
+  const r2 = ok(g.apiVerwaltungBenutzerRolleSpeichern(null, null, { benutzer_id: neu.benutzer.benutzer_id, rolle: 'Jugendleiter' }));
+  assert.strictEqual(r2.rolle.rolle, 'Jugendleiter');
+  fehler(rein(g.apiVerwaltungBenutzerRolleSpeichern(null, null, { benutzer_id: neu.benutzer.benutzer_id, rolle: 'Jugendleiter' })), 'fachlich');
   const fremd = ok(g.apiVerwaltungBenutzerSpeichern(null, null, { email: 'x@gmail.com', rolle: 'Kassier', abteilung_id: 2 }));
   assert.ok(fremd.hinweis && /Vereinsdomain/.test(fremd.hinweis));
-  assert.ok(!fremd.benutzer.abteilung_id, 'Abteilung nur bei Abteilungsleitern');
-  // Deaktivieren; der neue Zugang ist sofort wirksam (Benutzer-Cache verworfen)
-  const n = ladeProjekt(erzeugeFakes({ tabs: (() => { const t = {}; f.datei.getSheets().forEach(b => { t[b.getName()] = f.daten(b.getName()); }); return t; })(), email: 'neu@tsv-ergoldsbach.de', eigentuemer: MV }).globale);
+  assert.ok(!fremd.rolle.abteilung_id, 'Abteilung nur bei Abteilungsleitern');
+  // Der neue Zugang ist sofort wirksam (Benutzer-Cache verworfen)
+  const kopieTabs = () => { const t = {}; f.datei.getSheets().forEach(b => { t[b.getName()] = f.daten(b.getName()); }); return t; };
+  const n = ladeProjekt(erzeugeFakes({ tabs: kopieTabs(), email: 'neu@tsv-ergoldsbach.de', eigentuemer: MV }).globale);
   assert.strictEqual(rein(n.apiStart()).ok, true);
+  // Zentrales Sperren am Benutzer sperrt sofort ALLE Rollen dieses Kontos
   ok(g.apiVerwaltungBenutzerSpeichern(neu.benutzer.benutzer_id, neu.benutzer.version, { aktiv: false }));
   assert.strictEqual(objekte(f, 'Benutzer').find(b => b.email === 'neu@tsv-ergoldsbach.de').aktiv, 'nein');
+  const nGesperrt = ladeProjekt(erzeugeFakes({ tabs: kopieTabs(), email: 'neu@tsv-ergoldsbach.de', eigentuemer: MV }).globale);
+  assert.strictEqual(rein(nGesperrt.apiStart()).ok, false, 'zentrales aktiv=nein sperrt alle Rollen');
   assert.ok(objekte(f, '_Protokoll').some(p => p.tabelle === 'Benutzer' && p.aktion === 'angelegt'));
 });
 
 test('Benutzer: Selbstschutz – letzte eigene Verwaltungsrolle kann nicht entzogen werden', () => {
   const { f, g } = aufbau();
   const ich = objekte(f, 'Benutzer').find(b => b.email === MV);
+  const meineRolle = objekte(f, 'Benutzerrolle').find(r => r.benutzer_id === ich.benutzer_id);
   const e = fehler(rein(g.apiVerwaltungBenutzerSpeichern(ich.benutzer_id, ich.version, { aktiv: false })), 'fachlich');
   assert.match(e.meldung, /selbst/);
-  fehler(rein(g.apiVerwaltungBenutzerSpeichern(ich.benutzer_id, ich.version, { rolle: 'Kassier' })), 'fachlich');
+  fehler(rein(g.apiVerwaltungBenutzerRolleSpeichern(meineRolle.benutzerrolle_id, meineRolle.version, { rolle: 'Kassier' })), 'fachlich');
+  fehler(rein(g.apiVerwaltungBenutzerRolleSpeichern(meineRolle.benutzerrolle_id, meineRolle.version, { aktiv: false })), 'fachlich');
 });
 
 test('Warnliste V10: Abteilungsleiter-Zugang ohne laufendes Amt wird gemeldet', () => {
   const tabs = kopie(VEREIN.tabs);
-  const b = tabs.Benutzer; const iM = b[0].indexOf('mitglied_id'), iR = b[0].indexOf('rolle');
-  const al = b.slice(1).find(z => z[iR] === 'Abteilungsleiter');
+  const b = tabs.Benutzer, r = tabs.Benutzerrolle;
+  const iBId = b[0].indexOf('benutzer_id'), iM = b[0].indexOf('mitglied_id');
+  const iRBId = r[0].indexOf('benutzer_id'), iR = r[0].indexOf('rolle');
+  const alRolle = r.slice(1).find(z => z[iR] === 'Abteilungsleiter');
+  const al = b.slice(1).find(z => z[iBId] === alRolle[iRBId]);
   const { g } = aufbau(MV, tabs);
   const vorher = ok(g.apiVerwaltungBenutzer()).warnungen.length;
   al[iM] = 2;   // Person ohne Amt
@@ -121,7 +136,7 @@ test('Datenqualität, Hinweise, System, Snapshot neu', () => {
   const h = ok(g.apiVerwaltungHinweise());
   assert.ok(h.some(x => /Gläubiger-ID/.test(x.text)), 'Platzhalter-Gläubiger-ID erkannt');
   const s = ok(g.apiVerwaltungSystem());
-  assert.ok(s.zeilen.Mitglied > 0 && s.zeilen.Benutzer === 6);
+  assert.ok(s.zeilen.Mitglied > 0 && s.zeilen.Benutzer === 5 && s.zeilen.Benutzerrolle === 6);
   const n = ok(g.apiVerwaltungSnapshotNeu());
   assert.ok(n.snapshot_gebaut_am);
   fehler(rein(aufbau(KASSIER).g.apiVerwaltungPruefregeln()), 'zugriff');

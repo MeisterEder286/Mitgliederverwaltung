@@ -28,7 +28,7 @@ var Snapshot = (function () {
   var basisSperre = 0;          // DB.sperre() beim Laden von basisSpeicher (0 = außerhalb einer Sperre geladen)
   var cacheErgebnis = null;
 
-  function heute() { return DB.jetzt().slice(0, 10); }
+  function heute() { return DB.heute(); }
 
   function leseTabs() { return SnapshotKern.TABS.concat(['_Konfig']); }
 
@@ -116,7 +116,14 @@ var Snapshot = (function () {
 
   function schreibeRoh(ktx, aenderungen) {
     var sperre = DB.sperre();
-    var stand = basisSpeicher && sperre && basisSperre === sperre ? { basis: basisSpeicher, kopf: basisKopf } : ausCache();
+    var stand;
+    if (basisSpeicher && sperre && basisSperre === sperre) {
+      stand = { basis: basisSpeicher, kopf: basisKopf };
+    } else {
+      // Unter der Sperre frisch aus dem ScriptCache lesen (nicht aus dem vorab geladenen Ausführungs-Vorrat)
+      if (typeof Cache !== 'undefined' && Cache.rohMerke) Cache.rohMerke(SCHLUESSEL + ':kopf', null);
+      stand = ausCache();
+    }
     if (!stand) {
       stand = baueAusTabelle();   // liest frisch (unter der Sperre) – enthält die Änderung bereits
     } else {

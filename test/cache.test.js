@@ -17,11 +17,20 @@ function gross(n) {
   return { liste: Array.from({ length: n }, (_, i) => ({ i, z: (x = (x * 1103515245 + 12345) % 2147483648).toString(36) + i.toString(16) })) };
 }
 
-test('kleines Objekt: speichern und laden', () => {
-  const { g } = aufbau();
+test('kleines Objekt: speichern und laden (ohne gzip unter 4 KB, mit gzip ab 4 KB)', () => {
+  const { f, g } = aufbau();
+  const c = f.globale.CacheService.getScriptCache();
   assert.strictEqual(g.Cache.speichere('t', { a: 1, ü: 'ß' }, 600), 1);
+  const kKlein = JSON.parse(c.get('t:kopf'));
+  assert.strictEqual(c.get('t:g' + kKlein.generation + ':0')[0], 'J', 'kleiner Eintrag ohne gzip');
   assert.deepStrictEqual(rein(g.Cache.lade('t')), { a: 1, ü: 'ß' });
   assert.strictEqual(g.Cache.vorhanden('t'), true);
+
+  const mittel = { text: 'x'.repeat(5000) };
+  assert.strictEqual(g.Cache.speichere('m4k', mittel, 600), 1);
+  const kGross = JSON.parse(c.get('m4k:kopf'));
+  assert.strictEqual(c.get('m4k:g' + kGross.generation + ':0')[0], 'Z', 'großer Eintrag mit gzip');
+  assert.deepStrictEqual(rein(g.Cache.lade('m4k')), mittel);
 });
 
 test('großes Objekt wird in mehrere Teilstücke ≤ 90 KB zerlegt', () => {
@@ -76,4 +85,53 @@ test('mehrteilig: nur geänderte Einträge neu gepackt, fehlender Teil oder alte
   assert.strictEqual(g.Cache.ladeMehrteilig('m'), null);
   g.Cache.speichere('alt', { a: 1 }, 600);
   assert.strictEqual(g.Cache.ladeMehrteilig('alt'), null, 'altes Einteil-Format → neu bauen');
+});
+
+test('mehrteilig: selektives Laden (nurEintraege) lädt nur angeforderte Einträge', () => {
+  const { g } = aufbau();
+  g.Cache.speichereMehrteilig('sel', { v: 1 }, { a: { x: 1 }, b: { y: 2 }, c: { z: 3 } }, null, null, 600);
+  const r = rein(g.Cache.ladeMehrteilig('sel', ['a', 'c']));
+  assert.deepStrictEqual(Object.keys(r.eintraege).sort(), ['a', 'c']);
+  assert.deepStrictEqual(r.eintraege.a, { x: 1 });
+  assert.deepStrictEqual(r.eintraege.c, { z: 3 });
+});
+
+test('vorladen: lädt mehrere Schlüssel in einem getAll und bedient rohGet aus dem Vorrat', () => {
+  const { f, g } = aufbau();
+  const c = f.globale.CacheService.getScriptCache();
+  c.put('benutzer:v1', '[{"email":"a@b.de"}]', 600);
+  c.put('konfig:v1', '{"jahr":"2026"}', 600);
+  let gets = 0, getAlls = 0;
+  const origGet = c.get.bind(c), origGetAll = c.getAll.bind(c);
+  const spion = Object.assign({}, c, {
+    get: k => { gets++; return origGet(k); },
+    getAll: ks => { getAlls++; return origGetAll(ks); }
+  });
+  f.globale.CacheService.getScriptCache = () => spion;
+  g.Cache.vorladen(['benutzer:v1', 'konfig:v1', 'fehlt']);
+  assert.strictEqual(getAlls, 1);
+  assert.strictEqual(g.Cache.rohGet('benutzer:v1'), '[{"email":"a@b.de"}]');
+  assert.strictEqual(g.Cache.rohGet('konfig:v1'), '{"jahr":"2026"}');
+  assert.strictEqual(g.Cache.rohGet('fehlt'), null);
+  assert.strictEqual(gets, 0, 'kein zusätzlicher get()-RPC nach vorladen');
+  g.Cache.rohMerke('konfig:v1', null);
+  assert.strictEqual(g.Cache.rohGet('konfig:v1'), '{"jahr":"2026"}');
+  assert.strictEqual(gets, 1, 'nach Invalidierung wieder frisch gelesen');
+});
+
+test('build: minimiereJs erhält Strings, Template-Literale und Regex-Literale mit // und /*', () => {
+  const { minimiereJs } = require('../tools/build');
+  const code = [
+    '// Kommentar',
+    'var u = "https://example.de/*nicht*/"; // Endkommentar',
+    'var r = /^https:\\/\\//i;',
+    '/* Block\n   Kommentar */',
+    'function f(x) { return /a\\/b/.test(x) && x / 2 > 0; }'
+  ].join('\n');
+  const min = minimiereJs(code);
+  assert.ok(!min.includes('Endkommentar'));
+  assert.ok(!min.includes('Block'));
+  assert.ok(min.includes('"https://example.de/*nicht*/"'));
+  assert.ok(min.includes('/^https:\\/\\//i'));
+  assert.ok(min.includes('return /a\\/b/.test(x) && x / 2 > 0;'));
 });

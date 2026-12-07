@@ -1,30 +1,22 @@
 /**
  * Beitrag – Beitragsberechnung je Beitragskonto, Klärliste, Tarifwechsel, Waisen bei Austritt (rein).
  *
- * Zweck:      Fachregeln aus Übergabe §4 und den Prüfregeln des Datenmodells:
- *               - Ein Mitglied hat drei unabhängige Bezüge: beitragsart_id (WAS), beitragskonto_id (WER zahlt),
- *                 beitragsgemeinschaft_id (gedeckelter Verbund, optional).
- *               - Berechnet wird JE KONTO: Σ festbetrag jeder distinkten Gemeinschaft auf dem Konto (einmal)
- *                 + Σ Beitragsart-Betrag jedes Mitglieds auf dem Konto ohne Festbetrag-Gemeinschaft.
- *                 Beispiel Wagner: Familie 180 € + erwachsener Sohn Felix 100 € = 280 €.
+ * Zweck:      Einheitliches Beitragsverhältnis-Modell (Option A):
+ *               - Beitragsart: Katalog aller Einzel- (typ = 'einzel') und Kombitarife ('ehegatten' | 'familie')
+ *                 mit Preisen und Regeln an genau einer Stelle.
+ *               - Beitragsverhaeltnis: konkreter laufender oder historischer Beitrag mit Pflicht-Beitragsart,
+ *                 genau einem Beitragskonto (Zahler, optional leer bei „Zahlweg offen“) und Laufzeit (gueltig_von/bis).
+ *               - Beitragszuordnung: ordnet Mitglieder zeitraumgenau und mit expliziter Rolle
+ *                 ('einzel' | 'erwachsener' | 'kind') einem Beitragsverhältnis zu.
+ *               - Berechnet wird JE KONTO: Σ Betrag jedes im Jahr gültigen Beitragsverhältnisses am Konto
+ *                 (sofern mindestens eine zugeordnete Person im Jahr beitragspflichtig ist).
+ *                 Beispiel Wagner: Verhältnis „Familie Wagner“ 180 € + Verhältnis „Felix (Erwachsene)“ 100 € = 280 €.
  *               - Guard statt Cascade: Tritt ein Kontoinhaber aus, werden Abhängige NICHT mit ausgetragen,
  *                 sondern als „Waisen“ gemeldet und müssen neu zugeordnet werden.
  * Datenquelle: `daten` = Objekt mit Tab-Listen wie aus DB.lese bzw. der Snapshot-Basis:
- *             { Mitglied, Mitgliedschaftszeitraum, Beitragsart, Beitragsgemeinschaft, Beitragskonto, Sollstellung,
- *               _Konfig (optional) }. Konfiguration alternativ über optionen.konfig { schluessel: wert }.
+ *             { Mitglied, Mitgliedschaftszeitraum, Beitragsart, Beitragsverhaeltnis, Beitragszuordnung,
+ *               Beitragskonto, Sollstellung, _Konfig (optional) }.
  * Wer darf was: – (reine Rechenfunktionen; Rechte prüft das Servermodul).
- * Besonderheiten:
- *   - Wer zählt im Beitragsjahr [A]: Mitgliedschaftszeitraum überschneidet das Kalenderjahr, kein Sterbedatum vor
- *     der Fälligkeit (sepa_faelligkeit, z. B. 15.02.), nicht `nur_funktionstraeger`, nicht anonymisiert.
- *     _Konfig.beitrag_anteilig = 'nein' (Standard): voller Jahresbeitrag. 'halbjahr': halber Beitrag bei Eintritt
- *     ab 01.07. bzw. Austritt bis 30.06. 'monat' (früher 'ja'): monatsgenau anteilig.
- *   - Ehrenmitglieder zahlen normal (beim TSV geklärt: keine Befreiung).
- *   - Beitragsart: Gibt es mehrere Zeilen gleicher Bezeichnung (Preisänderung mit gueltig_ab), gilt die zum
- *     Stichtag gültige aktive Zeile – so bleibt die Historie stimmig, ohne Mitglieder umzuhängen.
- *   - Beitragsänderung (beitragsaenderung): bleibt EINE Zeile je Tarif bzw. Gemeinschaft. Der neue Betrag steht in
- *     betrag/festbetrag, der alte in betrag_vorher/festbetrag_vorher; er gilt vor gueltig_ab/festbetrag_ab. So
- *     rechnen frühere Jahre (Nachlauf, Rechnungen) weiter mit dem alten Betrag, ohne doppelte Tarife in Auswahllisten.
- *   - Kein Wert wird gespeichert: Der errechnete Betrag wird erst in der Sollstellung als Schnappschuss abgelegt.
  */
 var Beitrag = (function () {
 
@@ -93,15 +85,68 @@ var Beitrag = (function () {
       mitglied: nachId(daten.Mitglied, 'mitglied_id'),
       zeitraeume: gruppiere(daten.Mitgliedschaftszeitraum, 'mitglied_id'),
       art: nachId(daten.Beitragsart, 'beitragsart_id'),
-      gemeinschaft: nachId(daten.Beitragsgemeinschaft, 'beitragsgemeinschaft_id'),
+      verhaeltnis: nachId(daten.Beitragsverhaeltnis, 'verhaeltnis_id'),
+      verhaeltnisseJeKonto: gruppiere(daten.Beitragsverhaeltnis, 'beitragskonto_id'),
+      zuordnungenJeVerhaeltnis: gruppiere(daten.Beitragszuordnung, 'verhaeltnis_id'),
+      zuordnungenJeMitglied: gruppiere(daten.Beitragszuordnung, 'mitglied_id'),
       konto: nachId(daten.Beitragskonto, 'beitragskonto_id'),
-      mitgliederJeKonto: gruppiere(daten.Mitglied, 'beitragskonto_id'),
+      mitgliederJeKonto: {},
       sollJeKonto: gruppiere(daten.Sollstellung, 'beitragskonto_id')
     };
     Object.keys(ix.zeitraeume).forEach(function (k) {
       ix.zeitraeume[k].sort(function (a, b) { return String(a.eintrittsdatum).localeCompare(String(b.eintrittsdatum)); });
     });
+    // Laufende Mitglieder je Konto (über offene bzw. nicht beendete Verhältnisse + Zuordnungen)
+    var gesehen = {};
+    (daten.Beitragsverhaeltnis || []).forEach(function (v) {
+      if (!v.beitragskonto_id || v.gueltig_bis) return;
+      var kid = v.beitragskonto_id;
+      (ix.zuordnungenJeVerhaeltnis[v.verhaeltnis_id] || []).forEach(function (z) {
+        if (z.gueltig_bis) return;
+        var m = ix.mitglied[z.mitglied_id];
+        if (!m) return;
+        var key = kid + ':' + m.mitglied_id;
+        if (gesehen[key]) return;
+        gesehen[key] = true;
+        (ix.mitgliederJeKonto[kid] = ix.mitgliederJeKonto[kid] || []).push(m);
+      });
+    });
     return ix;
+  }
+
+  function istKombi(art) { return !!(art && (art.typ === 'familie' || art.typ === 'ehegatten')); }
+  function giltAm(z, tag) {
+    if (!z) return false;
+    return (!z.gueltig_von || z.gueltig_von <= tag) && (!z.gueltig_bis || z.gueltig_bis >= tag);
+  }
+  function ueberschneidetJahr(z, jahr) {
+    if (!z) return false;
+    var a = jahr + '-01-01', e = jahr + '-12-31';
+    return (!z.gueltig_von || z.gueltig_von <= e) && (!z.gueltig_bis || z.gueltig_bis >= a);
+  }
+
+  /** Alle am Stichtag aktiven Beitragszuordnungen eines Mitglieds: [{ zuordnung, verhaeltnis, art, konto }]. */
+  function alleAktivFuerMitglied(mitgliedId, daten, tag) {
+    var ix = index(daten);
+    return (ix.zuordnungenJeMitglied[mitgliedId] || []).filter(function (z) {
+      var v = ix.verhaeltnis[z.verhaeltnis_id];
+      return v && giltAm(z, tag) && giltAm(v, tag);
+    }).sort(function (a, b) {
+      return String(b.gueltig_von || '').localeCompare(String(a.gueltig_von || '')) || (b.zuordnung_id - a.zuordnung_id);
+    }).map(function (z) {
+      var v = ix.verhaeltnis[z.verhaeltnis_id];
+      return {
+        zuordnung: z,
+        verhaeltnis: v,
+        art: v && v.beitragsart_id ? ix.art[v.beitragsart_id] || null : null,
+        konto: v && v.beitragskonto_id ? ix.konto[v.beitragskonto_id] || null : null
+      };
+    });
+  }
+
+  /** Das aktuelle Beitragsverhältnis eines Mitglieds am Stichtag (oder null). */
+  function aktivFuerMitglied(mitgliedId, daten, tag) {
+    return alleAktivFuerMitglied(mitgliedId, daten, tag)[0] || null;
   }
 
   function name(m) { return m ? [m.nachname, m.vorname].filter(Boolean).join(', ') : '?'; }
@@ -161,11 +206,11 @@ var Beitrag = (function () {
     return Number(art.betrag || 0);
   }
 
-  /** Festbetrag einer Gemeinschaft zum Stichtag (null = keine Pauschale): vor festbetrag_ab gilt festbetrag_vorher. */
-  function festbetragAm(g, stichtag) {
-    if (!g) return null;
-    var wert = g.festbetrag_ab && stichtag < g.festbetrag_ab ? g.festbetrag_vorher : g.festbetrag;
-    return leer(wert) ? null : Number(wert);
+  /** Betrag eines Beitragsverhältnisses zum Stichtag: sonderbetrag (falls gesetzt), sonst Tarifbetrag. */
+  function verhaeltnisBetrag(v, art, stichtag) {
+    if (!v) return 0;
+    if (!leer(v.sonderbetrag)) return Number(v.sonderbetrag);
+    return betragAm(art, stichtag);
   }
 
   /** Beitragsart am Tag wählbar: aktiv und schon gültig – oder mit betrag_vorher (gilt dann mit dem alten Betrag). */
@@ -188,41 +233,59 @@ var Beitrag = (function () {
 
   /**
    * Soll-Betrag eines Kontos im Jahr.
-   * Liefert { betrag, positionen: [{ art, bezeichnung, mitglied_ids, betrag }], hinweise: [text] }.
+   * Summiert alle im Jahr gültigen Beitragsverhältnisse des Kontos mit mindestens einem beitragspflichtigen Mitglied.
+   * Liefert { betrag, positionen: [{ art, verhaeltnis_id, bezeichnung, mitglied_ids, betrag }], hinweise: [text] }.
    */
   function sollJeKonto(kontoId, daten, jahr, optionen) {
     var ix = index(daten);
     var stichtag = faelligkeit(daten, optionen, jahr);
     var positionen = [], hinweise = [];
-    var gemeinschaften = {};
-    (ix.mitgliederJeKonto[kontoId] || []).forEach(function (m) {
-      var p = pflicht(m, daten, jahr, optionen);
-      if (!p.pflichtig) return;
-      var g = m.beitragsgemeinschaft_id ? ix.gemeinschaft[m.beitragsgemeinschaft_id] : null;
-      var fest = festbetragAm(g, stichtag);
-      if (g && fest !== null && g.aktiv !== false) {
-        var eintrag = gemeinschaften[g.beitragsgemeinschaft_id] = gemeinschaften[g.beitragsgemeinschaft_id] ||
-          { art: 'gemeinschaft', bezeichnung: g.bezeichnung, mitglied_ids: [], betrag: 0, anteil: 0 };
-        eintrag.mitglied_ids.push(m.mitglied_id);
-        eintrag.anteil = Math.max(eintrag.anteil, p.anteil);
-        eintrag.betrag = runde(fest * eintrag.anteil);
-        return;
-      }
-      if (!m.beitragsart_id) {
-        hinweise.push(name(m) + ': keine Beitragsart und keine Gemeinschaft mit Festbetrag');
-        return;
-      }
-      var art = artFuerJahr(m.beitragsart_id, daten, stichtag);
-      if (!art) { hinweise.push(name(m) + ': Beitragsart ' + m.beitragsart_id + ' unbekannt'); return; }
-      positionen.push({
-        art: 'einzel', bezeichnung: name(m) + ' (' + art.bezeichnung + ')', mitglied_ids: [m.mitglied_id],
-        betrag: runde(betragAm(art, stichtag) * p.anteil)
+    var kombi = [], einzel = [];
+
+    (ix.verhaeltnisseJeKonto[kontoId] || []).forEach(function (v) {
+      if (!ueberschneidetJahr(v, jahr)) return;
+      var zuordnungen = (ix.zuordnungenJeVerhaeltnis[v.verhaeltnis_id] || []).filter(function (z) {
+        return ueberschneidetJahr(z, jahr);
       });
+      var pflichtige = [];
+      var maxAnteil = 0;
+      var gesehen = {};
+      zuordnungen.forEach(function (z) {
+        if (gesehen[z.mitglied_id]) return;
+        var m = ix.mitglied[z.mitglied_id];
+        var p = pflicht(m, daten, jahr, optionen);
+        if (!p.pflichtig) return;
+        gesehen[z.mitglied_id] = true;
+        pflichtige.push(m);
+        if (p.anteil > maxAnteil) maxAnteil = p.anteil;
+      });
+      if (!pflichtige.length) return;
+      if (!v.beitragsart_id) {
+        hinweise.push((v.bezeichnung || 'Verhältnis ' + v.verhaeltnis_id) + ': keine Beitragsart zugeordnet');
+        return;
+      }
+      var art = artFuerJahr(v.beitragsart_id, daten, stichtag);
+      if (!art) {
+        hinweise.push((v.bezeichnung || 'Verhältnis ' + v.verhaeltnis_id) + ': Beitragsart ' + v.beitragsart_id + ' unbekannt');
+        return;
+      }
+      var preis = verhaeltnisBetrag(v, art, stichtag);
+      var betrag = runde(preis * maxAnteil);
+      var ids = pflichtige.map(function (m) { return m.mitglied_id; });
+      if (istKombi(art)) {
+        kombi.push({
+          art: 'kombi', verhaeltnis_id: v.verhaeltnis_id,
+          bezeichnung: v.bezeichnung || art.bezeichnung, mitglied_ids: ids, betrag: betrag
+        });
+      } else {
+        einzel.push({
+          art: 'einzel', verhaeltnis_id: v.verhaeltnis_id,
+          bezeichnung: name(pflichtige[0]) + ' (' + art.bezeichnung + ')', mitglied_ids: ids, betrag: betrag
+        });
+      }
     });
-    var gem = Object.keys(gemeinschaften).map(function (k) {
-      var e = gemeinschaften[k]; delete e.anteil; return e;
-    });
-    positionen = gem.concat(positionen);
+
+    positionen = kombi.concat(einzel);
     var betrag = runde(positionen.reduce(function (s, p) { return s + p.betrag; }, 0));
     return { betrag: betrag, positionen: positionen, hinweise: hinweise };
   }
@@ -285,35 +348,39 @@ var Beitrag = (function () {
 
   /**
    * Vorschläge für den automatischen Tarifwechsel zum Stichtag (_Konfig.tarifwechsel_stichtag, Standard 01.01.)
-   * des Jahres: [{ mitglied_id, name, von, nach, alter, grund }]. nach = null → keine passende Beitragsart.
-   * Nur Beitragsarten mit Altersgrenze werden gewechselt (Fördermitglied o. ä. bleibt).
+   * des Jahres: [{ verhaeltnis_id, mitglied_id, name, von, nach, alter, grund }].
+   * Nur Einzel-Beitragsverhältnisse mit Altersgrenze werden gewechselt (Fördermitglied/Rentner o. ä. bleibt).
    */
   function tarifwechsel(daten, jahr, optionen) {
     var stichtag = tagImJahr(konfig(daten, optionen, 'tarifwechsel_stichtag'), jahr);
     var ix = index(daten);
     var aktive = (daten.Beitragsart || []).filter(function (a) {
-      return artVerfuegbar(a, stichtag) && !a.als_gemeinschaft &&
-        ((a.alter_von !== null && a.alter_von !== undefined && a.alter_von !== '') || (a.alter_bis !== null && a.alter_bis !== undefined && a.alter_bis !== ''));
+      return artVerfuegbar(a, stichtag) && !istKombi(a) &&
+        (!leer(a.alter_von) || !leer(a.alter_bis));
     });
     var vorschlaege = [];
-    (daten.Mitglied || []).forEach(function (m) {
-      if (!m.beitragsart_id || !m.geburtsdatum) return;
-      var zr = ix.zeitraeume[m.mitglied_id] || [];
-      if (Mitgliedschaft.status(m, zr, stichtag) !== 'aktiv') return;
-      var art = ix.art[m.beitragsart_id];
-      if (!art) return;
-      var alter = Mitgliedschaft.alter(m.geburtsdatum, stichtag);
-      if (altersbereichPasst(art, alter)) return;
-      var hatGrenze = (art.alter_von !== null && art.alter_von !== undefined && art.alter_von !== '') ||
-        (art.alter_bis !== null && art.alter_bis !== undefined && art.alter_bis !== '');
+    (daten.Beitragsverhaeltnis || []).forEach(function (v) {
+      if (!giltAm(v, stichtag) || !v.beitragsart_id) return;
+      var art = ix.art[v.beitragsart_id];
+      if (!art || istKombi(art)) return;
+      var hatGrenze = !leer(art.alter_von) || !leer(art.alter_bis);
       if (!hatGrenze) return;
-      var ziel = aktive.filter(function (a) { return altersbereichPasst(a, alter); })[0] || null;
-      vorschlaege.push({
-        mitglied_id: m.mitglied_id, name: name(m), alter: alter,
-        von: art.beitragsart_id, von_bezeichnung: art.bezeichnung,
-        nach: ziel ? ziel.beitragsart_id : null, nach_bezeichnung: ziel ? ziel.bezeichnung : null,
-        grund: ziel ? 'Alter ' + alter + ' am ' + stichtag.split('-').reverse().join('.') + ' passt nicht zu „' + art.bezeichnung + '“'
-          : 'keine passende Beitragsart für Alter ' + alter
+      var zuordnungen = (ix.zuordnungenJeVerhaeltnis[v.verhaeltnis_id] || []).filter(function (z) { return giltAm(z, stichtag); });
+      zuordnungen.forEach(function (z) {
+        var m = ix.mitglied[z.mitglied_id];
+        if (!m || !m.geburtsdatum) return;
+        var zr = ix.zeitraeume[m.mitglied_id] || [];
+        if (Mitgliedschaft.status(m, zr, stichtag) !== 'aktiv') return;
+        var alter = Mitgliedschaft.alter(m.geburtsdatum, stichtag);
+        if (altersbereichPasst(art, alter)) return;
+        var ziel = aktive.filter(function (a) { return altersbereichPasst(a, alter); })[0] || null;
+        vorschlaege.push({
+          verhaeltnis_id: v.verhaeltnis_id, mitglied_id: m.mitglied_id, name: name(m), alter: alter,
+          von: art.beitragsart_id, von_bezeichnung: art.bezeichnung,
+          nach: ziel ? ziel.beitragsart_id : null, nach_bezeichnung: ziel ? ziel.bezeichnung : null,
+          grund: ziel ? 'Alter ' + alter + ' am ' + stichtag.split('-').reverse().join('.') + ' passt nicht zu „' + art.bezeichnung + '“'
+            : 'keine passende Beitragsart für Alter ' + alter
+        });
       });
     });
     return vorschlaege;
@@ -323,20 +390,15 @@ var Beitrag = (function () {
 
   /**
    * Beitragsänderung ab 01.01. eines Jahres (z. B. nach JHV-Beschluss): Vorschau und zu schreibende Felder.
-   * eingabe: { arten: [{ beitragsart_id, betrag }], festbetraege: [{ alt, neu }] } – Pauschalen werden über ihren
-   *          bisherigen Betrag zugeordnet (alle aktiven Gemeinschaften mit 180 € → 200 €).
-   * Liefert { jahr, ab, fehler: [Text], arten: [{ beitragsart_id, bezeichnung, alt, neu }],
-   *           gemeinschaften: [{ beitragsgemeinschaft_id, bezeichnung, alt, neu }],
-   *           konten: [{ beitragskonto_id, inhaber, zahlweg, alt, neu, differenz }] (nur mit Differenz),
-   *           summe_alt, summe_neu, aenderungen: { Beitragsart: { id: felder }, Beitragsgemeinschaft: { id: felder } } }.
-   * Gesperrt, sobald für das Jahr Sollstellungen bestehen (deren Beträge sind Schnappschüsse und blieben sonst alt).
+   * eingabe: { arten: [{ beitragsart_id, betrag }] } – gilt zentral für Einzel-, Ehegatten- und Familientarife!
+   * Nur Verhältnisse mit individuellem sonderbetrag bleiben davon unberührt.
    */
   function beitragsaenderung(daten, jahr, eingabe, optionen) {
     eingabe = eingabe || {};
     var ab = jahr + '-01-01', vortag = (jahr - 1) + '-12-31';
     var fehler = [];
-    var r = { jahr: jahr, ab: ab, fehler: fehler, arten: [], gemeinschaften: [], konten: [], summe_alt: 0, summe_neu: 0,
-      aenderungen: { Beitragsart: {}, Beitragsgemeinschaft: {} } };
+    var r = { jahr: jahr, ab: ab, fehler: fehler, arten: [], konten: [], summe_alt: 0, summe_neu: 0,
+      aenderungen: { Beitragsart: {} } };
     function betragOk(x) { return !leer(x) && isFinite(Number(x)) && Number(x) >= 0 && Number(x) < 100000; }
 
     var vorhanden = (daten.Sollstellung || []).filter(function (s) { return s.jahr === jahr; }).length;
@@ -352,38 +414,12 @@ var Beitrag = (function () {
       r.arten.push({ beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, alt: alt, neu: neu });
       r.aenderungen.Beitragsart[a.beitragsart_id] = { betrag: neu, betrag_vorher: betragAm(a, vortag), gueltig_ab: ab };
     });
-    var zuordnung = {};
-    (eingabe.festbetraege || []).forEach(function (e) {
-      if (!betragOk(e.alt) || !betragOk(e.neu)) { fehler.push('Pauschale: bitte bisherigen und neuen Betrag ≥ 0 angeben.'); return; }
-      if (runde(Number(e.alt)) !== runde(Number(e.neu))) zuordnung[runde(Number(e.alt))] = runde(Number(e.neu));
-    });
-    // Neuer Gemeinschaftstarif (Familie/Ehepaar): bestehende Gemeinschaften mit dem bisherigen Tarifbetrag ziehen mit,
-    // sofern für diesen Betrag nichts anderes eingetragen ist
-    r.arten.forEach(function (x) {
-      if (arten[x.beitragsart_id].als_gemeinschaft && zuordnung[x.alt] === undefined) zuordnung[x.alt] = x.neu;
-    });
-    // Umgekehrt: Neue Pauschale → die Regel (Familien-/Ehegattenbeitrag) mit demselben bisherigen Betrag zieht mit,
-    // sonst meldeten danach alle Gemeinschaften „Festbetrag weicht von der Regel ab“ und neue bekämen den alten Betrag
-    (daten.Beitragsart || []).forEach(function (a) {
-      if (!a.als_gemeinschaft || a.aktiv === false || r.aenderungen.Beitragsart[a.beitragsart_id]) return;
-      var alt = betragAm(a, ab), neu = zuordnung[alt];
-      if (neu === undefined) return;
-      r.arten.push({ beitragsart_id: a.beitragsart_id, bezeichnung: a.bezeichnung, alt: alt, neu: neu, mit_pauschale: true });
-      r.aenderungen.Beitragsart[a.beitragsart_id] = { betrag: neu, betrag_vorher: betragAm(a, vortag), gueltig_ab: ab };
-    });
-    (daten.Beitragsgemeinschaft || []).forEach(function (g) {
-      var alt = festbetragAm(g, ab);
-      if (g.aktiv === false || alt === null || zuordnung[alt] === undefined) return;
-      r.gemeinschaften.push({ beitragsgemeinschaft_id: g.beitragsgemeinschaft_id, bezeichnung: g.bezeichnung, alt: alt, neu: zuordnung[alt] });
-      r.aenderungen.Beitragsgemeinschaft[g.beitragsgemeinschaft_id] = { festbetrag: zuordnung[alt], festbetrag_vorher: festbetragAm(g, vortag), festbetrag_ab: ab };
-    });
 
     // Wirkung je Konto: Soll des Jahres mit bisherigen gegen neue Beträge
-    function mit(tab, feld) {
-      var aend = r.aenderungen[tab];
-      return (daten[tab] || []).map(function (z) { return aend[z[feld]] ? Object.assign({}, z, aend[z[feld]]) : z; });
-    }
-    var neuDaten = Object.assign({}, daten, { Beitragsart: mit('Beitragsart', 'beitragsart_id'), Beitragsgemeinschaft: mit('Beitragsgemeinschaft', 'beitragsgemeinschaft_id') });
+    var aendArt = r.aenderungen.Beitragsart;
+    var neuDaten = Object.assign({}, daten, {
+      Beitragsart: (daten.Beitragsart || []).map(function (z) { return aendArt[z.beitragsart_id] ? Object.assign({}, z, aendArt[z.beitragsart_id]) : z; })
+    });
     var altSoll = {};
     mitIndex(daten, function () {
       (daten.Beitragskonto || []).forEach(function (k) { if (k.aktiv !== false) altSoll[k.beitragskonto_id] = sollJeKonto(k.beitragskonto_id, daten, jahr, optionen).betrag; });
@@ -403,9 +439,9 @@ var Beitrag = (function () {
   // ------------------------------------------------------------------ Klärliste
 
   /**
-   * Prüft alle Konten und beitragspflichtigen Mitglieder. Liefert eine Liste
+   * Prüft alle Konten, Beitragsverhältnisse und beitragspflichtigen Mitglieder. Liefert eine Liste
    * [{ art, schwere: 'fehler'|'warnung', konto_id, mitglied_id, text }].
-   * art: waise · inhaber_ausgetreten · gemeinschaft_konto · ohne_beitrag · lastschrift_unvollstaendig ·
+   * art: waise · inhaber_ausgetreten · ohne_beitrag · doppel_beitrag · lastschrift_unvollstaendig ·
    *      iban_ungueltig · mandat_verfallen · mandat_doppelt · adresse_unvollstaendig · hausnummer_fehlt · tarif_alter
    */
   function klaerliste(daten, jahr, heute, optionen) {
@@ -421,43 +457,39 @@ var Beitrag = (function () {
       var p = pflicht(m, daten, jahr, optionen);
       var zr = ix.zeitraeume[m.mitglied_id] || [];
       if (!p.pflichtig || Mitgliedschaft.status(m, zr, heute) !== 'aktiv') return;
-      var k = m.beitragskonto_id ? ix.konto[m.beitragskonto_id] : null;
-      if (!m.beitragskonto_id) melde('waise', 'fehler', null, m.mitglied_id, name(m) + ': kein Beitragskonto zugeordnet');
-      else if (!k) melde('waise', 'fehler', m.beitragskonto_id, m.mitglied_id, name(m) + ': Beitragskonto ' + m.beitragskonto_id + ' existiert nicht');
-      else if (k.aktiv === false) melde('waise', 'fehler', k.beitragskonto_id, m.mitglied_id, name(m) + ': Beitragskonto ' + k.beitragskonto_id + ' ist stillgelegt');
-      else {
-        genutzteKonten[k.beitragskonto_id] = true;
-        var inhaber = k.kontoinhaber_mitglied_id ? ix.mitglied[k.kontoinhaber_mitglied_id] : null;
-        if (inhaber && inhaber.mitglied_id !== m.mitglied_id) {
-          var st = Mitgliedschaft.status(inhaber, ix.zeitraeume[inhaber.mitglied_id] || [], heute);
-          if (st === 'ausgetreten' || st === 'verstorben') {
-            melde('inhaber_ausgetreten', st === 'verstorben' ? 'fehler' : 'warnung', k.beitragskonto_id, m.mitglied_id,
-              name(m) + ': Kontoinhaber ' + name(inhaber) + ' ist ' + st + ' – Zahler und Mandat klären');
+      var aktive = alleAktivFuerMitglied(m.mitglied_id, daten, heute);
+      if (!aktive.length) {
+        melde('ohne_beitrag', 'fehler', null, m.mitglied_id, name(m) + ': kein aktives Beitragsverhältnis zugeordnet');
+        return;
+      }
+      if (aktive.length > 1) {
+        melde('doppel_beitrag', 'warnung', aktive[0].verhaeltnis.beitragskonto_id, m.mitglied_id,
+          name(m) + ': gleichzeitig in ' + aktive.length + ' aktiven Beitragsverhältnissen');
+      }
+      aktive.forEach(function (e) {
+        var v = e.verhaeltnis;
+        var k = e.konto;
+        if (!v.beitragsart_id || !e.art) {
+          melde('ohne_beitrag', 'fehler', v.beitragskonto_id, m.mitglied_id, name(m) + ': Beitragsverhältnis ohne gültige Beitragsart');
+        }
+        if (!v.beitragskonto_id) {
+          melde('waise', 'fehler', null, m.mitglied_id, name(m) + ': kein Beitragskonto zugeordnet (Zahlweg offen)');
+        } else if (!k) {
+          melde('waise', 'fehler', v.beitragskonto_id, m.mitglied_id, name(m) + ': Beitragskonto ' + v.beitragskonto_id + ' existiert nicht');
+        } else if (k.aktiv === false) {
+          melde('waise', 'fehler', k.beitragskonto_id, m.mitglied_id, name(m) + ': Beitragskonto ' + k.beitragskonto_id + ' ist stillgelegt');
+        } else {
+          genutzteKonten[k.beitragskonto_id] = true;
+          var inhaber = k.kontoinhaber_mitglied_id ? ix.mitglied[k.kontoinhaber_mitglied_id] : null;
+          if (inhaber && inhaber.mitglied_id !== m.mitglied_id) {
+            var st = Mitgliedschaft.status(inhaber, ix.zeitraeume[inhaber.mitglied_id] || [], heute);
+            if (st === 'ausgetreten' || st === 'verstorben') {
+              melde('inhaber_ausgetreten', st === 'verstorben' ? 'fehler' : 'warnung', k.beitragskonto_id, m.mitglied_id,
+                name(m) + ': Kontoinhaber ' + name(inhaber) + ' ist ' + st + ' – Zahler und Mandat klären');
+            }
           }
         }
-      }
-      var g = m.beitragsgemeinschaft_id ? ix.gemeinschaft[m.beitragsgemeinschaft_id] : null;
-      var mitFestbetrag = g && g.festbetrag !== null && g.festbetrag !== undefined && g.festbetrag !== '';
-      if (!m.beitragsart_id && !mitFestbetrag) {
-        melde('ohne_beitrag', 'fehler', m.beitragskonto_id, m.mitglied_id, name(m) + ': weder Beitragsart noch Gemeinschaft mit Festbetrag');
-      }
-    });
-
-    // Gemeinschaften: alle aktiven Mitglieder auf demselben Konto
-    var jeGemeinschaft = {};
-    (daten.Mitglied || []).forEach(function (m) {
-      if (!m.beitragsgemeinschaft_id) return;
-      if (Mitgliedschaft.status(m, ix.zeitraeume[m.mitglied_id] || [], heute) !== 'aktiv') return;
-      (jeGemeinschaft[m.beitragsgemeinschaft_id] = jeGemeinschaft[m.beitragsgemeinschaft_id] || []).push(m);
-    });
-    Object.keys(jeGemeinschaft).forEach(function (gid) {
-      var konten = {};
-      jeGemeinschaft[gid].forEach(function (m) { konten[m.beitragskonto_id || 'ohne'] = true; });
-      if (Object.keys(konten).length > 1) {
-        var g = ix.gemeinschaft[gid];
-        melde('gemeinschaft_konto', 'fehler', null, null, 'Gemeinschaft „' + (g ? g.bezeichnung : gid) +
-          '“: Mitglieder hängen an verschiedenen Konten (' + Object.keys(konten).join(', ') + ')');
-      }
+      });
     });
 
     // Konten
@@ -509,8 +541,8 @@ var Beitrag = (function () {
   // ------------------------------------------------------------------ Waisen bei Austritt
 
   /**
-   * Was passiert mit Konten, deren Inhaber austritt? (Übergabe §4 „Guard statt Cascade“, MV-Mockup-Dialog)
-   * Liefert { konten: [{ konto_id, kontoinhaber_name, abhaengige: [{ mitglied_id, name, volljaehrig }] }],
+   * Was passiert mit Konten, deren Inhaber austritt? (Übergabe §4 „Guard statt Cascade“)
+   * Liefert { konten: [{ konto_id, kontoinhaber_name, abhaengige: [{ mitglied_id, name, volljaehrig, verhaeltnis_id }] }],
    *           optionen: [{ code, text, mitglied_id? }], betroffen: Anzahl Abhängiger }.
    */
   function waisenBeiAustritt(mitgliedId, daten, austrittDatum) {
@@ -518,13 +550,19 @@ var Beitrag = (function () {
     var konten = (daten.Beitragskonto || []).filter(function (k) {
       return k.kontoinhaber_mitglied_id === mitgliedId && k.aktiv !== false;
     }).map(function (k) {
-      var abh = (ix.mitgliederJeKonto[k.beitragskonto_id] || []).filter(function (m) {
-        if (m.mitglied_id === mitgliedId) return false;
-        return Mitgliedschaft.status(m, ix.zeitraeume[m.mitglied_id] || [], austrittDatum) === 'aktiv' &&
-          !(Mitgliedschaft.gekuendigt(ix.zeitraeume[m.mitglied_id] || [], austrittDatum) || {}).austritt;
-      }).map(function (m) {
-        var a = Mitgliedschaft.alter(m.geburtsdatum, austrittDatum);
-        return { mitglied_id: m.mitglied_id, name: name(m), volljaehrig: a === null || a >= 18 };
+      var abh = [], gesehen = {};
+      (ix.verhaeltnisseJeKonto[k.beitragskonto_id] || []).forEach(function (v) {
+        if (!giltAm(v, austrittDatum)) return;
+        (ix.zuordnungenJeVerhaeltnis[v.verhaeltnis_id] || []).forEach(function (z) {
+          if (!giltAm(z, austrittDatum) || z.mitglied_id === mitgliedId || gesehen[z.mitglied_id]) return;
+          var m = ix.mitglied[z.mitglied_id];
+          if (!m) return;
+          if (Mitgliedschaft.status(m, ix.zeitraeume[m.mitglied_id] || [], austrittDatum) !== 'aktiv') return;
+          if ((Mitgliedschaft.gekuendigt(ix.zeitraeume[m.mitglied_id] || [], austrittDatum) || {}).austritt) return;
+          gesehen[z.mitglied_id] = true;
+          var a = Mitgliedschaft.alter(m.geburtsdatum, austrittDatum);
+          abh.push({ mitglied_id: m.mitglied_id, name: name(m), volljaehrig: a === null || a >= 18, verhaeltnis_id: v.verhaeltnis_id });
+        });
       });
       return { konto_id: k.beitragskonto_id, kontoinhaber_name: k.kontoinhaber_name, abhaengige: abh };
     }).filter(function (k) { return k.abhaengige.length; });
@@ -545,18 +583,12 @@ var Beitrag = (function () {
     return { konten: konten, optionen: opt, betroffen: betroffen };
   }
 
-  /** Öffentliche Fassung: jede Funktion baut ihren Index höchstens einmal. */
-  function gebunden(fn, datenPos) {
-    return function () {
-      var args = arguments, self = this;
-      return mitIndex(args[datenPos], function () { return fn.apply(self, args); });
-    };
-  }
-
   return {
     mitIndex: mitIndex,
     konfig: konfig, tagImJahr: tagImJahr, faelligkeit: faelligkeit, index: index, pflicht: pflicht,
-    artFuerJahr: artFuerJahr, betragAm: betragAm, festbetragAm: festbetragAm, artVerfuegbar: artVerfuegbar,
+    istKombi: istKombi, giltAm: giltAm, ueberschneidetJahr: ueberschneidetJahr,
+    alleAktivFuerMitglied: alleAktivFuerMitglied, aktivFuerMitglied: aktivFuerMitglied,
+    artFuerJahr: artFuerJahr, betragAm: betragAm, verhaeltnisBetrag: verhaeltnisBetrag, artVerfuegbar: artVerfuegbar,
     beitragsaenderung: beitragsaenderung, anteil: anteil, altersbereichPasst: altersbereichPasst, sollJeKonto: sollJeKonto, zusammensetzung: zusammensetzung,
     letzteMandatsnutzung: letzteMandatsnutzung, mandatStatus: mandatStatus, zahleradresse: zahleradresse,
     tarifwechsel: tarifwechsel, klaerliste: klaerliste, pruefeKonto: pruefeKonto, waisenBeiAustritt: waisenBeiAustritt,

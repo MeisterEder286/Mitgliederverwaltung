@@ -17,7 +17,12 @@ test('plane: neues Jahr für alle aktiven Konten, Summe, stillgelegte übersprun
   assert.strictEqual(wagner.status, 'offen');
   assert.strictEqual(wagner.einzugsdatum, '2027-02-15');
   assert.match(wagner.bemerkung, /Familie Wagner/);
-  assert.deepStrictEqual(p.uebersprungen.map(u => u.konto_id).sort(), [11, 6]);
+  // Stillgelegte Konten ohne offene Beitragsverhältnisse (6 beendet, 11 leer) erzeugen keine Warnung;
+  // erst ein stillgelegtes Konto mit laufendem Verhältnis erscheint unter uebersprungen.
+  assert.deepStrictEqual(p.uebersprungen, []);
+  d.Beitragskonto.find(k => k.beitragskonto_id === 2).aktiv = false;
+  const p2 = rein(g.Sollstellungslauf.plane(d, 2027, '2026-10-25'));
+  assert.deepStrictEqual(p2.uebersprungen.map(u => u.konto_id), [2]);
 });
 
 test('plane: vorhandene (Konto, Jahr) nie doppelt; Nachzügler mit Vorlauf', () => {
@@ -56,4 +61,31 @@ test('einzugsstand: Kennzahlen 2026 der Beispieldaten', () => {
   assert.strictEqual(k.soll_gesamt, 1080);
   assert.strictEqual(k.ist_gesamt, 780);
   assert.strictEqual(k.streitig_betrag, 105);
+});
+
+test('plane (2A): Korrektur nach Storno und Differenz-Nachlauf bei Zuzug auf bestehendes Konto', () => {
+  const { g, d } = beitragsdaten();
+  // Fall 1: Konto 2 wird storniert → plane() schlägt Korrektur-Sollstellung vor
+  const s2 = d.Sollstellung.find(s => s.beitragskonto_id === 2 && s.jahr === 2026);
+  s2.status = 'storniert';
+  const pKorrektur = rein(g.Sollstellungslauf.plane(d, 2026, '2026-10-25'));
+  const korr = pKorrektur.neu.find(s => s.beitragskonto_id === 2);
+  assert.ok(korr, 'Korrektur-Sollstellung nach Storno');
+  assert.strictEqual(korr.art, 'korrektur');
+  assert.strictEqual(korr.soll_betrag, 100);
+
+  // Fall 2: Neues Beitragsverhältnis auf bestehendem Konto 2 (mit bezahltem Jahreslauf 100 €) → Nachlauf über Differenz
+  s2.status = 'bezahlt';
+  d.Beitragsverhaeltnis.push({
+    verhaeltnis_id: 999, beitragsart_id: 2, beitragskonto_id: 2, bezeichnung: 'Nachzügler Kind',
+    sonderbetrag: null, gueltig_von: '2026-08-01', gueltig_bis: null
+  });
+  d.Beitragszuordnung.push({
+    zuordnung_id: 999, verhaeltnis_id: 999, mitglied_id: 3, rolle: 'einzel', gueltig_von: '2026-08-01', gueltig_bis: null
+  });
+  const pNachlauf = rein(g.Sollstellungslauf.plane(d, 2026, '2026-10-25'));
+  const nl = pNachlauf.neu.find(s => s.beitragskonto_id === 2);
+  assert.ok(nl, 'Nachlauf-Sollstellung bei höherem Gesamt-Soll');
+  assert.strictEqual(nl.art, 'nachlauf');
+  assert.strictEqual(nl.soll_betrag, 45);
 });

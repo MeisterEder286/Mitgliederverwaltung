@@ -16,8 +16,9 @@ next_id_Abteilung,6,ID-Zähler
 next_id_Abteilungszugehoerigkeit,16,ID-Zähler
 next_id_Funktionsart,14,ID-Zähler
 next_id_Funktion,16,ID-Zähler
-next_id_Beitragsart,4,ID-Zähler
-next_id_Beitragsgemeinschaft,2,ID-Zähler
+next_id_Beitragsart,7,ID-Zähler
+next_id_Beitragsverhaeltnis,15,ID-Zähler
+next_id_Beitragszuordnung,16,ID-Zähler
 next_id_Beitragskonto,12,ID-Zähler
 next_id_Sollstellung,13,ID-Zähler
 next_id_Qualifikationsart,6,ID-Zähler
@@ -25,6 +26,7 @@ next_id_Qualifikation,10,ID-Zähler
 next_id_Ehrungsregel,13,ID-Zähler
 next_id_Ehrung,8,ID-Zähler
 next_id_Benutzer,6,ID-Zähler
+next_id_Benutzerrolle,6,ID-Zähler
 antrag_eingangsdatei,siehe Script Property EINGANG_ID,"Die ID der getrennten Eingangstabelle steht in der Script Property EINGANG_ID (nie in _Konfig, A3) – docs/EINGANG.md"
 antrag_abholung,stündlich,"Zeitgesteuerter Abruf: offene Anträge lesen, Dublettenprüfung, danach hier archivieren"
 antrag_drive_ordner,ORDNER-ID EINTRAGEN,"Drive-Ordner für unterschriebene Aufnahmeanträge. Freigabe: eingeschränkt, NICHT „jeder mit dem Link“."

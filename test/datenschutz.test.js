@@ -47,7 +47,9 @@ test('Einwilligung erfassen und widerrufen; Feldfehler; Kassier und Abteilungsle
 
 test('Betroffenenanfrage: Frist, Abschluss leert name_bei_eingang, Auskunft nach Art. 15 protokolliert', () => {
   const { f, g } = aufbau();
-  const m = objekte(f, 'Mitglied').find(x => x.vorname && x.beitragskonto_id);
+  const verh = Object.fromEntries(objekte(f, 'Beitragsverhaeltnis').map(v => [v.verhaeltnis_id, v]));
+  const mitKonto = new Set(objekte(f, 'Beitragszuordnung').filter(z => verh[z.verhaeltnis_id] && verh[z.verhaeltnis_id].beitragskonto_id).map(z => z.mitglied_id));
+  const m = objekte(f, 'Mitglied').find(x => x.vorname && mitKonto.has(x.mitglied_id));
   const a = ok(g.apiDatenschutzAnfrageSpeichern(null, null, { mitglied_id: m.mitglied_id, art: 'Auskunft (Art. 15)', eingang_am: '2026-09-01', name_bei_eingang: 'Name X', umfang: 'Alles' })).anfrage;
   assert.strictEqual(a.frist, '2026-10-01');
   assert.strictEqual(a.frist_status, 'überfällig');

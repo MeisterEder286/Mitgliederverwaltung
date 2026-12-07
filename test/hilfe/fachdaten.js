@@ -10,8 +10,8 @@ const { ladeProjekt } = require('./projekt');
 const { beispielTabs } = require('./gas-fakes');
 
 const ALLE = ['Mitglied', 'Mitgliedschaftszeitraum', 'Abteilung', 'Abteilungszugehoerigkeit', 'Funktionsart', 'Funktion',
-  'Beitragsart', 'Beitragsgemeinschaft', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
-  'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Aufbewahrungsfrist', 'Betroffenenanfrage', '_Protokoll', '_Konfig', 'Benutzer'];
+  'Beitragsart', 'Beitragsverhaeltnis', 'Beitragszuordnung', 'Beitragskonto', 'Sollstellung', 'Qualifikationsart', 'Qualifikation',
+  'Ehrungsregel', 'Ehrung', 'Einwilligung', 'Aufbewahrungsfrist', 'Betroffenenanfrage', '_Protokoll', '_Konfig', 'Benutzer', 'Benutzerrolle'];
 
 function ladeFachdaten(globale) {
   const g = ladeProjekt(globale || {});

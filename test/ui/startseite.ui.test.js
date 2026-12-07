@@ -23,7 +23,8 @@ test('Mitgliederverwalter: Kennzahlen, Datenqualität, Hinweise, Schnellsuche', 
     // Hinweis-Link führt in die Verwaltung (Einstellungen)
     await p.getByText(/Gläubiger-ID ist noch der Platzhalter/).click();
     assert.strictEqual(await p.evaluate(() => App.aktuell().schluessel), 'verwaltung');
-    assert.ok(ui.aufrufe.includes('apiVerwaltungPruefregelnZusammenfassung'));
+    assert.ok(ui.aufrufe.includes('apiStartZusatz'));
+    assert.ok(!ui.aufrufe.includes('apiVerwaltungPruefregelnZusammenfassung'), 'gebündelt in apiStartZusatz');
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
@@ -44,7 +45,7 @@ test('Kassier: offene Beiträge werden nach Laden der Finanzen gezeigt', async (
   const ui = await starteOberflaeche({ rolle: 'Kassier' });
   try {
     await ui.page.getByText(/Summe offen/).waitFor();
-    assert.ok(ui.aufrufe.includes('apiSnapshot'));
+    assert.ok(ui.aufrufe.includes('apiStartZusatz'));
     assert.ok(!ui.aufrufe.includes('apiVerwaltungHinweise'));
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }

@@ -18,6 +18,12 @@ function apiVerwaltungBenutzerSpeichern(id, version, werte) {
   });
 }
 
+function apiVerwaltungBenutzerRolleSpeichern(id, version, werte) {
+  return Api.ausfuehren('apiVerwaltungBenutzerRolleSpeichern', 'benutzer_verwalten', function (ktx) {
+    return Verwaltung.benutzerRolleSpeichern(ktx, id || null, version, werte);
+  });
+}
+
 function apiVerwaltungKonfig() {
   return Api.ausfuehren('apiVerwaltungKonfig', 'konfig_aendern', function (ktx) { return Verwaltung.konfig(ktx); });
 }

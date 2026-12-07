@@ -69,13 +69,36 @@ var Rechte = (function () {
   }
 
   /**
-   * Baut den Rechte-Kontext eines Benutzers aus allen aktiven Zeilen des Tabs „Benutzer“.
+   * Baut den Rechte-Kontext eines Benutzers aus dem Tab „Benutzer“ (1 Zeile je E-Mail) und dem Tab
+   * „Benutzerrolle“ (1:n Rollenzuweisungen). Ein zentrales Benutzer.aktiv !== true sperrt sofort alle Rollen.
+   * Rückwärtskompatibel: Wird `rollenZeilen` nicht übergeben, werden flache Zeilen mit `.rolle` ausgewertet.
    * @return {null|{email,name,rollen,abteilungen,sicht,aktionen,zeilen}}
    */
-  function kontext(benutzerZeilen, email) {
+  function kontext(benutzerZeilen, email, rollenZeilen) {
     var gesucht = normEmail(email);
     if (!gesucht) return null;
     var ktx = { email: gesucht, name: null, rollen: [], abteilungen: [], sicht: [], aktionen: [], zeilen: null };
+    if (Array.isArray(rollenZeilen)) {
+      var benutzer = null;
+      (benutzerZeilen || []).forEach(function (b) {
+        if (!benutzer && b && b.aktiv === true && normEmail(b.email) === gesucht) benutzer = b;
+      });
+      if (!benutzer) return null;
+      if (benutzer.name) ktx.name = benutzer.name;
+      rollenZeilen.forEach(function (r) {
+        if (!r || r.aktiv !== true || r.benutzer_id !== benutzer.benutzer_id) return;
+        var m = MATRIX[r.rolle];
+        if (!m) return;
+        if (ktx.rollen.indexOf(r.rolle) < 0) ktx.rollen.push(r.rolle);
+        vereinige(ktx.sicht, m.sicht);
+        vereinige(ktx.aktionen, m.aktionen);
+        if (r.rolle === 'Abteilungsleiter' && r.abteilung_id !== null && r.abteilung_id !== undefined && r.abteilung_id !== '') {
+          vereinige(ktx.abteilungen, [Number(r.abteilung_id)]);
+        }
+        if (!ktx.zeilen || ZEILEN_RANG[m.zeilen] > ZEILEN_RANG[ktx.zeilen]) ktx.zeilen = m.zeilen;
+      });
+      return ktx.rollen.length ? ktx : null;
+    }
     (benutzerZeilen || []).forEach(function (z) {
       if (!z || z.aktiv !== true || normEmail(z.email) !== gesucht) return;
       var m = MATRIX[z.rolle];
@@ -154,6 +177,33 @@ var Rechte = (function () {
   }
 
   /**
+   * Zeilensicht nur über die Rollen von ktx, die eine bestimmte Sichtklasse (z. B. 'hochsensibel') besitzen (A-08 / H3).
+   * Verhindert, dass Kassier (alle, ohne hochsensibel) + Abteilungsleiter (abteilung, mit hochsensibel)
+   * hochsensible Daten des gesamten Vereins sieht.
+   */
+  function zeilenSichtFuerSicht(ktx, sichtklasse) {
+    var z = { alle: false, abteilung: false, jugend: false };
+    ((ktx && ktx.rollen) || []).forEach(function (r) {
+      var m = MATRIX[r];
+      if (m && m.sicht.indexOf(sichtklasse) >= 0) z[m.zeilen] = true;
+    });
+    return z;
+  }
+
+  /**
+   * Zeilensicht nur über die Rollen von ktx, die eine bestimmte Aktion besitzen (A-08 / H3).
+   * Verhindert, dass Kassier (alle) + Abteilungsleiter (abteilung) in fremden Abteilungen schreibt.
+   */
+  function zeilenSichtFuerAktion(ktx, aktion) {
+    var z = { alle: false, abteilung: false, jugend: false };
+    ((ktx && ktx.rollen) || []).forEach(function (r) {
+      var m = MATRIX[r];
+      if (m && m.aktionen.indexOf(aktion) >= 0) z[m.zeilen] = true;
+    });
+    return z;
+  }
+
+  /**
    * Mehrfachrollen, bei denen kontext() mehr Rechte ergibt als jede Rolle für sich (Prüfbefund H3 10/2026):
    * Sichtklassen und Zeilensicht werden getrennt vereinigt. Hat eine Rolle die Zeilensicht „alle“ und eine andere
    * eine Sichtklasse, die keiner der „alle“-Rollen zusteht (z. B. Kassier + Abteilungsleiter → hochsensibel),
@@ -161,15 +211,29 @@ var Rechte = (function () {
    * Nur Meldung – die Rechte selbst bleiben unverändert (Änderung braucht Freigabe).
    * Liefert [{ email, rollen, sicht: [zusätzlich vereinsweit sichtbare Klassen], meldung }].
    */
-  function mehrfachrollenWarnungen(benutzerZeilen) {
+  function mehrfachrollenWarnungen(benutzerZeilen, rollenZeilen) {
     var jeEmail = {};
-    (benutzerZeilen || []).forEach(function (z) {
-      if (!z || z.aktiv !== true || !MATRIX[z.rolle]) return;
-      var e = normEmail(z.email);
-      if (!e) return;
-      var x = jeEmail[e] = jeEmail[e] || { email: e, rollen: [], benutzer_id: z.benutzer_id };
-      if (x.rollen.indexOf(z.rolle) < 0) x.rollen.push(z.rolle);
-    });
+    if (Array.isArray(rollenZeilen)) {
+      var nachId = {};
+      (benutzerZeilen || []).forEach(function (b) { if (b && b.aktiv === true) nachId[b.benutzer_id] = b; });
+      rollenZeilen.forEach(function (r) {
+        if (!r || r.aktiv !== true || !MATRIX[r.rolle]) return;
+        var b = nachId[r.benutzer_id];
+        if (!b) return;
+        var e = normEmail(b.email);
+        if (!e) return;
+        var x = jeEmail[e] = jeEmail[e] || { email: e, rollen: [], benutzer_id: b.benutzer_id };
+        if (x.rollen.indexOf(r.rolle) < 0) x.rollen.push(r.rolle);
+      });
+    } else {
+      (benutzerZeilen || []).forEach(function (z) {
+        if (!z || z.aktiv !== true || !MATRIX[z.rolle]) return;
+        var e = normEmail(z.email);
+        if (!e) return;
+        var x = jeEmail[e] = jeEmail[e] || { email: e, rollen: [], benutzer_id: z.benutzer_id };
+        if (x.rollen.indexOf(z.rolle) < 0) x.rollen.push(z.rolle);
+      });
+    }
     var warn = [];
     Object.keys(jeEmail).sort().forEach(function (e) {
       var x = jeEmail[e];
@@ -201,6 +265,8 @@ var Rechte = (function () {
   return {
     ROLLEN: ROLLEN, SICHTKLASSEN: SICHTKLASSEN, AKTIONEN: AKTIONEN, MATRIX: MATRIX,
     kontext: kontext, darf: darf, sichtbareSpalten: sichtbareSpalten, schneide: schneide,
-    erlaubteSchreibfelder: erlaubteSchreibfelder, zeilenSicht: zeilenSicht, mehrfachrollenWarnungen: mehrfachrollenWarnungen
+    erlaubteSchreibfelder: erlaubteSchreibfelder, zeilenSicht: zeilenSicht,
+    zeilenSichtFuerSicht: zeilenSichtFuerSicht, zeilenSichtFuerAktion: zeilenSichtFuerAktion,
+    mehrfachrollenWarnungen: mehrfachrollenWarnungen
   };
 })();

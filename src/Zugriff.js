@@ -16,24 +16,34 @@
  *     das ist die sichere Seite; dann muss die betroffene Trigger-Funktion anders abgesichert werden.
  */
 var Zugriff = (function () {
-  var CACHE_SCHLUESSEL = 'benutzer:v1';
+  var CACHE_SCHLUESSEL = 'benutzer:v2';
   var CACHE_SEKUNDEN = 300;
+  var speicher = null;
 
-  function benutzerZeilen() {
+  function benutzerDaten() {
+    if (speicher) return speicher;
     var cache = null;
     try {
       cache = CacheService.getScriptCache();
       var c = cache;
-      var roh = (typeof Messung !== 'undefined' && Messung.miss ? Messung.miss : function (a, i, f) { return f(); })('cache', { methode: 'get benutzer' }, function () { return c.get(CACHE_SCHLUESSEL); });
-      if (roh) return JSON.parse(roh);
+      var roh = (typeof Cache !== 'undefined' && Cache.rohGet)
+        ? Cache.rohGet(CACHE_SCHLUESSEL, 'get benutzer')
+        : (typeof Messung !== 'undefined' && Messung.miss ? Messung.miss : function (a, i, f) { return f(); })('cache', { methode: 'get benutzer' }, function () { return c.get(CACHE_SCHLUESSEL); });
+      if (roh) { speicher = JSON.parse(roh); return speicher; }
     } catch (e) { cache = null; }
     // Kaltstart: fehlt auch die Snapshot-Basis im Cache, werden deren Tabs im selben batchGet mitgelesen
     // (DB-Vorrat) – so kostet der erste Aufruf nur EINEN Tabellenzugriff.
-    var tabs = (typeof Snapshot !== 'undefined' && Snapshot.mitlesen) ? Snapshot.mitlesen(['Benutzer']) : ['Benutzer'];
-    var zeilen = DB.lese(tabs).Benutzer || [];
-    try { if (cache) cache.put(CACHE_SCHLUESSEL, JSON.stringify(zeilen), CACHE_SEKUNDEN); } catch (e) { /* Cache ist nur Beschleunigung */ }
-    return zeilen;
+    var tabs = (typeof Snapshot !== 'undefined' && Snapshot.mitlesen) ? Snapshot.mitlesen(['Benutzer', 'Benutzerrolle']) : ['Benutzer', 'Benutzerrolle'];
+    var gelesen = DB.lese(tabs);
+    var paket = { benutzer: gelesen.Benutzer || [], rollen: gelesen.Benutzerrolle || [] };
+    var json = JSON.stringify(paket);
+    try { if (cache) cache.put(CACHE_SCHLUESSEL, json, CACHE_SEKUNDEN); } catch (e) { /* Cache ist nur Beschleunigung */ }
+    if (typeof Cache !== 'undefined' && Cache.rohMerke) Cache.rohMerke(CACHE_SCHLUESSEL, json);
+    speicher = paket;
+    return paket;
   }
+
+  function benutzerZeilen() { return benutzerDaten().benutzer; }
 
   function abweisen(email, aktion) {
     try {
@@ -52,13 +62,16 @@ var Zugriff = (function () {
     var email = '';
     try { email = String(Session.getActiveUser().getEmail() || '').trim(); } catch (e) { email = ''; }
     if (!email) throw abweisen('', aktion);
-    var ktx = Rechte.kontext(benutzerZeilen(), email);
+    var d = benutzerDaten();
+    var ktx = Rechte.kontext(d.benutzer, email, d.rollen);
     if (!ktx || !Rechte.darf(ktx, aktion)) throw abweisen(email, aktion);
     return ktx;
   }
 
   /** Benutzer-Cache leeren (nach jeder Änderung am Tab Benutzer). */
   function vergessen() {
+    speicher = null;
+    if (typeof Cache !== 'undefined' && Cache.rohMerke) Cache.rohMerke(CACHE_SCHLUESSEL, null);
     try { CacheService.getScriptCache().remove(CACHE_SCHLUESSEL); } catch (e) { /* nichts zu tun */ }
   }
 
@@ -73,5 +86,5 @@ var Zugriff = (function () {
     return { email: aktiv, rollen: ['Funktionskonto'] };
   }
 
-  return { pruefe: pruefe, vergessen: vergessen, nurFunktionskonto: nurFunktionskonto };
+  return { pruefe: pruefe, benutzer: benutzerZeilen, benutzerDaten: benutzerDaten, vergessen: vergessen, nurFunktionskonto: nurFunktionskonto };
 })();

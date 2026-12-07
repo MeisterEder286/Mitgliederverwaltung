@@ -18,13 +18,24 @@ async function breiteOk(ui) {
 /** Synthetischer Verein, in dem ein Kind sicher 2027 aus der Familie fällt (Geburtsdatum auf 2008-05-10 gesetzt). */
 function vereinMitAusscheider() {
   const tabs = erzeugeVerein({ seed: 1, mitglieder: 300 }).tabs;
-  const m = tabs.Mitglied, k = m[0];
-  const gemeinschaft = {};
-  m.slice(1).forEach(z => { const g = z[k.indexOf('beitragsgemeinschaft_id')]; if (g) (gemeinschaft[g] = gemeinschaft[g] || []).push(z); });
-  const familie = Object.values(gemeinschaft).find(l => l.length >= 3);
-  const kind = familie.slice().sort((a, b) => b[k.indexOf('geburtsdatum')] - a[k.indexOf('geburtsdatum')])[0];
-  kind[k.indexOf('geburtsdatum')] = isoZuSerial('2008-05-10');
-  return { tabs, kindId: kind[k.indexOf('mitglied_id')] };
+  const m = tabs.Mitglied, km = m[0];
+  const ba = tabs.Beitragsart, kba = ba[0];
+  const bv = tabs.Beitragsverhaeltnis, kbv = bv[0];
+  const bz = tabs.Beitragszuordnung, kbz = bz[0];
+  const famArten = new Set(ba.slice(1).filter(z => z[kba.indexOf('typ')] === 'familie').map(z => z[kba.indexOf('beitragsart_id')]));
+  const aktivFamV = new Set(bv.slice(1).filter(z => famArten.has(z[kbv.indexOf('beitragsart_id')]) && !z[kbv.indexOf('gueltig_bis')]).map(z => z[kbv.indexOf('verhaeltnis_id')]));
+  const mById = new Map(m.slice(1).map(z => [z[km.indexOf('mitglied_id')], z]));
+  const jeV = {};
+  bz.slice(1).forEach(z => {
+    const vid = z[kbz.indexOf('verhaeltnis_id')];
+    if (!aktivFamV.has(vid) || z[kbz.indexOf('gueltig_bis')]) return;
+    const pers = mById.get(z[kbz.indexOf('mitglied_id')]);
+    if (pers && pers[km.indexOf('status')] === 'aktiv') (jeV[vid] = jeV[vid] || []).push(pers);
+  });
+  const familie = Object.values(jeV).find(l => l.length >= 3);
+  const kind = familie.slice().sort((a, b) => b[km.indexOf('geburtsdatum')] - a[km.indexOf('geburtsdatum')])[0];
+  kind[km.indexOf('geburtsdatum')] = isoZuSerial('2008-05-10');
+  return { tabs, kindId: kind[km.indexOf('mitglied_id')] };
 }
 
 test('Familien: Übersicht, Ausscheider umstellen, Ausbildung, Prognose (Mitgliederverwalter, 360 px)', async () => {
@@ -37,15 +48,19 @@ test('Familien: Übersicht, Ausscheider umstellen, Ausbildung, Prognose (Mitglie
     await ui.page.getByRole('tab', { name: 'Fallen heraus' }).click();
     await ui.page.waitForSelector('text=Auf Einzelbeitrag umstellen');
     await breiteOk(ui);
-    const vorher = ui.objekte('Mitglied').find(m => m.mitglied_id === kindId);
-    assert.ok(vorher.beitragsgemeinschaft_id, 'Kind ist in der Familie');
+    const vorherZ = ui.objekte('Beitragszuordnung').find(z => z.mitglied_id === kindId && !z.gueltig_bis);
+    const vorherV = vorherZ && ui.objekte('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === vorherZ.verhaeltnis_id);
+    assert.ok(vorherZ && vorherV, 'Kind ist in einem aktiven Familien-Beitragsverhältnis');
     await ui.page.locator('button', { hasText: 'Auf Einzelbeitrag umstellen' }).click();
     await ui.page.locator('dialog button', { hasText: 'Umstellen' }).click();
     await ui.page.waitForSelector('.meldung:not([hidden])');
-    const nachher = ui.objekte('Mitglied').find(m => m.mitglied_id === kindId);
-    assert.strictEqual(nachher.beitragsgemeinschaft_id, '', 'aus der Gemeinschaft genommen');
-    assert.ok(nachher.beitragsart_id, 'Einzelbeitrag gesetzt');
-    assert.strictEqual(nachher.beitragskonto_id, vorher.beitragskonto_id, 'gleiches Konto');
+    const altZ = ui.objekte('Beitragszuordnung').find(z => z.zuordnung_id === vorherZ.zuordnung_id);
+    assert.ok(altZ && altZ.gueltig_bis, 'alte Familienzuordnung beendet');
+    const neuZ = ui.objekte('Beitragszuordnung').find(z => z.mitglied_id === kindId && z.zuordnung_id !== vorherZ.zuordnung_id && !z.gueltig_bis);
+    assert.ok(neuZ && neuZ.rolle === 'einzel', 'neue Einzelzuordnung angelegt');
+    const nachherV = ui.objekte('Beitragsverhaeltnis').find(v => v.verhaeltnis_id === neuZ.verhaeltnis_id);
+    assert.ok(nachherV && nachherV.beitragsart_id, 'Einzelbeitrag gesetzt');
+    assert.strictEqual(nachherV.beitragskonto_id, vorherV.beitragskonto_id, 'gleiches Konto');
     await ui.page.getByRole('tab', { name: 'Ausbildung/Studium' }).click();
     await ui.page.waitForSelector('text=mit Ausbildung/Studium');
     await ui.page.getByRole('tab', { name: 'Prognose' }).click();
@@ -75,37 +90,19 @@ test('Familien → Abweichungen: Regeln, Kind über der Altersgrenze gemeldet; R
   } finally { await ui.schliessen(); }
 });
 
-test('Familien → Abweichungen → Regeln zuordnen: Vorschläge prüfen und als Sammelaktion speichern', async () => {
-  const tabs = erzeugeVerein({ seed: 1, mitglieder: 300 }).tabs;
-  const sp = tabs.Beitragsgemeinschaft[0].indexOf('beitragsart_id');
-  tabs.Beitragsgemeinschaft.slice(1).forEach(z => { z[sp] = ''; });   // Bestand vor der Einführung der Regeln
-  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', tabs });
-  const p = ui.page;
-  try {
-    await ui.oeffne('familien');
-    await p.getByRole('tab', { name: 'Abweichungen' }).click();
-    await p.waitForSelector('text=noch keine Regel');
-    await p.locator('button', { hasText: 'Regeln zuordnen' }).click();
-    await p.waitForSelector('.fam-zuordnung');
-    const anzahl = await p.locator('.fam-zuordnung').count();
-    assert.ok(anzahl > 0);
-    await breiteOk(ui);
-    await p.locator('#fam-alle').check();
-    await p.locator('button', { hasText: 'Ausgewählte zuordnen' }).click();
-    await p.waitForSelector('text=Eingestellte Regeln');
-    const ohne = ui.objekte('Beitragsgemeinschaft').filter(g => g.aktiv === true && !g.beitragsart_id);
-    const aktiveGem = new Set(ui.objekte('Mitglied').filter(m => m.status === 'aktiv' && m.beitragsgemeinschaft_id).map(m => m.beitragsgemeinschaft_id));
-    assert.strictEqual(ohne.filter(g => aktiveGem.has(g.beitragsgemeinschaft_id)).length, 0, 'alle aktiven Gemeinschaften haben eine Regel');
-    assert.strictEqual(await p.locator('text=noch keine Regel').count(), 0);
-    assert.deepStrictEqual(ui.fehler, []);
-  } finally { await ui.schliessen(); }
-});
-
 test('Mitglied-Detail: Reiter „Zahlungen“ mit Historie und Ausbildung erfassen; Konto-Detail mit Zahlungshistorie', async () => {
   const { tabs } = vereinMitAusscheider();
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', tabs });
   try {
-    const m = ui.objekte('Mitglied').find(x => x.beitragsgemeinschaft_id && x.beitragskonto_id);
+    const kombiArten = new Set(ui.objekte('Beitragsart').filter(a => a.typ === 'familie' || a.typ === 'ehegatten').map(a => a.beitragsart_id));
+    const vMap = new Map(ui.objekte('Beitragsverhaeltnis').map(v => [v.verhaeltnis_id, v]));
+    const z = ui.objekte('Beitragszuordnung').find(x => {
+      if (x.gueltig_bis) return false;
+      const v = vMap.get(x.verhaeltnis_id);
+      return v && !v.gueltig_bis && v.beitragskonto_id && kombiArten.has(v.beitragsart_id);
+    });
+    const m = ui.objekte('Mitglied').find(x => x.mitglied_id === z.mitglied_id);
+    const kontoId = vMap.get(z.verhaeltnis_id).beitragskonto_id;
     await ui.page.evaluate(id => App.zeige('mitglied', { id: id, reiter: 'zahlungen' }), m.mitglied_id);
     await ui.page.waitForSelector('text=Ein Klick auf ein Jahr');
     // eine Jahrestabelle, Einzelposten je Jahr aufklappbar
@@ -126,7 +123,7 @@ test('Mitglied-Detail: Reiter „Zahlungen“ mit Historie und Ausbildung erfass
     const neu = ui.objekte('Mitglied').find(x => x.mitglied_id === m.mitglied_id);
     assert.strictEqual(neu.ausbildung_art, 'Studium');
     // Konto-Detail
-    await ui.page.evaluate(id => App.daten.lade('finanzen').then(() => App.zeige('konto', { id: id })), m.beitragskonto_id);
+    await ui.page.evaluate(id => App.daten.lade('finanzen').then(() => App.zeige('konto', { id: id })), kontoId);
     await ui.page.waitForSelector('text=Zahlungshistorie (alle Jahre)');
     await ui.page.locator('button', { hasText: /^Anzeigen$/ }).click();
     await ui.page.waitForFunction(() => Array.from(document.querySelectorAll('th')).some(t => /Gebühren/.test(t.textContent)));

@@ -137,19 +137,16 @@ test('Schreiben: Felder je nach Vorlage, Aktionsleiste über der Empfängerliste
   } finally { await ui.schliessen(); }
 });
 
-test('Familien: Stichtag in Übersicht und Abweichungen wählbar; ohne Regeln kein Zählen als Abweichung', async () => {
+test('Familien: Stichtag in Übersicht und Abweichungen wählbar; Hinweis wenn keine Kombi-Regeln eingestellt', async () => {
   const tabs = verein();
-  const iArt = tabs.Beitragsart[0].indexOf('als_gemeinschaft');
-  tabs.Beitragsart.slice(1).forEach(z => { z[iArt] = ''; });
-  const iG = tabs.Beitragsgemeinschaft[0].indexOf('beitragsart_id');
-  tabs.Beitragsgemeinschaft.slice(1).forEach(z => { z[iG] = ''; });
+  const iTyp = tabs.Beitragsart[0].indexOf('typ');
+  tabs.Beitragsart.slice(1).forEach(z => { z[iTyp] = 'einzel'; });
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280, tabs });
   const p = ui.page;
   try {
     await ui.oeffne('familien', { reiter: 'abweichungen' });
     await ui.ruhig();
-    await p.getByText(/Erst Regeln einstellen/).waitFor();
-    assert.strictEqual(await p.locator('.kachel', { hasText: 'ohne zugeordnete Regel' }).count(), 0);
+    await p.getByText('Noch keine Regeln eingestellt.').waitFor();
     await p.getByLabel('Jahr (Stichtag der Prüfung)').selectOption('2027');
     await p.getByText(/Alter gerechnet zum 01\.01\.2027/).waitFor();
     await p.getByRole('tab', { name: 'Übersicht' }).click();

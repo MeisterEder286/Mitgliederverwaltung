@@ -26,7 +26,7 @@ BEISPIEL = os.path.join(WURZEL, 'test', 'daten', 'beispiel')
 ID_SPALTE = {}  # wird aus dem Feldkatalog (pflicht == PK) gefüllt
 
 TAB_KLASSE = {   # Standard-Sichtklasse je Tab, Einzelfelder unten
-    'Beitragskonto': 'finanz', 'Sollstellung': 'finanz', 'Beitragsgemeinschaft': 'finanz',
+    'Beitragskonto': 'finanz', 'Sollstellung': 'finanz', 'Beitragsverhaeltnis': 'finanz', 'Beitragszuordnung': 'finanz',
     'Qualifikation': 'hochsensibel',
     'Benutzer': 'verwaltung', 'Betroffenenanfrage': 'verwaltung', 'Aufbewahrungsfrist': 'verwaltung',
     'Aufnahmeantrag': 'verwaltung', '_Konfig': 'verwaltung', '_Protokoll': 'verwaltung', '_Messung': 'verwaltung',
@@ -37,7 +37,6 @@ FELD_KLASSE = {
         'kontakt': ['strasse', 'hausnummer', 'plz', 'ort', 'land', 'geburtsdatum', 'geschlecht', 'telefon',
                     'handy', 'email', 'versandart', 'adresse_ungueltig', 'adresse_ungueltig_am',
                     'vertreter_mitglied_id', 'vertreter_name', 'vertreter_kontakt', 'bemerkung'],
-        'finanz': ['beitragsart_id', 'beitragskonto_id', 'beitragsgemeinschaft_id'],
         'verwaltung': ['verarbeitung_eingeschraenkt', 'sperre_grund', 'loeschbar_ab', 'anonymisiert', 'anonymisiert_am'],
     },
     'Aufnahmeantrag': {'finanz': ['kontoinhaber_name', 'zahlweg_wunsch']},

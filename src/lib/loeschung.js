@@ -27,6 +27,7 @@
 var Loeschung = (function () {
 
   function liste(daten, tab) { return (daten && daten[tab]) || []; }
+  function laeuft(von, bis, tag) { return (!von || von <= tag) && (!bis || bis >= tag); }
   function deDatum(iso) { return iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4) : ''; }
   function betrifft(frist, tab) {
     return String(frist.betrifft_tab || '').split(/[,;]/).map(function (s) { return s.trim(); }).indexOf(tab) >= 0;
@@ -35,23 +36,31 @@ var Loeschung = (function () {
 
   function zeitraeume(daten, id) { return Mitgliedschaft.zeitraeumeVon(id, liste(daten, 'Mitgliedschaftszeitraum')); }
 
-  /** Konten, die die Person betreffen: eigenes Beitragskonto und Konten, deren Inhaber sie ist. */
   /**
-   * Archivierte Aufnahmeanträge einer Person: übernommen (mitglied_id) oder über den Mitgliedschaftszeitraum verknüpft.
-   * Nicht: Anträge, die nur als mögliche Dublette auf die Person zeigen (dublette_mitglied_id) – das sind die Daten
-   * einer ANDEREN Person.
+   * Archivierte Aufnahmeanträge einer Person: einseitig über Mitgliedschaftszeitraum.aufnahmeantrag_id verknüpft
+   * (1:n – auch bei Familienanträgen). Nicht: Anträge, die nur als mögliche Dublette auf die Person zeigen
+   * (dublette_mitglied_id) – das sind die Daten einer ANDEREN Person.
    */
   function antraegeVon(mitgliedId, daten) {
     var ueberZeitraum = {};
     liste(daten, 'Mitgliedschaftszeitraum').forEach(function (z) {
       if (z.mitglied_id === mitgliedId && z.aufnahmeantrag_id) ueberZeitraum[z.aufnahmeantrag_id] = true;
     });
-    return liste(daten, 'Aufnahmeantrag').filter(function (a) { return a.mitglied_id === mitgliedId || ueberZeitraum[a.antrag_id]; });
+    return liste(daten, 'Aufnahmeantrag').filter(function (a) { return !!ueberZeitraum[a.antrag_id]; });
   }
 
+  /** Konten, die die Person betreffen: über Beitragszuordnung/Beitragsverhältnis zugeordnete Konten und Konten, deren Inhaber sie ist. */
   function kontenVon(mitglied, daten) {
+    var vid = {};
+    liste(daten, 'Beitragszuordnung').forEach(function (z) {
+      if (z.mitglied_id === mitglied.mitglied_id) vid[z.verhaeltnis_id] = true;
+    });
+    var kid = {};
+    liste(daten, 'Beitragsverhaeltnis').forEach(function (v) {
+      if (vid[v.verhaeltnis_id] && v.beitragskonto_id) kid[v.beitragskonto_id] = true;
+    });
     return liste(daten, 'Beitragskonto').filter(function (k) {
-      return k.beitragskonto_id === mitglied.beitragskonto_id || k.kontoinhaber_mitglied_id === mitglied.mitglied_id;
+      return kid[k.beitragskonto_id] || k.kontoinhaber_mitglied_id === mitglied.mitglied_id;
     });
   }
 
@@ -163,8 +172,15 @@ var Loeschung = (function () {
     if (mandatsfrist) {
       var aktiveKonten = {};
       var zrAlle = liste(daten, 'Mitgliedschaftszeitraum');
-      liste(daten, 'Mitglied').forEach(function (m) {
-        if (m.beitragskonto_id && Mitgliedschaft.status(m, Mitgliedschaft.zeitraeumeVon(m.mitglied_id, zrAlle), heute) === 'aktiv') aktiveKonten[m.beitragskonto_id] = true;
+      var mNachId = {};
+      liste(daten, 'Mitglied').forEach(function (m) { mNachId[m.mitglied_id] = m; });
+      var vNachId = {};
+      liste(daten, 'Beitragsverhaeltnis').forEach(function (v) { vNachId[v.verhaeltnis_id] = v; });
+      liste(daten, 'Beitragszuordnung').forEach(function (z) {
+        var v = vNachId[z.verhaeltnis_id];
+        if (!v || !v.beitragskonto_id || !laeuft(v.gueltig_von, v.gueltig_bis, heute) || !laeuft(z.gueltig_von, z.gueltig_bis, heute)) return;
+        var m = mNachId[z.mitglied_id];
+        if (m && Mitgliedschaft.status(m, Mitgliedschaft.zeitraeumeVon(m.mitglied_id, zrAlle), heute) === 'aktiv') aktiveKonten[v.beitragskonto_id] = true;
       });
       liste(daten, 'Beitragskonto').forEach(function (konto) {
         if (aktiveKonten[konto.beitragskonto_id] || (!konto.iban && !konto.mandatsreferenz)) return;
@@ -228,8 +244,15 @@ var Loeschung = (function () {
     // Interne Notizen zur Person: vollständig entfernen (Freitext, kein Nachweiszweck)
     liste(daten, 'Notiz').forEach(function (n) { if (n.mitglied_id === id) entferne('Notiz', n.notiz_id); });
     // Archivierte Aufnahmeanträge: vollständiger Personenbezug (Anschrift, Geburtsdatum, Kontakt), Nachweiszweck
-    // entfällt mit den entfernten Zeiträumen → entfernen (vor den Zeiträumen ermittelt, die auf sie verweisen)
-    antraegeVon(id, daten).forEach(function (a) { entferne('Aufnahmeantrag', a.antrag_id); });
+    // entfällt mit den entfernten Zeiträumen → nur entfernen, wenn keine andere Person (z. B. Familienantrag)
+    // über Mitgliedschaftszeitraum.aufnahmeantrag_id noch auf denselben Antrag verweist.
+    var fremdReferenziert = {};
+    liste(daten, 'Mitgliedschaftszeitraum').forEach(function (z) {
+      if (z.mitglied_id !== id && z.aufnahmeantrag_id) fremdReferenziert[z.aufnahmeantrag_id] = true;
+    });
+    antraegeVon(id, daten).forEach(function (a) {
+      if (!fremdReferenziert[a.antrag_id]) entferne('Aufnahmeantrag', a.antrag_id);
+    });
     // Anschreiben: Datum/Anlass bleiben als Nachweis, Inhalt und Anschrift werden geleert
     liste(daten, 'Anschreiben').forEach(function (a) {
       if (a.mitglied_id === id) aendere('Anschreiben', a.anschreiben_id, { inhalt: null, empfaenger: null, email_an: null, betreff: 'Schreiben (anonymisiert)', dokument_link: null, bemerkung: null });
@@ -255,13 +278,38 @@ var Loeschung = (function () {
       else entferne('Ehrung', e.ehrung_id);
     });
 
-    // Konten: Inhaber-Daten leeren, solange kein anderes aktives Mitglied darauf zahlt
+    // Konten & Beitragszuordnungen: Zuordnungen entfernen, Inhaber-Daten leeren solange kein anderes aktives Mitglied darauf zahlt
     var zrAlle = liste(daten, 'Mitgliedschaftszeitraum');
+    var mNachId = {};
+    liste(daten, 'Mitglied').forEach(function (x) { mNachId[x.mitglied_id] = x; });
+    var vJeKonto = {};
+    liste(daten, 'Beitragsverhaeltnis').forEach(function (v) {
+      if (v.beitragskonto_id) (vJeKonto[v.beitragskonto_id] = vJeKonto[v.beitragskonto_id] || []).push(v);
+    });
+    var zJeVerh = {};
+    var eigeneVerh = {};
+    liste(daten, 'Beitragszuordnung').forEach(function (z) {
+      (zJeVerh[z.verhaeltnis_id] = zJeVerh[z.verhaeltnis_id] || []).push(z);
+      if (z.mitglied_id === id) {
+        entferne('Beitragszuordnung', z.zuordnung_id);
+        eigeneVerh[z.verhaeltnis_id] = true;
+      }
+    });
+    Object.keys(eigeneVerh).forEach(function (vid) {
+      var rest = (zJeVerh[vid] || []).filter(function (z) { return z.mitglied_id !== id; });
+      if (!rest.length) aendere('Beitragsverhaeltnis', Number(vid), { bezeichnung: null, bemerkung: null, gueltig_bis: heute });
+    });
     kontenVon(mitglied, daten).forEach(function (k) {
-      var andere = liste(daten, 'Mitglied').filter(function (x) {
-        return x.mitglied_id !== id && x.beitragskonto_id === k.beitragskonto_id &&
-          Mitgliedschaft.status(x, Mitgliedschaft.zeitraeumeVon(x.mitglied_id, zrAlle), heute) === 'aktiv';
+      var andereIds = {};
+      (vJeKonto[k.beitragskonto_id] || []).forEach(function (v) {
+        if (!laeuft(v.gueltig_von, v.gueltig_bis, heute)) return;
+        (zJeVerh[v.verhaeltnis_id] || []).forEach(function (z) {
+          if (z.mitglied_id === id || !laeuft(z.gueltig_von, z.gueltig_bis, heute)) return;
+          var x = mNachId[z.mitglied_id];
+          if (x && Mitgliedschaft.status(x, Mitgliedschaft.zeitraeumeVon(x.mitglied_id, zrAlle), heute) === 'aktiv') andereIds[x.mitglied_id] = true;
+        });
       });
+      var andere = Object.keys(andereIds);
       if (andere.length) {
         plan.hinweise.push('Konto ' + k.beitragskonto_id + ' trägt noch ' + andere.length + ' aktive(s) Mitglied(er) – erst neuen Zahler zuordnen, Konto bleibt unverändert.');
         return;
@@ -280,8 +328,12 @@ var Loeschung = (function () {
     liste(daten, 'Betroffenenanfrage').forEach(function (a) {
       if (a.mitglied_id === id && a.name_bei_eingang) aendere('Betroffenenanfrage', a.anfrage_id, { name_bei_eingang: null });
     });
+    var geleerteKonten = {};
+    (plan.aenderungen.Beitragskonto || []).forEach(function (k) { geleerteKonten[String(k.id)] = true; });
     var prot = liste(daten, '_Protokoll').filter(function (p) {
-      return p.tabelle === 'Mitglied' && String(p.datensatz_id) === String(id) && (p.alt_wert || p.neu_wert);
+      if (!p.alt_wert && !p.neu_wert) return false;
+      if (p.tabelle === 'Mitglied' && String(p.datensatz_id) === String(id)) return true;
+      return p.tabelle === 'Beitragskonto' && !!geleerteKonten[String(p.datensatz_id)];
     }).map(function (p) { return p.protokoll_id; });
     plan.protokoll_bereinigen = prot;   // alt_wert/neu_wert leeren, bereinigt_am = heute
     return plan;
@@ -341,7 +393,7 @@ var Loeschung = (function () {
       abteilung_id: nach('Abteilung', 'abteilung_id', 'bezeichnung'),
       funktionsart_id: nach('Funktionsart', 'funktionsart_id', 'bezeichnung'),
       beitragsart_id: nach('Beitragsart', 'beitragsart_id', 'bezeichnung'),
-      beitragsgemeinschaft_id: nach('Beitragsgemeinschaft', 'beitragsgemeinschaft_id', 'bezeichnung'),
+      verhaeltnis_id: nach('Beitragsverhaeltnis', 'verhaeltnis_id', 'bezeichnung'),
       ehrungsregel_id: nach('Ehrungsregel', 'ehrungsregel_id', 'bezeichnung'),
       qualifikationsart_id: nach('Qualifikationsart', 'qualifikationsart_id', 'bezeichnung')
     };
@@ -350,11 +402,17 @@ var Loeschung = (function () {
     var konten = kontenVon(m, daten);
     var kontoIds = konten.map(function (k) { return k.beitragskonto_id; });
     function von(tab) { return liste(daten, tab).filter(function (r) { return r.mitglied_id === mitgliedId; }); }
+    var zuordnungen = von('Beitragszuordnung');
+    var verhIds = {};
+    zuordnungen.forEach(function (z) { verhIds[z.verhaeltnis_id] = true; });
+    var verhaeltnisse = liste(daten, 'Beitragsverhaeltnis').filter(function (v) { return verhIds[v.verhaeltnis_id]; });
     var abschnitte = [
       { titel: 'Stammdaten und Kontakt', eintraege: [lesbar('Mitglied', m, aufloesen)] },
       { titel: 'Mitgliedschaftszeiträume', eintraege: von('Mitgliedschaftszeitraum').map(function (r) { return lesbar('Mitgliedschaftszeitraum', r, aufloesen); }) },
       { titel: 'Abteilungen', eintraege: von('Abteilungszugehoerigkeit').map(function (r) { return lesbar('Abteilungszugehoerigkeit', r, aufloesen); }) },
       { titel: 'Ämter und Tätigkeiten', eintraege: von('Funktion').map(function (r) { return lesbar('Funktion', r, aufloesen); }) },
+      { titel: 'Beitragsverhältnisse', eintraege: verhaeltnisse.map(function (r) { return lesbar('Beitragsverhaeltnis', r, aufloesen); })
+        .concat(zuordnungen.map(function (r) { return lesbar('Beitragszuordnung', r, aufloesen); })) },
       { titel: 'Beitragskonto und Bankverbindung', eintraege: konten.map(function (r) { return lesbar('Beitragskonto', r, aufloesen); }) },
       { titel: 'Beitragsbuchungen', eintraege: liste(daten, 'Sollstellung').filter(function (s) { return kontoIds.indexOf(s.beitragskonto_id) >= 0; })
         .map(function (r) { return lesbar('Sollstellung', r, aufloesen); }) },

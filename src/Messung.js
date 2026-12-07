@@ -166,7 +166,12 @@ var Messung = (function () {
   }
 
   function maxPuffer() {
-    try { return Number(Konfig.wert('messung_puffer_max')) || 500; } catch (e) { return 500; }
+    try {
+      var roh = Konfig.wert('messung_puffer_max');
+      if (roh === null || roh === undefined || roh === '') return 500;
+      var n = Number(roh);
+      return isFinite(n) && n >= 0 ? Math.floor(n) : 500;
+    } catch (e) { return 500; }
   }
 
   function lesePuffer() {
@@ -182,8 +187,9 @@ var Messung = (function () {
 
   function puffere(neue) {
     if (!neue.length) return;
-    var liste = lesePuffer().concat(neue);
     var max = maxPuffer();
+    if (max <= 0) return;
+    var liste = lesePuffer().concat(neue);
     if (liste.length > max) liste = liste.slice(liste.length - max); // ältestes fliegt raus
     speicherePuffer(liste);
   }
