@@ -77,6 +77,7 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
   „Vorabinformation erstellen“ (Vorlage „Beitragsänderung“ mit `{{beitrag_bisher}}`/`{{beitrag_neu}}`). Frühere Jahre
   rechnen weiter mit dem alten Betrag. Nur möglich, solange es für das Jahr noch keine Sollstellungen gibt.
 - **Sollstellungen:** einmal im Jahr „Probelauf“ → „Anlegen“.
+- **Vor dem Einzug:** Finanzen → Klärliste; Fehler beheben und Warnungen prüfen, bevor der SEPA-Lauf gestartet wird.
 - **SEPA-Lauf:** Probelauf prüfen (Ausschlüsse mit Grund) → „XML erzeugen“ → Datei im Online-Banking hochladen.
   Danach „alle als bezahlt buchen“; Rücklastschriften einzeln mit Grund erfassen (Gebühr automatisch).
   Mit Vier-Augen-Prinzip gilt die Freigabe nur für genau den geprüften Probelauf und nur für eine Datei – ändert sich

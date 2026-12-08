@@ -109,6 +109,18 @@ test('Finanzen: Rechnungen und Tarifwechsel beginnen ohne Haken, Knopf zeigt die
   } finally { await ui.schliessen(); }
 });
 
+test('Finanzen: Klärliste steht im Ablauf vor dem SEPA-Lauf', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280 });
+  const p = ui.page;
+  try {
+    await ui.oeffne('finanzen');
+    const reiter = await p.locator('#inhalt .reiter button').allTextContents();
+    assert.ok(reiter.indexOf('Sollstellungen') < reiter.indexOf('Klärliste'));
+    assert.ok(reiter.indexOf('Klärliste') < reiter.indexOf('SEPA-Lauf'));
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
 test('Schreiben: Felder je nach Vorlage, Aktionsleiste über der Empfängerliste, Jahrgang', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 1280, tabs: verein() });
   const p = ui.page;
