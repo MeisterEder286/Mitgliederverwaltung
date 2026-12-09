@@ -24,8 +24,12 @@ Schritt für Schritt für den Eigentümer des Funktionskontos. Alle Schritte im 
    Datei → Einstellungen die Zeitzone des Skripts (`Europe/Berlin`) einstellen.
 7. **Startbelegung prüfen:** In den Tabs `Beitragsart`, `Ehrungsregel`, `Funktionsart`, `Qualifikationsart`,
    `Aufbewahrungsfrist`, `_Konfig` alle mit BEISPIEL/PRÜFEN markierten Werte anpassen.
-8. **Benutzer:** Im Tab `Benutzer` je Rollenzuweisung eine Zeile (E-Mail, Rolle, bei Abteilungsleitern
-   `abteilung_id`, `aktiv = ja`). Wer zwei Rollen hat, bekommt zwei Zeilen.
+8. **Benutzer:** Im Tab `Benutzer` je Google-Konto **eine** Zeile (`benutzer_id`, E-Mail, Name, `aktiv = ja`).
+   Die Rollen stehen im Tab `Benutzerrolle`: je Rolle eine Zeile (`benutzerrolle_id`, `benutzer_id` aus `Benutzer`,
+   `rolle`, bei Abteilungsleitern `abteilung_id`, `aktiv = ja`). Wer zwei Rollen hat, bekommt zwei Zeilen in
+   `Benutzerrolle`. Ohne aktive Rolle kein Zugang; `Benutzer.aktiv = nein` sperrt sofort alle Rollen. Danach in
+   `_Konfig` die Zähler `next_id_Benutzer` und `next_id_Benutzerrolle` auf die nächste freie Nummer setzen. Weitere
+   Benutzer später in der WebApp unter **Verwaltung** (Benutzer und Rollen) anlegen.
 9. **Trigger:** Im Editor `triggerEinrichten` ausführen. Es entfernt vorhandene Trigger derselben Funktionen und legt an:
    - `messungSchreiben` – stündlich: gepufferte Messwerte nach `_Messung`
    - `wartungNachts` – täglich gegen 02:00 (Europe/Berlin): Status-Cache nachziehen, FZ-Fristen, Löschbarkeit
@@ -58,6 +62,12 @@ Schritt für Schritt für den Eigentümer des Funktionskontos. Alle Schritte im 
   `ausbildung_bis_alter` und `Beitragsgemeinschaft.beitragsart_id` – danach bei Familien-/Ehegattenbeitrag in den
   Beitragsarten die Regeln eintragen und in Finanzen → Gemeinschaften jeder Gemeinschaft ihren Tarif zuordnen)
   im Editor `setup` ausführen – legt Fehlendes an und füllt neue Stammdaten-Tabs, ändert nichts Bestehendes.
+- **12/2026 – neues Beitrags- und Rollenmodell (nicht durch `setup` übertragbar):** `Beitragsgemeinschaft` entfällt,
+  ersetzt durch `Beitragsverhaeltnis` und `Beitragszuordnung`; `Beitragsart.als_gemeinschaft` heißt jetzt `typ`
+  (`einzel`/`ehegatten`/`familie`); die Rollen wandern aus `Benutzer` in den neuen Tab `Benutzerrolle`. `setup` legt
+  nur die neuen Tabs und Spalten an und überträgt keine Altdaten – mit einer Tabelle im alten Stand hat danach niemand
+  mehr eine Rolle. **Testumgebung:** neue, leere TEST-Tabelle anlegen, `DB_ID` umstellen, `setup`, Benutzer nach
+  Schritt 8 eintragen, Testdaten neu erzeugen (`npm run testdaten`) und einspielen.
 - Datenmodell ändern: CSV in `docs/daten/` anpassen → `npm run schema` → `npm run push` → `setup` ausführen
   (hängt neue Spalten hinten an, löscht nie etwas).
 
@@ -85,8 +95,8 @@ Deployment. Änderungen immer zuerst dort.
    die Datei auswählen, „Einspielen“ bestätigen. Der Browser schickt die Zeilen in Blöcken, danach werden die Zähler in
    `_Konfig` gesetzt und der Snapshot neu gebaut (1–3 Minuten).
 
-Ersetzt werden Mitglieder, Zeiträume, Abteilungszugehörigkeiten, Funktionen, Konten, Gemeinschaften, Sollstellungen
-mehrerer Jahre, Qualifikationen, Ehrungen und Einwilligungen. **Benutzer**, Stammdaten (aus `setup`), übrige
+Ersetzt werden Mitglieder, Zeiträume, Abteilungszugehörigkeiten, Funktionen, Konten, Beitragsverhältnisse und -zuordnungen, Sollstellungen
+mehrerer Jahre, Qualifikationen, Ehrungen und Einwilligungen. **Benutzer** und **Benutzerrolle**, Stammdaten (aus `setup`), übrige
 Einstellungen, Protokoll, Vorlagen und Dokumente bleiben. Spalten werden nach Namen zugeordnet. Die Reihenfolge in der
 Tabelle ist also egal (bei älteren Tabellen hängt `setup` neue Spalten hinten an). Fehlt eine Spalte, wird nichts
 geändert, dann `setup` ausführen bzw. Export und WebApp auf denselben Stand bringen.
@@ -96,9 +106,9 @@ Bricht das Einspielen mittendrin ab, einfach neu starten. Vor E-Mail-Tests `mail
 `LIESMICH.txt`. Je Tab alle Zeilen unter der Kopfzeile löschen, Inhalt ab Zeile 2 in A2 mit **Strg+Umschalt+V**
 einfügen (Gebietsschema Deutschland). Das klappt nur, wenn die Spaltenreihenfolge der Tabelle der Kopfzeile der `.tsv`
 entspricht; bei älteren Tabellen mit hinten angehängten Spalten den Weg über die WebApp nehmen. Werte aus `konfig_werte.txt` in `_Konfig` eintragen, dann „Snapshot neu
-aufbauen“. Mit `--benutzer adresse@example.org` entsteht zusätzlich `Benutzer.tsv` (Mitgliederverwalter). Die
-erfundenen Benutzerkonten des Generators werden nie exportiert, und beim Einspielen über die WebApp bleibt der Tab
-Benutzer immer unberührt.
+aufbauen“. Mit `--benutzer adresse@example.org` entstehen zusätzlich `Benutzer.tsv` und `Benutzerrolle.tsv` (Mitgliederverwalter). Die
+erfundenen Benutzerkonten des Generators werden nie exportiert, und beim Einspielen über die WebApp bleiben die Tabs
+Benutzer und Benutzerrolle immer unberührt.
 Alternativ testet `tools/daten16-synthetisch.js` → `tools/migration-lokal.js` den Migrationsweg (`docs/MIGRATION.md`).
 
 ## 4. Messwerte
