@@ -31,6 +31,20 @@ var Korrespondenz = (function () {
   function feldfehler(liste) { if (liste.length) throw Fehler.fachlich('Bitte Eingaben prüfen.', liste); }
   function nachId(liste, feld) { var m = {}; (liste || []).forEach(function (z) { m[z[feld]] = z; }); return m; }
 
+  var JUGEND_ZUSATZ = /jun|jugend/i;
+
+  /**
+   * Welche der laufenden Abteilungsleiter-Funktionen einer Abteilung nennt der Brief als Ansprechpartner?
+   * Ein Leiter → dieser. Mehrere (z. B. Fußball „Senioren“ und „Junioren“ im Feld Zusatz): für Jugendliche die mit
+   * Zusatz „Junioren“/„Jugend“, für Erwachsene die übrigen. Ist das nicht eindeutig (Alter unbekannt, kein passender
+   * Zusatz), werden alle genannt – lieber zwei Namen als zufällig den falschen.
+   */
+  function waehleAbteilungsleiter(leiter, jugend) {
+    if (leiter.length <= 1 || jugend === null || jugend === undefined) return leiter;
+    var passend = leiter.filter(function (f) { return JUGEND_ZUSATZ.test(String(f.zusatz || '')) === jugend; });
+    return passend.length ? passend : leiter;
+  }
+
   function basis() { return Snapshot.basis(); }
 
   // ================================================================== Dokument-Links
@@ -222,17 +236,25 @@ var Korrespondenz = (function () {
         .sort(function (a, c) { return (c.faellig_jahr || 0) - (a.faellig_jahr || 0); })[0];
       if (offen && regeln[offen.ehrungsregel_id]) ehrung = regeln[offen.ehrungsregel_id].bezeichnung;
     }
-    // Ansprechpartner: laufende Abteilungsleitung der ersten (laufenden) Abteilung – nur der Name
+    // Ansprechpartner: laufende Abteilungsleitung der ersten (laufenden) Abteilung – nur der Name.
+    // Mehrere Leiter je Abteilung (z. B. Fußball Senioren/Junioren, unterschieden über Funktion.zusatz): siehe
+    // waehleAbteilungsleiter – sonst stünde je nach Reihenfolge der falsche Name im Brief.
     var ansprechpartner = '';
     if (e.mitglied && abteilungen.length) {
       var ersteAbt = (d.Abteilung || []).filter(function (a) { return a.bezeichnung === abteilungen[0]; })[0];
       var alArt = (d.Funktionsart || []).filter(function (a) { return a.bezeichnung === 'Abteilungsleiter'; })[0];
       if (ersteAbt && alArt) {
-        var al = Mitgliedschaft.laufendeFunktionen(d.Funktion, h).filter(function (f) {
+        var leiter = Mitgliedschaft.laufendeFunktionen(d.Funktion, h).filter(function (f) {
           return f.funktionsart_id === alArt.funktionsart_id && f.abteilung_id === ersteAbt.abteilung_id;
-        })[0];
-        var alM = al ? nachId(d.Mitglied, 'mitglied_id')[al.mitglied_id] : null;
-        if (alM) ansprechpartner = [alM.vorname, alM.nachname].filter(Boolean).join(' ');
+        });
+        var bisAlter = Number((b.konfig || {}).jugend_bis_alter);
+        if (!isFinite(bisAlter) || (b.konfig || {}).jugend_bis_alter === undefined || (b.konfig || {}).jugend_bis_alter === '') bisAlter = 17;
+        var jugend = e.mitglied.geburtsdatum ? Mitgliedschaft.istJugend(e.mitglied.geburtsdatum, h, bisAlter) : null;
+        var mitglieder = nachId(d.Mitglied, 'mitglied_id');
+        ansprechpartner = waehleAbteilungsleiter(leiter, jugend).map(function (f) {
+          var alM = mitglieder[f.mitglied_id];
+          return alM ? [alM.vorname, alM.nachname].filter(Boolean).join(' ') : '';
+        }).filter(Boolean).join(' / ');
       }
     }
     // Beitragsänderung: voller Jahresbeitrag des Kontos im Vorjahr und im Briefjahr (nur mit Finanzsicht). Ohne
@@ -466,6 +488,7 @@ var Korrespondenz = (function () {
     vorlagen: vorlagen, vorlageSpeichern: vorlageSpeichern,
     vorschau: vorschau, erstellen: erstellen, anschreiben: anschreiben, anschreibenLink: anschreibenLink,
     briefe: briefe, anschreibenZeile: anschreibenZeile,
-    serienExport: serienExport, fristBereinigung: fristBereinigung
+    serienExport: serienExport, fristBereinigung: fristBereinigung,
+    waehleAbteilungsleiter: waehleAbteilungsleiter
   };
 })();

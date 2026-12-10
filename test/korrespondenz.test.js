@@ -182,3 +182,15 @@ test('Beitragsänderung: Vorschau (Kassier), Übernahme nur mit Stammdatenrecht,
   const euro = n => n.toFixed(2).replace('.', ',');
   assert.ok(brief.text.includes(euro(a.konten[0].neu)) && brief.text.includes('bisher ' + euro(a.konten[0].alt)), brief.text);
 });
+
+test('Ansprechpartner bei mehreren Abteilungsleitern: Zusatz Junioren/Senioren entscheidet nach Alter', () => {
+  const w = als('Mitgliederverwalter').g.Korrespondenz.waehleAbteilungsleiter;
+  const sen = { mitglied_id: 1, zusatz: 'Senioren' }, jun = { mitglied_id: 2, zusatz: 'Junioren' }, ohne = { mitglied_id: 3, zusatz: '' };
+  const ids = l => l.map(f => f.mitglied_id);
+  assert.deepStrictEqual(ids(w([sen], true)), [1], 'nur ein Leiter → dieser, auch für Jugendliche');
+  assert.deepStrictEqual(ids(w([sen, jun], true)), [2]);
+  assert.deepStrictEqual(ids(w([sen, jun], false)), [1]);
+  assert.deepStrictEqual(ids(w([jun, { mitglied_id: 4, zusatz: 'E-Jugend' }], false)), [2, 4], 'kein Erwachsenen-Leiter → alle');
+  assert.deepStrictEqual(ids(w([sen, ohne], true)), [1, 3], 'kein Jugend-Zusatz → alle');
+  assert.deepStrictEqual(ids(w([sen, jun], null)), [1, 2], 'Alter unbekannt → alle');
+});

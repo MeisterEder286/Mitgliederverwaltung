@@ -181,10 +181,15 @@
 
   // ================================================================== Benutzer & Rollen
 
+  // Mehrere Abteilungsleiter je Abteilung (z. B. Fußball Senioren/Junioren) sind erlaubt; die Rechte kennen aber keine
+  // Untergruppen – jeder sieht die ganze Abteilung. Unterschieden wird nur über den Zusatz der Funktion.
+  var HILFE_ABTEILUNG = 'Nur bei Abteilungsleitern: welche Abteilung sie sehen. Mehrere Leiter je Abteilung sind möglich ' +
+    '(z. B. Fußball Senioren und Junioren) – jeder sieht dann die ganze Abteilung. Senioren/Junioren im Zusatz der Funktion eintragen.';
+
   function rolleDialog(b, r, daten, fertig) {
     var felder = felderAus('Benutzerrolle', ['rolle', 'abteilung_id', 'aktiv', 'bemerkung'], {
       rolle: { pflicht: true, liste: daten.rollen },
-      abteilung_id: { hilfe: 'Nur bei Abteilungsleitern: welche Abteilung sie sehen.' }
+      abteilung_id: { hilfe: HILFE_ABTEILUNG }
     });
     var form = A.formular(felder, r || { aktiv: true });
     var formMitBenutzer = {
@@ -205,7 +210,7 @@
       felder = felder.slice(0, 2).concat(
         felderAus('Benutzerrolle', ['rolle', 'abteilung_id'], {
           rolle: { pflicht: true, liste: daten.rollen },
-          abteilung_id: { hilfe: 'Nur bei Abteilungsleitern: welche Abteilung sie sehen.' }
+          abteilung_id: { hilfe: HILFE_ABTEILUNG }
         })
       ).concat(felder.slice(2));
     }

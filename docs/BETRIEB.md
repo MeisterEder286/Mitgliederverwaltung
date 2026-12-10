@@ -27,7 +27,11 @@ Schritt für Schritt für den Eigentümer des Funktionskontos. Alle Schritte im 
 8. **Benutzer:** Im Tab `Benutzer` je Google-Konto **eine** Zeile (`benutzer_id`, E-Mail, Name, `aktiv = ja`).
    Die Rollen stehen im Tab `Benutzerrolle`: je Rolle eine Zeile (`benutzerrolle_id`, `benutzer_id` aus `Benutzer`,
    `rolle`, bei Abteilungsleitern `abteilung_id`, `aktiv = ja`). Wer zwei Rollen hat, bekommt zwei Zeilen in
-   `Benutzerrolle`. Ohne aktive Rolle kein Zugang; `Benutzer.aktiv = nein` sperrt sofort alle Rollen. Danach in
+   `Benutzerrolle`. Mehrere Abteilungsleiter für dieselbe Abteilung (z. B. Fußball Senioren und Junioren) bekommen
+   jeweils eine eigene Zeile mit derselben `abteilung_id`; jeder sieht dann die **ganze** Abteilung, eine Trennung nach
+   Mannschaft oder Altersgruppe gibt es in den Rechten nicht. Die Unterscheidung steht im Feld **Zusatz** ihrer
+   Funktion „Abteilungsleiter“ („Senioren“, „Junioren“): Briefe nennen als Ansprechpartner für Jugendliche den
+   Leiter mit Zusatz „Junioren“/„Jugend“, für Erwachsene den anderen, sonst beide. Ohne aktive Rolle kein Zugang; `Benutzer.aktiv = nein` sperrt sofort alle Rollen. Danach in
    `_Konfig` die Zähler `next_id_Benutzer` und `next_id_Benutzerrolle` auf die nächste freie Nummer setzen. Weitere
    Benutzer später in der WebApp unter **Verwaltung** (Benutzer und Rollen) anlegen.
 9. **Trigger:** Im Editor `triggerEinrichten` ausführen. Es entfernt vorhandene Trigger derselben Funktionen und legt an:
