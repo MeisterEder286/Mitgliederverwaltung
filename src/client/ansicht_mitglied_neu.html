@@ -166,6 +166,9 @@
             { wert: 'bestehend', text: 'In eine bestehende Familie / ein bestehendes Ehepaar aufnehmen' }
           ]), 'alter');
       bw.box.appendChild(bw.art.element);
+      // Einzeltarif gewählt: gilt für alle Personen; Hinweis bei mehreren Personen bzw. unpassendem Alter
+      bw.einzelHinweis = A.el('div', null, { className: 'mv-einzelhinweis leise', hidden: true });
+      bw.box.appendChild(bw.einzelHinweis);
 
       // a) neue Familie / neues Ehepaar: Bezeichnung und Sonderbetrag
       bw.form = A.formular([
@@ -514,6 +517,37 @@
       return g ? A.daten.hole('verhaeltnisse', g.verhaeltnis_id) || g : null;
     }
 
+    /**
+     * Einzeltarif in Schritt 1: gilt für alle Personen des Antrags. Bei mehreren Personen ein Hinweis, wie man
+     * unterschiedliche Tarife vergibt; passt das Alter einer Person nicht zum Tarif, eine Warnung mit Knopf
+     * (Schritt 1 wird nie still umgestellt).
+     */
+    function zeigeEinzelHinweis(m, w) {
+      var h = bw.einzelHinweis;
+      A.leere(h);
+      var art = m === 'einzel' ? A.daten.hole('beitragsarten', Number(w.slice(1))) : null;
+      if (!art) { h.hidden = true; return; }
+      var von = art.alter_von === '' || art.alter_von === undefined ? null : art.alter_von;
+      var bis = art.alter_bis === '' || art.alter_bis === undefined ? null : art.alter_bis;
+      var unpassend = [];
+      personen.forEach(function (q, i) {
+        var a = alterVon(q);
+        if (a !== null && ((von !== null && a < von) || (bis !== null && a > bis))) unpassend.push(personName(q, i) + ' (' + a + ' Jahre)');
+      });
+      if (personen.length < 2 && !unpassend.length) { h.hidden = true; return; }
+      h.className = 'mv-einzelhinweis ' + (unpassend.length ? 'mv-warnung' : 'leise');
+      if (personen.length > 1) h.appendChild(A.el('p', '„' + art.bezeichnung + '“ gilt für alle ' + personen.length + ' Personen dieses Antrags. ' +
+        'Für unterschiedliche Tarife „Einzelbeitrag je Person nach Alter vorschlagen“ wählen.'));
+      if (unpassend.length) {
+        var grenze = von !== null && bis !== null ? 'von ' + von + ' bis ' + bis + ' Jahren' : von !== null ? 'ab ' + von + ' Jahren' : 'bis ' + bis + ' Jahre';
+        h.appendChild(A.el('p', 'Passt nicht zum Alter: ' + unpassend.join(', ') + ' – „' + art.bezeichnung + '“ gilt ' + grenze + '.'));
+      }
+      if (personen.length > 1 || unpassend.length) {
+        h.appendChild(A.knopf('Nach Alter vorschlagen', function () { bw.art.setze('alter', true); modusGewechselt(); }, 'zweit klein'));
+      }
+      h.hidden = false;
+    }
+
     function zeigeBeitrag() {
       if (!bw) return;
       var m = modus(), w = bw.art.wert() || 'alter', r = gewaehlteRegel();
@@ -564,9 +598,11 @@
       // Je Person: Einzel-Beitragsart nur bei Einzeltarifen, Rolle nur bei Familie/Ehepaar
       var kombiAktiv = m === 'kombi' || (m === 'bestehend' && !!bw.bestehend);
       personen.forEach(function (q) {
-        q.beitragsartFeld.hidden = !(m === 'alter' || (m === 'einzel' && personen.length > 1));
+        // Ein Einzeltarif aus Schritt 1 gilt für alle Personen – das Feld je Person gibt es nur bei „nach Alter vorschlagen“.
+        q.beitragsartFeld.hidden = m !== 'alter';
         q.rolleFeld.hidden = !kombiAktiv;
       });
+      zeigeEinzelHinweis(m, w);
       zeigeRegelpruefung(w, r);
     }
 
@@ -666,6 +702,7 @@
         var pe = { mitglied: w, abteilungen: abteilungen, trotzDublette: p.trotz.checked, vertretung: v };
         if (finanzen) {
           if (istKombi) pe.rolle = p.rolleWahl.value;
+          else if (m === 'einzel') { pe.beitragsart_id = Number(bw.art.wert().slice(1)); pe.rolle = 'einzel'; }   // Schritt 1 gilt für alle
           else if (p.beitragsartWahl.value) { pe.beitragsart_id = Number(p.beitragsartWahl.value); pe.rolle = 'einzel'; }
         }
         e.personen.push(pe);

@@ -478,6 +478,52 @@ test('Neues Mitglied (Kind): Familienbeitrag gewählt, zahlt über die Mutter �
   } finally { await ui.schliessen(); }
 });
 
+test('Neues Mitglied: Einzeltarif in Schritt 1 gilt für alle Personen – kein Feld je Person, Hinweis und Alterswarnung', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
+  const p = ui.page;
+  try {
+    const kombi = kombiArtIds(ui);
+    const erw = ui.objekte('Beitragsart').find(a => a.aktiv !== false && !kombi.has(a.beitragsart_id) && Number(a.alter_von) === 18);
+    assert.ok(erw, 'Einzeltarif ab 18 in den Testdaten');
+    await p.evaluate(() => App.zeige('mitglied_neu'));
+    await p.waitForSelector('text=Wer zahlt den Beitrag?');
+    await p.locator('input[name=mv-beitrag][value=e' + erw.beitragsart_id + ']').check();
+    await p.locator('.mv-mitgliedschaft .mv-abteilungswahl label', { hasText: 'Turnen' }).locator('input').check();
+    await p.getByLabel('Vorname *').fill('Anton');
+    await p.getByLabel('Nachname *').fill('Einzeltarifprobe');
+    await p.getByLabel('Geburtsdatum', { exact: true }).fill('01.01.1980');
+    await p.getByLabel('Geburtsdatum', { exact: true }).dispatchEvent('change');
+    const hinweis = p.locator('.mv-einzelhinweis');
+    assert.strictEqual(await hinweis.isVisible(), false, 'eine passende Person: kein Hinweis');
+    await p.locator('button', { hasText: 'Weitere Person' }).click();
+    const zweite = p.locator('.mv-person').nth(1);
+    await zweite.getByLabel('Vorname *').fill('Berta');
+    const geb2 = zweite.getByLabel('Geburtsdatum', { exact: true });
+    await geb2.fill('01.05.2016');
+    await geb2.dispatchEvent('change');
+    // kein doppeltes Feld je Person
+    assert.strictEqual(await p.getByLabel('Einzel-Beitragsart', { exact: true }).first().isVisible(), false);
+    await hinweis.waitFor();
+    const text = await hinweis.innerText();
+    assert.match(text, /gilt für alle 2 Personen/);
+    assert.match(text, /Passt nicht zum Alter: .*Berta/);
+    assert.ok(await hinweis.evaluate(e => e.classList.contains('mv-warnung')), 'Warnung bei unpassendem Alter');
+    await geb2.fill('01.05.1982');
+    await geb2.dispatchEvent('change');
+    assert.doesNotMatch(await hinweis.innerText(), /Passt nicht/);
+    await p.locator('.mv-zahlung label', { hasText: 'Noch offen' }).locator('input').check();
+    await p.locator('button', { hasText: '2 Mitglieder anlegen' }).click();
+    await p.waitForSelector('.mv-kopf');
+    const neu = ui.objekte('Mitglied').filter(x => x.nachname === 'Einzeltarifprobe');
+    assert.strictEqual(neu.length, 2);
+    neu.forEach(m => {
+      const v = verhaeltnisVon(ui, m.mitglied_id);
+      assert.ok(v, 'Beitragsverhältnis für ' + m.vorname);
+      assert.strictEqual(v.beitragsart_id, erw.beitragsart_id, 'Tarif aus Schritt 1 für ' + m.vorname);
+    });
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
 test('E-Mail-Verteiler: alle aktiven / Abteilung als Adressliste (BCC), Minderjährige über die Vertretung, protokolliert', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   try {

@@ -100,6 +100,9 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
      Sonderbetrag ist möglich. Ist das gesuchte Mitglied noch in keiner Familie, wird „Neuen Familienbeitrag zusammen
      mit …“ angeboten. Mit Familien-/Ehegattenbeitrag entfällt die Beitragsart der einzelnen Personen; stattdessen steht
      je Person die Rolle (Erwachsener/Kind).
+     Ein **Einzeltarif** (z. B. „Erwachsene“) gilt für alle Personen des Antrags – ohne eigenes Feld je Person; passt
+     das Alter einer Person nicht zum Tarif, erscheint eine Warnung. Unterschiedliche Tarife je Person: „nach Alter
+     vorschlagen“ wählen, dann steht bei jeder Person ihre „Einzel-Beitragsart“ zum Anpassen.
   2. **Mitgliedschaft:** Eintrittsdatum und Abteilung(en) – gelten für alle Personen des Antrags; bei mehreren Personen
      lässt sich je Person „Abteilungen abweichend festlegen“.
   3. **Personen:** Person erfassen; mit „+ Weitere Person (Familie / Ehepartner)“ kommen weitere dazu (Nachname, Anschrift
