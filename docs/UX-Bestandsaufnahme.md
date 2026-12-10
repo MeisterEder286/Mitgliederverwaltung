@@ -101,3 +101,9 @@ Jeder Schritt bekommt einen eigenen Commit, mit `npm test` und `npm run test:ui`
 - Auf dem Handy ist der Streifen eine wischbare Zeile (Ausblendung am rechten Rand, aktiver Bereich wird ins Bild geschoben) statt zwei umbrechender Pillenzeilen.
 - „Dashboard“ unter Berichte heißt jetzt **„Vereinsentwicklung“** und konkurriert nicht mehr mit der Startseite.
 - Nicht umgesetzt (braucht eine fachliche Entscheidung): Bereiche zusammenlegen oder verschieben, z. B. Notizen ins Mitglied, die zehn Finanz-Reiter gruppieren, Messwerte nur für Admins.
+
+## Umgesetzt (Schritt 4: Finanzen)
+
+- **Reiter nach Ablauf gruppiert**, mit kleinen Gruppenüberschriften: *Laufendes Jahr* (Einzugsstand, Sollstellungen, Klärliste, SEPA-Lauf, Rechnungen) · *Stammdaten* (Konten, Beitragsverhältnisse) · *Jahr & Tarife* (Jahresübersicht, Tarifwechsel, Beitragsänderung). Jede Gruppe bricht nur als Ganzes um.
+- **Einzugsstand:** links „Stand“ (Sollstellungen, Soll, eingegangen, Fortschrittsbalken in %), rechts „Zu klären“ als Aufgabenliste (Rücklastschriften, ohne gültiges Mandat, Klärliste-Fehler, gemahnt, offen), die zur Tabelle, zu den Konten oder zur Klärliste springt. Statt acht gleich großer Kacheln.
+- Warn-/OK-Farben der Finanzen über die gemeinsamen Variablen.

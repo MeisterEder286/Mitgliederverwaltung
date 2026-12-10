@@ -417,6 +417,13 @@
   .reiter button { min-height: 44px; white-space: nowrap; flex: 0 0 auto; padding: 6px 12px; border: 1px solid transparent; border-bottom: 0; background: none; font: inherit; cursor: pointer; border-radius: var(--radius) var(--radius) 0 0; }
   .reiter button:hover { color: var(--akzent-dunkel); }
   .reiter button[aria-selected="true"] { font-weight: 600; color: var(--akzent-dunkel); box-shadow: inset 0 -3px 0 var(--akzent); }
+  /* Reiter in Gruppen (z. B. Finanzen): kleine Gruppenüberschrift mit Trennstrich vor jeder Gruppe außer der ersten */
+  .reiter .reiter-gruppe {
+    flex: 0 0 auto; align-self: center; padding: 0 4px 0 12px; margin-left: 8px; border-left: 1px solid var(--rand);
+    font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-leise); white-space: nowrap;
+  }
+  .reiter .reiter-block { display: flex; flex: 0 0 auto; align-items: stretch; gap: 4px; }
+  .reiter .reiter-block:first-child .reiter-gruppe { border-left: 0; margin-left: 0; padding-left: 4px; }
   /* Läuft ein Server-Aufruf, zeigt der gewählte Navigationspunkt bzw. Reiter einen Drehkreis (Klasse setzt App.rufe) */
   html.arbeitet .navigation button[aria-current="page"] .nav-text::after,
   html.arbeitet .unterreiter button[aria-current="page"]::after,

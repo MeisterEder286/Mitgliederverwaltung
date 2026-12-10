@@ -22,9 +22,18 @@
   .fin-feld input { font-weight: 400; }
   .fin-summe { font-weight: 600; margin: 6px 0 12px; }
   .fin-iban { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.02em; }
-  .fin-hinweis { background: #fff6dc; color: #5c4400; border-radius: var(--radius); padding: 10px 12px; margin: 0 0 12px; }
+  .fin-hinweis { background: var(--warn-grund); color: var(--warn-text); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 12px; }
   .fin-fehlerbox { background: var(--fehler-grund); color: var(--fehler-text); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 12px; }
-  .fin-ok { color: #135c2c; font-weight: 600; }
+  .fin-ok { color: var(--ok-text); font-weight: 600; }
+  .fin-raster { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; margin: 0 0 8px; }
+  @media (min-width: 960px) { .fin-raster { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; } }
+  .fin-bereich { margin: 0; padding: 14px 16px; }
+  .fin-bereich .kacheln { margin: 0; }
+  .fin-gruppe { margin: 0 0 8px; font-size: 1.05rem; }
+  .fin-balken { height: 10px; margin: 14px 0 4px; border-radius: 999px; background: var(--flaeche); border: 1px solid var(--rand); overflow: hidden; }
+  .fin-balken > span { display: block; height: 100%; background: var(--akzent); border-radius: 999px; }
+  .fin-balken-text { margin: 0; font-size: 0.85rem; }
+  #fin-offen { scroll-margin-top: 72px; }
   .fin-schlecht { color: var(--fehler-text); font-weight: 600; }
   .fin-link { background: none; border: 0; padding: 0; color: var(--akzent); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; }
   .fin-check { width: 22px; height: 22px; }
@@ -145,17 +154,18 @@
 
   // ================================================================== Ansicht „finanzen“
 
+  // Reiter nach Arbeitsablauf gruppiert (g = Gruppenüberschrift in der Reiterleiste); Klärliste vor dem SEPA-Lauf
   var REITER = [
-    { k: 'uebersicht', t: 'Einzugsstand' },
-    { k: 'konten', t: 'Konten' },
-    { k: 'verhaeltnisse', t: 'Beitragsverhältnisse' },
-    { k: 'sollstellungen', t: 'Sollstellungen' },
-    { k: 'klaerliste', t: 'Klärliste' },
-    { k: 'sepa', t: 'SEPA-Lauf', aktion: 'sepa_lauf' },
-    { k: 'rechnungen', t: 'Rechnungen' },
-    { k: 'jahre', t: 'Jahresübersicht' },
-    { k: 'tarifwechsel', t: 'Tarifwechsel' },
-    { k: 'beitragsaenderung', t: 'Beitragsänderung' }
+    { k: 'uebersicht', t: 'Einzugsstand', g: 'Laufendes Jahr' },
+    { k: 'sollstellungen', t: 'Sollstellungen', g: 'Laufendes Jahr' },
+    { k: 'klaerliste', t: 'Klärliste', g: 'Laufendes Jahr' },
+    { k: 'sepa', t: 'SEPA-Lauf', aktion: 'sepa_lauf', g: 'Laufendes Jahr' },
+    { k: 'rechnungen', t: 'Rechnungen', g: 'Laufendes Jahr' },
+    { k: 'konten', t: 'Konten', g: 'Stammdaten' },
+    { k: 'verhaeltnisse', t: 'Beitragsverhältnisse', g: 'Stammdaten' },
+    { k: 'jahre', t: 'Jahresübersicht', g: 'Jahr & Tarife' },
+    { k: 'tarifwechsel', t: 'Tarifwechsel', g: 'Jahr & Tarife' },
+    { k: 'beitragsaenderung', t: 'Beitragsänderung', g: 'Jahr & Tarife' }
   ];
 
   A.registriere('finanzen', {
@@ -164,12 +174,18 @@
       // Sprungziel nur einmal übernehmen – sonst setzte jeder Reiterwechsel (neu zeichnen) wieder darauf zurück
       if (param && param.reiter) { zustand.reiter = param.reiter === 'gemeinschaften' ? 'verhaeltnisse' : param.reiter; delete param.reiter; }
       ziel.appendChild(A.el('h1', 'Finanzen'));
-      var leiste = A.el('div', null, { className: 'reiter', role: 'tablist' });
+      var leiste = A.el('div', null, { className: 'reiter mit-gruppen', role: 'tablist' });
       var bereich = A.el('div', null, { role: 'tabpanel' });
+      // jede Gruppe ein Block (Überschrift + Reiter), der nur als Ganzes umbricht
+      var letzteGruppe = null, block = null;
       REITER.filter(function (r) { return !r.aktion || A.darf(r.aktion); }).forEach(function (r) {
+        if (r.g !== letzteGruppe) {
+          letzteGruppe = r.g;
+          block = leiste.appendChild(A.el('div', null, { className: 'reiter-block', role: 'none' }, [A.el('span', r.g, { className: 'reiter-gruppe', aria: { hidden: 'true' } })]));
+        }
         var b = A.el('button', r.t, { type: 'button', role: 'tab', onclick: function () { zustand.reiter = r.k; A.neuZeichnen(); } });
         b.setAttribute('aria-selected', zustand.reiter === r.k ? 'true' : 'false');
-        leiste.appendChild(b);
+        block.appendChild(b);
       });
       ziel.appendChild(leiste);
       ziel.appendChild(bereich);
@@ -196,17 +212,30 @@
     info().then(function (d) {
       A.leere(inhalt);
       var e = d.einzugsstand;
-      var kacheln = A.el('div', null, { className: 'kacheln' }, [
+      // Links der Stand (Soll, Eingang, Anteil), rechts „Zu klären“ als Aufgabenliste – wie die Startseite
+      var stand = A.el('section', null, { className: 'karte fin-bereich', aria: { label: 'Stand ' + d.jahr } }, [A.el('h2', 'Stand ' + d.jahr, { className: 'fin-gruppe' })]);
+      stand.appendChild(A.el('div', null, { className: 'kacheln kompakt' }, [
         A.kachel(A.zahl(e.anzahl), 'Sollstellungen ' + d.jahr),
         A.kachel(A.betrag(e.soll_gesamt), 'Soll gesamt'),
-        A.kachel(A.betrag(e.ist_gesamt), 'eingegangen'),
-        A.kachel(A.zahl(e.offen), 'offen ohne strittige (' + A.betrag(e.offen_betrag) + ')', e.offen ? 'warnung' : ''),
-        A.kachel(A.zahl(e.ruecklastschriften), 'Rücklastschriften', e.ruecklastschriften ? 'fehler' : ''),
-        A.kachel(A.zahl(e.gemahnt), 'gemahnt', e.gemahnt ? 'warnung' : ''),
-        A.kachel(A.zahl(e.ohne_mandat), 'ohne gültiges Mandat', e.ohne_mandat ? 'fehler' : '', function () { zustand.reiter = 'konten'; zustand.kontenFilter = { mandat: 'problem' }; A.neuZeichnen(); }),
-        A.kachel(A.zahl(d.klaerliste.fehler), 'Klärliste: Fehler', d.klaerliste.fehler ? 'fehler' : '', function () { zustand.reiter = 'klaerliste'; A.neuZeichnen(); })
-      ]);
-      inhalt.appendChild(kacheln);
+        A.kachel(A.betrag(e.ist_gesamt), 'eingegangen')
+      ]));
+      var anteil = Number(e.soll_gesamt) > 0 ? Math.max(0, Math.min(100, Math.round(100 * Number(e.ist_gesamt || 0) / Number(e.soll_gesamt)))) : null;
+      if (anteil !== null) {
+        var balken = A.el('div', null, { className: 'fin-balken', role: 'img', aria: { label: anteil + ' % des Solls eingegangen' } }, [A.el('span')]);
+        balken.firstChild.style.width = anteil + '%';
+        stand.appendChild(balken);
+        stand.appendChild(A.el('p', anteil + ' % des Solls eingegangen', { className: 'leise fin-balken-text' }));
+      }
+      var zuKlaeren = A.el('section', null, { className: 'karte fin-bereich', aria: { label: 'Zu klären' } }, [A.el('h2', 'Zu klären', { className: 'fin-gruppe' })]);
+      var aufgaben = A.aufgabenliste();
+      zuKlaeren.appendChild(aufgaben);
+      var zurTabelle = function () { var t = A.$('fin-offen'); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      aufgaben.neu(e.ruecklastschriften, 'Rücklastschriften', 'fehler', zurTabelle);
+      aufgaben.neu(e.ohne_mandat, 'ohne gültiges Mandat', 'fehler', function () { zustand.reiter = 'konten'; zustand.kontenFilter = { mandat: 'problem' }; A.neuZeichnen(); });
+      aufgaben.neu(d.klaerliste.fehler, 'Klärliste: Fehler', 'fehler', function () { zustand.reiter = 'klaerliste'; A.neuZeichnen(); });
+      aufgaben.neu(e.gemahnt, 'gemahnt', 'warnung', zurTabelle);
+      aufgaben.neu(e.offen, 'offen ohne strittige (' + A.betrag(e.offen_betrag) + ')', 'warnung', zurTabelle);
+      inhalt.appendChild(A.el('div', null, { className: 'fin-raster' }, [stand, zuKlaeren]));
       var streitig = A.daten.liste('sollstellungen').filter(function (s) {
         return s.jahr === d.jahr && ['ruecklastschrift', 'gemahnt', 'widerspruch', 'offen'].indexOf(s.status) >= 0;
       });
@@ -225,7 +254,8 @@
           A.zeige('korrespondenz', { anlass: 'Mahnung', jahr: d.jahr, sollstellung_ids: mahnbar.map(function (x) { return x.sollstellung_id; }) });
         }, 'zweit klein'));
       }
-      inhalt.appendChild(A.abschnitt('Offen und streitig ' + d.jahr, knoepfe));
+      var offenKopf = inhalt.appendChild(A.abschnitt('Offen und streitig ' + d.jahr, knoepfe));
+      offenKopf.id = 'fin-offen';
       inhalt.appendChild(A.el('p', 'Summe offen/streitig: ' + A.betrag(summe), { className: 'fin-summe' }));
       inhalt.appendChild(sollTabelle(streitig, { sortiere: 'status' }));
     }).catch(function () { nichtGeladen(inhalt, 'Der Einzugsstand konnte nicht geladen werden.'); });
