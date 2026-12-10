@@ -725,7 +725,7 @@
 
   function fuelleGeruest() {
     var s = App.startdaten;
-    App.$('beitragsjahr').textContent = s.beitragsjahr ? '· Beitragsjahr ' + s.beitragsjahr : '';
+    App.$('beitragsjahr').textContent = s.beitragsjahr ? 'Beitragsjahr ' + s.beitragsjahr : '';   // Trenner „·“ setzt stil ab 720 px
     var b = s.benutzer || {};
     var benutzer = App.leere(App.$('benutzer'));
     benutzer.appendChild(App.el('span', b.name || b.email || ''));
@@ -901,6 +901,9 @@
    *   Lange Texte brechen um; der Zähler „n von m angezeigt“ erscheint erst ab 20 Zeilen.
    *   kartenTitel: feld (oder [felder]) – diese Zelle(n) bilden die Kartenüberschrift (fett, ohne Titel),
    *     z. B. App.tabelle(spalten, zeilen, { karten: true, kartenTitel: 'name', beiKlick: … }).
+   *   Kompakte Karten je Spalte über spalte.karte: 'marke' (rechts neben der Überschrift), 'neben' (ohne Titel
+   *     in einer leisen Zeile, mit „·“ getrennt) oder 'aus' (nur in der Tabelle). Ohne Angabe: „Titel: Wert“-Zeile.
+   *   spalte.ohneLeere: true – Spalte entfällt, wenn sie in der aktuellen Liste nirgends einen Wert hat.
    */
   App.tabelle = function (spalten, zeilen, optionen) {
     optionen = optionen || {};
@@ -932,7 +935,9 @@
     }
     var huelle = App.el('div', null, null, [sortLeiste, rahmen, info, mehr]);
 
+    var sichtbar = spalten;   // Spalten der zuletzt gezeichneten Tabelle (ohne leere Spalten mit ohneLeere)
     function wertVon(s, z) { return s.wert ? s.wert(z) : z[s.feld]; }
+    function leer(v) { return v === null || v === undefined || v === '' || v === '–'; }
     function sortWert(s, z) { var v = s.sort ? s.sort(z) : z[s.feld]; return typeof v === 'string' ? App.falte(v) : v; }
 
     /** Kopie der Zeilen in der gerade eingestellten Sortierung. */
@@ -959,7 +964,8 @@
       if (!liste.length) { rahmen.appendChild(App.el('p', optionen.leer || 'Keine Einträge.', { className: 'leise' })); info.textContent = ''; mehr.hidden = true; return; }
       var t = App.el('table', null, { className: optionen.karten ? 'karten' : '' });
       var kopf = App.el('tr');
-      spalten.forEach(function (s) {
+      sichtbar = spalten.filter(function (s) { return !s.ohneLeere || liste.some(function (z) { return !leer(wertVon(s, z)); }); });
+      sichtbar.forEach(function (s) {
         var th = App.el('th', null, { className: s.zahl ? 'zahl' : '', scope: 'col' });
         if (s.feld && s.sortierbar !== false) {
           var b = App.el('button', s.titel + (sort.feld === s.feld ? (sort.ab ? ' ▼' : ' ▲') : ''), { type: 'button', className: 'sortierknopf' });
@@ -981,14 +987,16 @@
           tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') optionen.beiKlick(z); });
         }
         if (klasse) tr.classList.add(klasse);
-        spalten.forEach(function (s, nr) {
+        sichtbar.forEach(function (s, nr) {
           var v = wertVon(s, z);
           var td = App.el('td', null, { className: (s.zahl ? 'zahl ' : '') + (s.klasse ? s.klasse(z) || '' : '') });
           if (optionen.karten) {
             td.setAttribute('data-titel', s.titel || '');
             if (s.feld && kartenTitel.indexOf(s.feld) >= 0) td.classList.add('kartentitel');
+            if (s.karte) td.classList.add('karte-' + s.karte);
           }
           if (v instanceof Node) td.appendChild(v); else td.textContent = v === null || v === undefined || v === '' ? '–' : v;
+          if (optionen.karten && s.karte === 'neben' && td.textContent === '–') td.classList.add('karte-leer');   // leere Angabe nicht als „· –“
           if (!s.zahl && td.textContent.length > 40 && !td.querySelector('button, input, select')) td.classList.add('umbruch');
           if (optionen.aufklappen && nr === 0) {
             umschalter = App.el('button', null, { type: 'button', className: 'aufklappknopf' });
@@ -1015,7 +1023,7 @@
         if (auf && i < 0) offene.push(z);
         if (!auf && i >= 0) offene.splice(i, 1);
         if (auf && !detail) {
-          detail = App.el('tr', null, { className: 'aufgeklappt' }, [App.el('td', null, { colSpan: spalten.length }, [optionen.aufklappen(z)])]);
+          detail = App.el('tr', null, { className: 'aufgeklappt' }, [App.el('td', null, { colSpan: sichtbar.length }, [optionen.aufklappen(z)])]);
           tbody.insertBefore(detail, tr.nextSibling);
         } else if (!auf && detail) { detail.remove(); detail = null; }
       }
@@ -1305,6 +1313,30 @@
   App.abschnitt = function (titel, knoepfe, ebene) {
     return App.el('div', null, { className: 'abschnittskopf' }, [App.el(ebene || 'h2', titel), App.el('div', null, { className: 'knopfleiste' }, knoepfe || [])]);
   };
+
+  /**
+   * Aufklappmenü für seltene Aktionen („Weitere Aktionen ▾“), damit pro Seite eine Hauptaktion heraussticht.
+   * eintraege: [{ text, aktion, art }] – art 'gefahr' für folgenschwere Aktionen (rot, mit Trennlinie davor).
+   * Leere/undefinierte Einträge werden übersprungen; ohne Einträge liefert die Funktion null.
+   * Ein Klick auf einen Eintrag schließt das Menü und ruft die Aktion wie App.knopf (mit Sperre) auf.
+   */
+  App.aktionsmenue = function (text, eintraege) {
+    eintraege = (eintraege || []).filter(Boolean);
+    if (!eintraege.length) return null;
+    var menue = App.el('details', null, { className: 'aktionsmenue' });
+    menue.appendChild(App.el('summary', text || 'Weitere Aktionen', { className: 'knopf zweit' }));
+    var liste = App.el('div', null, { className: 'aktionsmenue-liste', role: 'group', aria: { label: text || 'Weitere Aktionen' } });
+    eintraege.forEach(function (e) {
+      liste.appendChild(App.knopf(e.text, function (ev) { menue.open = false; return e.aktion.call(this, ev); }, e.art || ''));
+    });
+    menue.appendChild(liste);
+    menue.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && menue.open) { menue.open = false; menue.querySelector('summary').focus(); } });
+    return menue;
+  };
+  // ein Klick außerhalb schließt offene Aktionsmenüs (ein Zuhörer für alle, kein Leck beim Neuzeichnen)
+  document.addEventListener('click', function (ev) {
+    Array.prototype.forEach.call(document.querySelectorAll('details.aktionsmenue[open]'), function (m) { if (!m.contains(ev.target)) m.open = false; });
+  });
 
   /** Definitionsliste für Detailansichten: paare = [[titel, wert], …]; leere Werte werden ausgelassen, wenn ohneLeere. */
   App.details = function (paare, ohneLeere) {

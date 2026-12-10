@@ -22,14 +22,20 @@
   .hilfe-i {
     display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
     width: 20px; height: 20px; min-height: 0; margin: 0 0 0 6px; padding: 0;
-    border: 1.5px solid var(--akzent); border-radius: 50%; background: var(--grund); color: var(--akzent-dunkel);
+    border: 1.5px solid var(--rand); border-radius: 50%; background: var(--grund); color: var(--text-leise);
     font: 700 13px/1 Georgia, "Times New Roman", serif; font-style: italic; cursor: help; flex: 0 0 auto;
     position: relative;
   }
   .hilfe-i::before { content: "i"; }
   /* größere Tippfläche ohne größeres Zeichen (Bedienflächen ≥ 44 px) */
   .hilfe-i::after { content: ""; position: absolute; inset: -12px; }
-  .hilfe-i:hover, .hilfe-i[aria-expanded="true"] { background: var(--akzent); color: var(--akzent-text); }
+  .hilfe-i:hover, .hilfe-i[aria-expanded="true"] { background: var(--akzent); border-color: var(--akzent); color: var(--akzent-text); }
+  /* Ruhigere Oberfläche: In Spaltenköpfen, Kacheln und Detaillisten erscheint das „i“ mit Maus erst beim
+     Darüberfahren (die Kurzerklärung steht zusätzlich als title/aria-description). Auf Touch bleibt es sichtbar. */
+  @media (hover: hover) {
+    th .hilfe-i, .kachel-text .hilfe-i, dt .hilfe-i { opacity: 0; transition: opacity 0.15s ease; }
+    th:hover .hilfe-i, th:focus-within .hilfe-i, .kachel:hover .hilfe-i, dt:hover .hilfe-i, .hilfe-i[aria-expanded="true"] { opacity: 1; }
+  }
   h1 .hilfe-i { width: 22px; height: 22px; font-size: 14px; }
   th .hilfe-i { width: 17px; height: 17px; font-size: 11px; margin-left: 4px; }
   .hilfe-blase {
@@ -48,9 +54,8 @@
   }
   .hilfe-blase .hilfe-zu:hover { background: var(--hover); }
   .hilfe-zeile {
-    display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 12px; padding: 8px 12px;
-    background: var(--flaeche); border-left: 3px solid var(--akzent); border-radius: 0 var(--radius) var(--radius) 0;
-    font-size: 0.88rem; color: var(--text-leise);
+    display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 12px; padding: 4px 0;
+    font-size: 0.85rem; color: var(--text-leise);
   }
   .hilfe-zeile .hilfe-i { margin: 1px 0 0; }
   .hilfe-aus .hilfe-i, .hilfe-aus .hilfe-zeile { display: none !important; }

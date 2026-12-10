@@ -270,6 +270,7 @@ test('Mitgliederverwalter: Austritt eines Kontoinhabers verlangt eine Entscheidu
     });
     assert.ok(kandidat);
     await ui.page.evaluate(id => App.zeige('mitglied', { id }), kandidat);
+    await ui.page.locator('details.aktionsmenue summary').click();
     await ui.page.locator('button', { hasText: 'Austritt erfassen' }).click();
     await ui.page.waitForSelector('dialog .mv-optionen input[type=radio]');
     await ui.page.locator('dialog button', { hasText: 'Austritt speichern' }).click();

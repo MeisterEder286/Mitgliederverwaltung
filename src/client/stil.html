@@ -30,6 +30,15 @@
     --fehler-text: #8b1a1a;
     --ok-grund: #e3f5e3;
     --ok-text: #135c16;
+    --warn-grund: #fff6dc;      /* Hinweis / „bald fällig“ */
+    --warn-text: #5c4400;
+    --warn-rand: #d39b00;
+    --info-grund: #e8eef7;
+    --info-text: #24406b;
+    --info-rand: #9fb3d3;
+    --neutral-grund: #eeeeee;
+    --neutral-text: #454545;
+    --neutral-rand: #b5b5b5;
     --fokus: #f2a900;
     --skelett: #d9e0d9;         /* Platzhalterbalken beim Laden */
     --radius: 12px;
@@ -71,7 +80,7 @@
   .kopf-titel { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
   .verein { font-size: 0.8rem; color: var(--kopf-leise); text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; }
   .app { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
-  .jahr { font-weight: 400; font-size: 0.9rem; color: var(--kopf-leise); }
+  .jahr { display: block; font-weight: 400; font-size: 0.8rem; color: var(--kopf-leise); }
   .kopf-benutzer { font-size: 0.85rem; color: var(--kopf-leise); }
 
   /* Hauptnavigation – mobil (< 720 px) als Leiste unten, ab 720 px oben (siehe @media unten) */
@@ -266,7 +275,7 @@
   .knopfleiste { display: flex; flex-wrap: wrap; gap: 8px; }
   .abschnittskopf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin: 20px 0 8px; }
   .abschnittskopf h1, .abschnittskopf h2 { margin: 0; }
-  .meldung.hinweis { background: #fff6dc; color: #5c4400; }
+  .meldung.hinweis { background: var(--warn-grund); color: var(--warn-text); }
   .tabelle-info { margin: 6px 0; }
   tr.klickbar { cursor: pointer; }
   tr.klickbar:hover td, tr.klickbar:focus td { background: var(--hover); }
@@ -289,6 +298,12 @@
   .details { display: grid; grid-template-columns: minmax(110px, 40%) 1fr; gap: 4px 12px; margin: 0 0 12px; }
   .details dt { color: var(--text-leise); font-size: 0.9rem; }
   .details dd { margin: 0; overflow-wrap: anywhere; }
+  /* Handy: Beschriftung über dem Wert – lange Werte (E-Mail, Anschrift) behalten die volle Breite */
+  @media (max-width: 599.98px) {
+    .details { grid-template-columns: 1fr; gap: 0; }
+    .details dt { font-size: 0.8rem; margin-top: 10px; }
+    .details dt:first-child { margin-top: 0; }
+  }
   .kacheln { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 0 0 12px; }
   @media (min-width: 720px) { .kacheln { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); } }
   .fin-alle { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
@@ -297,11 +312,58 @@
   button.kachel:hover { border-color: var(--akzent); }
   .kachel-zahl { font-size: clamp(1.1rem, 5.2vw, 1.5rem); white-space: nowrap; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
   .kachel-text { font-size: 0.85rem; color: var(--text-leise); overflow-wrap: break-word; hyphens: auto; }
-  .kachel.warnung { border-color: #d39b00; background: #fffaeb; }
+  .kachel.warnung { border-color: var(--warn-rand); background: #fffaeb; }
   .kachel.fehler { border-color: var(--fehler-text); background: var(--fehler-grund); }
   .ampel { white-space: nowrap; font-weight: 600; }
-  .ampel.gruen { color: var(--ok-text); } .ampel.gelb { color: #7a5600; } .ampel.rot { color: var(--fehler-text); } .ampel.grau { color: var(--text-leise); }
-  .marke { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; background: var(--flaeche); border: 1px solid var(--rand); margin: 0 4px 2px 0; }
+  .ampel.gruen { color: var(--ok-text); } .ampel.gelb { color: var(--warn-text); } .ampel.rot { color: var(--fehler-text); } .ampel.grau { color: var(--text-leise); }
+  .marke { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; background: var(--flaeche); border: 1px solid var(--rand); margin: 0 4px 2px 0; white-space: nowrap; }
+  /* Status-Marken (Farbe + Symbol + Text, nie Farbe allein) – überall gleich */
+  .marke.status-aktiv { background: var(--akzent-hell); color: var(--akzent-hell-text); border-color: #8cc79b; }
+  .marke.status-gekuendigt { background: var(--warn-grund); color: var(--warn-text); border-color: #d9b44a; }
+  .marke.status-ausgetreten { background: var(--neutral-grund); color: var(--neutral-text); border-color: var(--neutral-rand); }
+  .marke.status-verstorben { background: #e2e2e2; color: #1f1f1f; border-color: #8a8a8a; }
+  .marke.status-extern { background: var(--info-grund); color: var(--info-text); border-color: var(--info-rand); }
+
+  /* Seitenkopf einer Detailansicht: Titel, Marken, darunter Hauptaktion + „Weitere Aktionen“ */
+  .seitenkopf { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0 12px; }
+  .seitenkopf h1 { margin: 0 4px 0 0; }
+  .aktionsleiste { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin: 0 0 16px; }
+
+  /* Aktionsmenü (App.aktionsmenue): seltene Aktionen hinter „Weitere Aktionen ▾“ */
+  .aktionsmenue { position: relative; }
+  .aktionsmenue > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; user-select: none; }
+  .aktionsmenue > summary::-webkit-details-marker { display: none; }
+  .aktionsmenue > summary::after { content: '▾'; font-size: 0.85em; }
+  .aktionsmenue[open] > summary { background: var(--akzent-hell); color: var(--akzent-hell-text); }
+  .aktionsmenue-liste {
+    position: absolute; z-index: 25; top: calc(100% + 4px); left: 0; min-width: 230px; max-width: calc(100vw - 24px);
+    display: flex; flex-direction: column; padding: 4px;
+    background: var(--grund); border: 1px solid var(--rand); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+  }
+  .aktionsmenue-liste .knopf { background: transparent; border-color: transparent; color: var(--text); font-weight: 400; text-align: left; }
+  .aktionsmenue-liste .knopf:hover:not(:disabled) { background: var(--hover); border-color: transparent; color: var(--text); }
+  .aktionsmenue-liste .knopf.gefahr { color: var(--fehler-text); background: transparent; border-color: transparent; margin-top: 4px; position: relative; }
+  .aktionsmenue-liste .knopf.gefahr::after { content: ''; position: absolute; left: 8px; right: 8px; top: -3px; border-top: 1px solid var(--rand); }
+  .aktionsmenue-liste .knopf.gefahr:hover:not(:disabled) { background: var(--fehler-grund); color: var(--fehler-text); }
+
+  /* Aufklapper als Knopf (z. B. „Filter (2 aktiv) ▾“) – sieht bedienbar aus, auch zugeklappt */
+  .klappe > summary {
+    list-style: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;
+    border: 1px solid var(--rand); border-radius: var(--radius); background: var(--grund); cursor: pointer; font-weight: 600;
+  }
+  .klappe > summary::-webkit-details-marker { display: none; }
+  .klappe > summary::after { content: '▾'; font-size: 0.85em; color: var(--text-leise); }
+  .klappe[open] > summary::after { content: '▴'; }
+  .klappe > summary:hover { border-color: var(--akzent); }
+  .klappe[open] > summary { margin-bottom: 8px; }
+
+  /* Kompakte Kennzahlen: auf dem Handy eine Zeile kleiner Chips statt großer Kacheln */
+  @media (max-width: 599.98px) {
+    .kacheln.kompakt { display: flex; flex-wrap: wrap; gap: 6px; }
+    .kacheln.kompakt .kachel { flex-direction: row; align-items: baseline; gap: 5px; padding: 4px 10px; border-radius: 999px; box-shadow: none; }
+    .kacheln.kompakt .kachel-zahl { font-size: 0.95rem; }
+    .kacheln.kompakt .kachel-text { font-size: 0.8rem; }
+  }
   .dialog { border: 1px solid var(--rand); border-radius: var(--radius-karte); padding: var(--abstand); box-shadow: 0 16px 48px rgba(0,0,0,0.25); max-width: min(640px, calc(100vw - 24px)); width: 100%; }
   /* Lange Dialoge scrollen innen; die Knopfleiste bleibt unten sichtbar */
   .dialog { max-height: calc(100dvh - 24px); overflow-y: auto; }
@@ -336,6 +398,19 @@
     table.karten td[data-titel=""]::before, table.karten td.kartentitel::before { content: none; }
     table.karten td.kartentitel { display: block; order: -1; font-weight: 700; font-size: 1rem; }
     table.karten tr.klickbar { min-height: 44px; }
+    /* kompakte Karten (spalte.karte): Überschrift + Marke in Zeile 1, leise Angaben „a · b · c“ in Zeile 2 */
+    table.karten tr:has(td.karte-neben, td.karte-marke) { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: 0; padding: 10px 12px; }
+    table.karten tr:has(td.karte-neben, td.karte-marke) > td { flex: 1 1 100%; }
+    table.karten tr:has(td.karte-neben, td.karte-marke) > td.kartentitel { flex: 1 1 0; min-width: 0; order: -2; }
+    table.karten td.karte-marke { flex: 0 0 auto !important; order: -1; padding: 0 0 0 8px; }
+    /* Zeilenumbruch nach Überschrift + Marke (::after ist das letzte Kind, gleiche order wie die Marke) */
+    table.karten tr:has(td.karte-neben, td.karte-marke)::after { content: ''; flex: 0 0 100%; order: -1; height: 0; }
+    table.karten td.karte-marke::before { content: none; }
+    table.karten td.karte-neben { flex: 0 1 auto !important; display: inline; padding: 2px 0 0; color: var(--text-leise); font-size: 0.85rem; }
+    table.karten td.karte-neben::before { content: none; }
+    /* Trenner vor jeder sichtbaren Angabe, die nicht die erste ist */
+    table.karten td.karte-neben:not(.karte-leer) ~ td.karte-neben:not(.karte-leer)::before { content: '·'; display: inline; margin: 0 6px; flex: none; }
+    table.karten td.karte-aus, table.karten td.karte-leer { display: none; }
     table.karten tr.klickbar:hover, table.karten tr.klickbar:focus { background: var(--hover); }
     table.karten tr.klickbar:hover td, table.karten tr.klickbar:focus td { background: transparent; }
   }
@@ -365,6 +440,8 @@
     .details { grid-template-columns: minmax(110px, 200px) 1fr; }
     .feld.breit { grid-column: 1 / -1; }
     .kopf .wappen { width: 48px; height: 48px; }
+    .kopf .jahr { display: inline; font-size: 0.9rem; }
+    .kopf .jahr:not(:empty)::before { content: '· '; }
     h1 { font-size: 1.5rem; }
   }
 </style>

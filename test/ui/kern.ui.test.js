@@ -88,6 +88,7 @@ test('Post kam zurück: Erfolgsmeldung mit Rückgängig stellt den alten Stand h
       App.zeige('mitglied', { id: m.mitglied_id });
       return m.mitglied_id;
     });
+    await ui.page.locator('details.aktionsmenue summary').click();   // seltene Aktionen liegen im Menü „Weitere Aktionen“
     await ui.page.getByRole('button', { name: 'Post kam zurück' }).click();
     const meldung = ui.page.locator('#meldung');
     await meldung.getByText('Adresse als ungültig markiert').waitFor();
@@ -95,7 +96,8 @@ test('Post kam zurück: Erfolgsmeldung mit Rückgängig stellt den alten Stand h
     await meldung.getByRole('button', { name: 'Rückgängig' }).click();
     await meldung.getByText('wieder als gültig').waitFor();
     assert.notStrictEqual(await ui.page.evaluate(i => App.daten.hole('mitglieder', i).adresse_ungueltig, id), true);
-    await ui.page.getByRole('button', { name: 'Post kam zurück' }).waitFor();
+    // Knopf steht wieder im (zugeklappten) Menü „Weitere Aktionen“
+    await ui.page.locator('details.aktionsmenue button', { hasText: 'Post kam zurück' }).waitFor({ state: 'attached' });
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });

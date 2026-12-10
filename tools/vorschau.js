@@ -31,10 +31,12 @@ if (gross) {
   // 1a. Synthetischer Verein; Benutzer = erster Eintrag mit der gewünschten Rolle
   const { erzeugeVerein } = require('../test/daten/generator');
   tabs = erzeugeVerein({ seed: 1 }).tabs;
-  const kopf = tabs.Benutzer[0];
-  const zeile = tabs.Benutzer.slice(1).find(z => z[kopf.indexOf('rolle')] === rolle);
+  // Rollen stehen in Benutzerrolle (mehrere je Zugang), die E-Mail im Benutzer
+  const bk = tabs.Benutzer[0], rk = tabs.Benutzerrolle[0];
+  const rz = tabs.Benutzerrolle.slice(1).find(z => z[rk.indexOf('rolle')] === rolle);
+  const zeile = rz && tabs.Benutzer.slice(1).find(z => z[bk.indexOf('benutzer_id')] === rz[rk.indexOf('benutzer_id')]);
   if (!zeile) throw new Error('Keine Rolle ' + rolle + ' im synthetischen Verein');
-  nutzer = zeile[kopf.indexOf('email')];
+  nutzer = zeile[bk.indexOf('email')];
 } else {
   // 1b. Leere Datenbank einrichten (wie setup) und einen Benutzer eintragen
   nutzer = 'nutzer@tsv-ergoldsbach.de';

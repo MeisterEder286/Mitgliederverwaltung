@@ -36,18 +36,14 @@
   .mv-kopf h1 { margin: 0; }
   .mv-zuletzt { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
   .mv-zuletzt button { min-height: 36px; }
-  .mv-warnung { background: #fff6dc; color: #5c4400; border-radius: 6px; padding: 10px; margin: 0 0 10px; }
+  .mv-warnung { background: var(--warn-grund); color: var(--warn-text); border-radius: var(--radius); padding: 10px; margin: 0 0 10px; }
   .mv-optionen label { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; }
   .mv-abteilungswahl { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; }
   .mv-abteilungswahl label { display: flex; gap: 10px; align-items: center; min-height: 44px; }
   .mv-abteilungswahl select { min-height: 40px; padding: 4px 8px; border: 1px solid var(--rand); border-radius: var(--radius); font: inherit; background: var(--grund); }
   .mv-kontakt { display: flex; flex-wrap: wrap; gap: 0 16px; margin: -10px 0; }
   .mv-kontakt a { display: inline-flex; align-items: center; min-height: 44px; margin: 0; overflow-wrap: anywhere; }
-  .marke.status-aktiv { background: var(--akzent-hell); color: var(--akzent-hell-text); border-color: #8cc79b; }
-  .marke.status-gekuendigt { background: #fff1cc; color: #5c4400; border-color: #d9b44a; }
-  .marke.status-ausgetreten { background: #eeeeee; color: #454545; border-color: #b5b5b5; }
-  .marke.status-verstorben { background: #e2e2e2; color: #1f1f1f; border-color: #8a8a8a; }
-  .marke.status-extern { background: #e8eef7; color: #24406b; border-color: #9fb3d3; }
+  @media (max-width: 599.98px) { .mv-kontakt { margin: -6px 0 -8px; gap: 0 14px; } .mv-kontakt a { min-height: 40px; } }
   .mv-suchzeile { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
   .mv-suchzeile .filterleiste { flex: 1 1 260px; margin: 0; }
   .mv-suchzeile [hidden] { display: none; }
@@ -63,7 +59,6 @@
   .mv-verteiler select { min-height: 40px; font: inherit; max-width: 100%; min-width: 0; }
   .mv-verteiler a.knopf { display: inline-flex; align-items: center; text-decoration: none; }
   .mv-filter { margin: 0 0 12px; }
-  .mv-filter summary { min-height: 40px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
   .mv-teil { scroll-margin-top: 64px; }
   .mv-teil + .mv-teil { margin-top: 20px; }
   .mv-personkopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -315,18 +310,18 @@
 
   function listenSpalten() {
     var sp = [
-      { feld: 'mitgliedsnummer', titel: 'Nr.' },
+      { feld: 'mitgliedsnummer', titel: 'Nr.', karte: 'neben' },
       { feld: 'nachname', titel: 'Name', wert: function (m) { return A.name(m); }, sort: function (m) { return A.name(m); } }
     ];
-    if (sichtbar('Mitglied', 'geburtsdatum')) sp.push({ feld: 'geburtsdatum', titel: 'Geb.', wert: function (m) { return A.datum(m.geburtsdatum); } });
-    if (sichtbar('Mitglied', 'ort')) sp.push({ feld: 'ort', titel: 'Ort' });
-    sp.push({ feld: 'abteilungen', titel: 'Abteilungen', sortierbar: false, wert: function (m) { return (m.abteilungen || []).map(abteilungsname).join(', '); } });
-    sp.push({ feld: 'funktionen_laufend', titel: 'Funktion', sortierbar: false, wert: function (m) {
+    if (sichtbar('Mitglied', 'geburtsdatum')) sp.push({ feld: 'geburtsdatum', titel: 'Geb.', karte: 'aus', wert: function (m) { return A.datum(m.geburtsdatum); } });
+    if (sichtbar('Mitglied', 'ort')) sp.push({ feld: 'ort', titel: 'Ort', karte: 'neben' });
+    sp.push({ feld: 'abteilungen', titel: 'Abteilungen', sortierbar: false, karte: 'neben', wert: function (m) { return (m.abteilungen || []).map(abteilungsname).join(', '); } });
+    sp.push({ feld: 'funktionen_laufend', titel: 'Funktion', sortierbar: false, karte: 'neben', ohneLeere: true, wert: function (m) {
       return (m.funktionen_laufend || []).map(function (id) { var a = funktionsart(id); return a ? a.bezeichnung : ''; }).join(', ');
     } });
-    sp.push({ feld: 'mitglied_seit', titel: 'seit', wert: function (m) { return A.datum(m.mitglied_seit); } });
-    sp.push({ feld: 'status_abgeleitet', titel: 'Status', wert: statusMarke, sort: statusVon, text: statusText });
-    if (A.sieht('hochsensibel')) sp.push({ feld: 'fz_ampel', titel: 'Nachweise', wert: function (m) { return ampelText(m.fz_ampel); },
+    sp.push({ feld: 'mitglied_seit', titel: 'seit', karte: 'aus', wert: function (m) { return A.datum(m.mitglied_seit); } });
+    sp.push({ feld: 'status_abgeleitet', titel: 'Status', karte: 'marke', wert: statusMarke, sort: statusVon, text: statusText });
+    if (A.sieht('hochsensibel')) sp.push({ feld: 'fz_ampel', titel: 'Nachweise', karte: 'neben', ohneLeere: true, wert: function (m) { return ampelText(m.fz_ampel); },
       text: function (m) { return AMPEL_TEXT[m.fz_ampel] || ''; } });
     return sp;
   }
@@ -347,7 +342,7 @@
       ziel.appendChild(box);
     }
 
-    var kacheln = A.el('div', null, { className: 'kacheln' });
+    var kacheln = A.el('div', null, { className: 'kacheln kompakt' });
 
     var abteilungen = A.daten.liste('abteilungen').filter(function (a) {
       return A.daten.liste('mitglieder').some(function (m) { return (m.abteilungen || []).indexOf(a.abteilung_id) >= 0; });
@@ -407,7 +402,7 @@
       if (erster) A.zeige('mitglied', { id: erster.mitglied_id });
     });
     // Filter einklappbar (spart auf dem Handy Platz); Suchfeld bleibt sichtbar
-    var auf = A.el('details', null, { className: 'mv-filter' }, [A.el('summary', 'Filter')]);
+    var auf = A.el('details', null, { className: 'mv-filter klappe' }, [A.el('summary', 'Filter')]);
     var selects = Array.prototype.slice.call(leiste.querySelectorAll('select'));
     var filterBox = A.el('div', null, { className: 'filterleiste' });
     selects.forEach(function (sel) { filterBox.appendChild(sel); sel.addEventListener('change', zaehleFilter); });
@@ -724,7 +719,7 @@
       return;
     }
     merkeZuletzt(m.mitglied_id);
-    var kopf = A.el('div', null, { className: 'mv-kopf' }, [
+    var kopf = A.el('div', null, { className: 'mv-kopf seitenkopf' }, [
       A.el('h1', A.name(m)),
       A.el('span', 'Nr. ' + m.mitgliedsnummer, { className: 'marke' }),
       statusMarke(m)
@@ -743,19 +738,24 @@
     var familie = familienleiste(m);
     if (familie) ziel.appendChild(familie);
 
-    var knoepfe = A.el('div', null, { className: 'knopfleiste' });
+    // Eine Hauptaktion (Bearbeiten), daneben die häufigen Wege (Schreiben, Notizen …); Seltenes und Folgenschweres
+    // (Austritt, Wiedereintritt, Post kam zurück, Sterbefall) liegt im Menü „Weitere Aktionen“.
+    var knoepfe = A.el('div', null, { className: 'knopfleiste aktionsleiste' });
     var s = statusVon(m);
     if (A.darf('mitglied_bearbeiten') && m.verarbeitung_eingeschraenkt !== true) knoepfe.appendChild(A.knopf('Bearbeiten', function () { bearbeiten(m); }));
-    if (A.darf('austritt_erfassen') && (s === 'aktiv')) knoepfe.appendChild(A.knopf('Austritt erfassen', function () { austrittDialog(m); }, 'zweit'));
-    if (A.darf('mitglied_anlegen') && s === 'ausgetreten') knoepfe.appendChild(A.knopf('Wiedereintritt', function () { wiedereintrittDialog(m); }, 'zweit'));
-    if (A.darf('austritt_erfassen') && s !== 'verstorben') knoepfe.appendChild(A.knopf('Sterbefall', function () { sterbefallDialog(m); }, 'zweit'));
-    if (A.darf('mitglied_bearbeiten') && sichtbar('Mitglied', 'adresse_ungueltig')) {
-      knoepfe.appendChild(A.knopf(m.adresse_ungueltig ? 'Adresse wieder gültig' : 'Post kam zurück', function () {
-        return adresseUngueltig(m.mitglied_id, !m.adresse_ungueltig, true);
-      }, 'zweit'));
-    }
     A.rufeErweiterungen('mitglied.knoepfe', m).forEach(function (k) { knoepfe.appendChild(k); });
-    ziel.appendChild(knoepfe);
+    var weitere = [];
+    if (A.darf('austritt_erfassen') && (s === 'aktiv')) weitere.push({ text: 'Austritt erfassen', aktion: function () { austrittDialog(m); } });
+    if (A.darf('mitglied_anlegen') && s === 'ausgetreten') weitere.push({ text: 'Wiedereintritt', aktion: function () { wiedereintrittDialog(m); } });
+    if (A.darf('mitglied_bearbeiten') && sichtbar('Mitglied', 'adresse_ungueltig')) {
+      weitere.push({ text: m.adresse_ungueltig ? 'Adresse wieder gültig' : 'Post kam zurück', aktion: function () {
+        return adresseUngueltig(m.mitglied_id, !m.adresse_ungueltig, true);
+      } });
+    }
+    if (A.darf('austritt_erfassen') && s !== 'verstorben') weitere.push({ text: 'Sterbefall', aktion: function () { sterbefallDialog(m); }, art: 'gefahr' });
+    var menue = A.aktionsmenue('Weitere Aktionen', weitere);
+    if (menue) knoepfe.appendChild(menue);
+    if (knoepfe.firstChild) ziel.appendChild(knoepfe);
 
     var reiterLeiste = A.el('div', null, { className: 'reiter', role: 'tablist' });
     var inhalt = A.el('div', null, { role: 'tabpanel' });
