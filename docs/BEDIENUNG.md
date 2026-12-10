@@ -92,27 +92,33 @@ Zu jedem Diagramm gibt es die Zahlen als aufklappbare Tabelle. Das Dashboard ent
 - IBANs werden nur maskiert angezeigt; „aufdecken“ wird protokolliert.
 
 ## Mitgliederverwaltung / Vorstand
-- **Neues Mitglied:** Mitglieder → „Mitglied anlegen“. Ein Ablauf für eine einzelne Person oder eine ganze Familie:
-  1. **Wer tritt bei?** Person erfassen; mit „+ Weitere Person (Familie)“ kommen weitere dazu (Nachname, Anschrift und
-     Kontakt werden von Person 1 übernommen). Die Nummern vergibt das System. Bei gleichem Namen und Geburtsdatum
-     erscheint ein Hinweis (oft ein Wiedereintritt → „Wiedereintritt“ statt neu anlegen).
+- **Neues Mitglied:** Mitglieder → „Mitglied anlegen“. Ein Ablauf für eine einzelne Person oder eine ganze Familie –
+  in derselben Reihenfolge wie der Online-Antrag (tsv-ergoldsbach.de/mitglied-werden):
+  1. **Beitragsart:** Familienbeitrag, Ehegattenbeitrag, einer der Einzeltarife, „Einzelbeitrag je Person nach Alter
+     vorschlagen“ (Standard) oder „In eine bestehende Familie / ein bestehendes Ehepaar aufnehmen“ (dann ein Mitglied
+     der Familie suchen). Bei Familie/Ehepaar werden Bezeichnung („Familie …“/„Ehepaar …“) und Betrag vorbelegt; ein
+     Sonderbetrag ist möglich. Ist das gesuchte Mitglied noch in keiner Familie, wird „Neuen Familienbeitrag zusammen
+     mit …“ angeboten. Mit Familien-/Ehegattenbeitrag entfällt die Beitragsart der einzelnen Personen; stattdessen steht
+     je Person die Rolle (Erwachsener/Kind).
+  2. **Mitgliedschaft:** Eintrittsdatum und Abteilung(en) – gelten für alle Personen des Antrags; bei mehreren Personen
+     lässt sich je Person „Abteilungen abweichend festlegen“.
+  3. **Personen:** Person erfassen; mit „+ Weitere Person (Familie / Ehepartner)“ kommen weitere dazu (Nachname, Anschrift
+     und Kontakt werden von Person 1 übernommen). Die Nummern vergibt das System. Bei gleichem Namen und Geburtsdatum
+     erscheint ein Hinweis (oft ein Wiedereintritt → „Wiedereintritt erfassen“ statt neu anlegen).
      **Gesetzliche Vertretung** wird nur bei Personen unter 18 abgefragt; vorgeschlagen wird ein Erwachsener aus dem
      Antrag, alternativ ein Mitglied aus dem Bestand oder ein freier Name.
-  2. **Wer zahlt den Beitrag?** „Neues Konto“ (Kontoinhaber, Zahlweg, IBAN, Mandatsdatum – die Mandatsreferenz vergibt
-     das System), „Zahlt über eine andere Person bzw. ein vorhandenes Konto“ (Person suchen oder Konto wählen) oder
-     „Noch offen“. Gibt es die eingegebene IBAN schon, erscheint sofort ein Hinweis mit Kontoinhaber und Zahlern:
-     „Dieses Konto verwenden“ oder bewusst „Trotzdem ein eigenes, neues Konto anlegen“.
-  3. **Familien-/Ehegattenbeitrag** (bei mehreren Personen oder wenn das gewählte Konto schon zu einer Familie gehört):
-     Regel wählen – „Familienbeitrag“, „Ehegattenbeitrag“ (vorgeschlagen je nachdem, ob Kinder dabei sind) –, in die
-     bestehende Gemeinschaft aufnehmen oder keiner. Betrag und Bezeichnung („Familie …“/„Ehepaar …“) werden vorbelegt.
-     Auch bei **einer** neuen Person geht das: Zahlt sie über das Konto von jemandem (z. B. Kind über die Mutter), wird
-     „Familienbeitrag zusammen mit …“ angeboten – die bisherigen Zahler des Kontos kommen mit in die neue Familie. Gehört
-     das Konto schon zu einer Familie, wird „in die bestehende Gemeinschaft aufnehmen“ vorgeschlagen. Mit Familien-/
-     Ehegattenbeitrag entfällt die Beitragsart der einzelnen Personen (die Pauschale deckt sie ab).
-     Darunter steht sofort, ob die Familie zur Regel passt (z. B. „3 Erwachsene – Familienbeitrag erlaubt 2“). Speichern
-     geht trotzdem; die Abweichung wird gemeldet.
+     Bei Familie/Ehepaar steht unter den Personen sofort, ob sie zur Regel passen (z. B. „3 Erwachsene –
+     Familienbeitrag erlaubt 2“). Speichern geht trotzdem; die Abweichung wird gemeldet.
      Für Personen über 17 erscheinen „Ausbildung / Schule“ und **„Ausbildung voraussichtlich abgeschlossen am“** – mit
      diesem Datum zählen sie bis zur Altersgrenze der Regel (Standard 25) weiter als Kind im Familienbeitrag.
+  4. **Bankverbindung – wer zahlt den Beitrag?** „Neues Konto“ (Kontoinhaber, Zahlweg, IBAN, Mandatsdatum – die
+     Mandatsreferenz vergibt das System), „Zahlt über eine andere Person bzw. ein vorhandenes Konto“ (Person suchen oder
+     Konto wählen) oder „Noch offen“. Gibt es die eingegebene IBAN schon, erscheint sofort ein Hinweis mit Kontoinhaber
+     und Zahlern: „Dieses Konto verwenden“ oder bewusst „Trotzdem ein eigenes, neues Konto anlegen“. Bei Familienbeitrag
+     über ein vorhandenes Konto kommen dessen bisherige Zahler mit in die neue Familie („Zusammen mit …“). Gehört das
+     Konto schon zu einer Familie oder zahlt dort schon jemand, bietet die Maske einen Knopf an, der Schritt 1
+     entsprechend umstellt – umgestellt wird nie automatisch. Bei „bestehende Familie“ entfällt dieser Schritt (es zahlt
+     das Konto der Familie).
   Alles wird in einem Schritt gespeichert – entweder komplett oder gar nicht.
   Beim **Bearbeiten** ist der Abschnitt „Gesetzliche Vertretung“ bei Volljährigen ausgeblendet (außer es ist noch etwas eingetragen).
 - **Zahler ändern:** im Mitglied → „Bearbeiten“ → Abschnitt **„Wer zahlt den Beitrag?“** (statt der früheren Auswahllisten

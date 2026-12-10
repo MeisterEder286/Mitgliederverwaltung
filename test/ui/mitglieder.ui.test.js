@@ -73,7 +73,7 @@ test('Mitgliederverwalter: neues Mitglied mit Abteilung anlegen', async () => {
     await ui.page.getByLabel('Nachname *').fill('Zollner');
     await ui.page.getByLabel('Geburtsdatum', { exact: true }).fill('12.03.2012');
     await ui.page.getByLabel('Geburtsdatum', { exact: true }).dispatchEvent('change');
-    await ui.page.locator('.mv-abteilungswahl label', { hasText: 'Turnen' }).locator('input').check();
+    await ui.page.locator('.mv-mitgliedschaft .mv-abteilungswahl label', { hasText: 'Turnen' }).locator('input').check();
     // minderjährig → gesetzliche Vertretung wird abgefragt (hier: jemand außerhalb des Antrags)
     await ui.page.getByLabel('Wer vertritt?').selectOption('frei');
     await ui.page.locator('.mv-vertretung').getByLabel('Name', { exact: true }).fill('Petra Zollner');
@@ -110,6 +110,11 @@ test('Mitgliederverwalter: Familie aufnehmen, vorhandene IBAN erkennen und Konto
     await navigiere(ui, 'Mitglieder');
     await p.locator('button', { hasText: 'Mitglied anlegen' }).click();
     await p.waitForSelector('text=Wer zahlt den Beitrag?');
+    // Reihenfolge wie im Online-Antrag: zuerst Beitragsart, dann Mitgliedschaft, Personen, Bankverbindung
+    const schritte = await p.locator('h2.mv-schritt').allInnerTexts();
+    assert.deepStrictEqual(schritte.map(t => t.replace(/^\d+\.\s*/, '').split(' ')[0]), ['Beitragsart', 'Mitgliedschaft', 'Personen', 'Bankverbindung']);
+    await p.locator('input[name=mv-beitrag][value=r4]').check();
+    await p.locator('.mv-mitgliedschaft .mv-abteilungswahl label', { hasText: 'Turnen' }).locator('input').check();
     await p.getByLabel('Vorname *').fill('Maria');
     await p.getByLabel('Nachname *').fill('Familienprobe');
     await p.getByLabel('Geburtsdatum', { exact: true }).fill('12.03.1984');
@@ -134,13 +139,17 @@ test('Mitgliederverwalter: Familie aufnehmen, vorhandene IBAN erkennen und Konto
     await p.locator('.mv-ibantreffer button', { hasText: 'Dieses Konto verwenden' }).click();
     assert.strictEqual(await p.locator('#mv-kontowahl').inputValue(), String(konto.beitragskonto_id));
     await keinUeberlauf(ui);
-    // Gehört das Konto schon zu einem Kombi-Beitragsverhältnis, wird „bestehend“ vorgeschlagen, sonst eine neue Familie
-    const gemArt = await p.locator('input[name=mv-gemart]:checked').inputValue();
-    if (gemArt !== 'bestehend') {
-      assert.strictEqual(gemArt, 'r4', 'mit Kind → Familienbeitrag vorgeschlagen');
+    // Gehört das Konto schon zu einem Kombi-Beitragsverhältnis, wird die Aufnahme dort per Knopf angeboten (nie still umgeschaltet)
+    const aufnehmen = p.locator('.mv-zahlung button', { hasText: 'In dieses Beitragsverhältnis aufnehmen' });
+    const bestehend = (await aufnehmen.count()) > 0;
+    assert.strictEqual(await p.locator('input[name=mv-beitrag]:checked').inputValue(), 'r4', 'Schritt 1 bleibt, wie gewählt');
+    if (bestehend) {
+      await aufnehmen.click();
+      assert.strictEqual(await p.locator('input[name=mv-beitrag]:checked').inputValue(), 'bestehend');
+    } else {
       assert.strictEqual(await p.getByLabel('Bezeichnung (optional)').inputValue(), 'Familie Familienprobe');
       assert.strictEqual(await p.getByLabel(/^Sonderbetrag/).inputValue(), '');
-      assert.match(await p.locator('.mv-regelpruefung').innerText(), /Passt zur Regel: \d Erwachsene?r?, 1 Kind/);
+      assert.match(await p.locator('.mv-regelpruefung').innerText(), /passt zur Regel: \d Erwachsene?r?, 1 Kind/);
     }
     await p.locator('button', { hasText: '2 Mitglieder anlegen' }).click();
     await p.waitForSelector('.mv-kopf');
@@ -153,7 +162,9 @@ test('Mitgliederverwalter: Familie aufnehmen, vorhandene IBAN erkennen und Konto
     assert.strictEqual(vFam.beitragskonto_id, konto.beitragskonto_id);
     assert.strictEqual(lena.vertreter_mitglied_id, maria.mitglied_id);
     assert.ok(!maria.vertreter_mitglied_id && !maria.vertreter_name);
-    if (gemArt !== 'bestehend') assert.strictEqual(vFam.beitragsart_id, 4);
+    if (!bestehend) assert.strictEqual(vFam.beitragsart_id, 4);
+    // Abteilungen aus Schritt „Mitgliedschaft“ gelten für alle Personen des Antrags
+    for (const x of [maria, lena]) assert.ok(ui.objekte('Abteilungszugehoerigkeit').some(z => z.mitglied_id === x.mitglied_id && z.abteilung_id === 2));
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
@@ -424,7 +435,7 @@ test('Mitgliederliste: Filter zurücksetzen, Status als Marke mit Symbol', async
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
-test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit ihr, Einzel-Beitragsart entfällt', async () => {
+test('Neues Mitglied (Kind): Familienbeitrag gewählt, zahlt über die Mutter – Familie zusammen mit ihr, Einzel-Beitragsart entfällt', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   const p = ui.page;
   try {
@@ -441,6 +452,8 @@ test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit
     const mutterV = verhaeltnisVon(ui, mutter.mitglied_id);
     await p.evaluate(() => App.zeige('mitglied_neu'));
     await p.waitForSelector('text=Wer zahlt den Beitrag?');
+    const familie = ui.objekte('Beitragsart').find(a => a.typ === 'familie' && a.aktiv !== false);
+    await p.locator('input[name=mv-beitrag][value=r' + familie.beitragsart_id + ']').check();
     await p.getByLabel('Vorname *').fill('Paul');
     await p.getByLabel('Nachname *').fill(mutter.nachname);
     await p.getByLabel('Geburtsdatum', { exact: true }).fill('01.02.2017');
@@ -449,8 +462,8 @@ test('Neues Mitglied (Kind) zahlt über die Mutter: Familienbeitrag zusammen mit
     await p.locator('#mv-kontowahl').selectOption(String(mutterV.beitragskonto_id));
     await p.locator('#mv-kontowahl').dispatchEvent('change');
     await p.waitForSelector('text=Zusammen mit:');
-    assert.match(await p.locator('input[name=mv-gemart]:checked').inputValue(), /^r\d+$/);
-    assert.strictEqual(await p.getByLabel('Einzel-Beitragsart', { exact: true }).isDisabled(), true);
+    assert.strictEqual(await p.locator('input[name=mv-beitrag]:checked').inputValue(), 'r' + familie.beitragsart_id);
+    assert.strictEqual(await p.getByLabel('Einzel-Beitragsart', { exact: true }).isVisible(), false, 'Einzel-Beitragsart entfällt');
     await p.locator('button', { hasText: 'Mitglied anlegen' }).click();
     await p.waitForSelector('.mv-kopf');
     const paul = ui.objekte('Mitglied').find(x => x.vorname === 'Paul' && x.nachname === mutter.nachname);

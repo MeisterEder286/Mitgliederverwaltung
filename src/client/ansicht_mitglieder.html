@@ -85,6 +85,10 @@
   .mv-link { background: none; border: 0; padding: 0; color: var(--akzent); text-decoration: underline; font: inherit; cursor: pointer; text-align: left; min-height: 36px; }
   .mv-ibantreffer label { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
   .mv-person [hidden], .mv-zahlung [hidden], .mv-gemeinschaft [hidden], .mv-neu-gruppe[hidden] { display: none; }
+  .mv-beitragswahl .mv-optionen label { padding: 8px 0; border-bottom: 1px solid var(--flaeche); }
+  .mv-beitragswahl .mv-optionen label:last-child { border-bottom: 0; }
+  .mv-beitragswahl [hidden], .mv-mitgliedschaft [hidden], .mv-regelpruefung[hidden] { display: none; }
+  .mv-schritt { margin-top: 24px; }
   .mv-beitrag-person select, #mv-bz-verh-rolle { min-height: 44px; padding: 4px 8px; border: 1px solid var(--rand); border-radius: var(--radius); font: inherit; background: var(--grund); max-width: 100%; }
 </style>
 <script>
@@ -1665,7 +1669,8 @@
     istKombiArt: istKombiArt, istVerhBeendet: istVerhBeendet, bearbeitbar: bearbeitbar, sichtbar: sichtbar,
     briefanredeVorschlag: briefanredeVorschlag, beitragsartVorschlag: beitragsartVorschlag, zahlenFK: zahlenFK,
     laedt: laedt, mitGruppen: mitGruppen, briefanredeKnopf: briefanredeKnopf,
-    personSuche: personSuche, radios: radios, waehleOptionen: waehleOptionen, ibanPruefen: ibanPruefen, kontoText: kontoText
+    personSuche: personSuche, radios: radios, waehleOptionen: waehleOptionen, ibanPruefen: ibanPruefen, kontoText: kontoText,
+    wiedereintrittDialog: wiedereintrittDialog
   };
 })();
 </script>
