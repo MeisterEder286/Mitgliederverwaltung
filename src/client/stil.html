@@ -44,6 +44,9 @@
     --radius: 12px;
     --radius-karte: 16px;
     --abstand: 16px;
+    --spalte: 1432px;           /* Breite der Inhaltsspalte; Kopf, Navigation und Fuß richten sich daran aus */
+    /* seitlicher Innenabstand, der Kopf/Navigation/Fuß auf die mittige Inhaltsspalte bringt (% = Breite ohne Scrollbalken) */
+    --seitenrand: max(var(--abstand), calc((100% - var(--spalte)) / 2 + var(--abstand)));
     --schatten: 0 1px 2px rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.04);
   }
   * { box-sizing: border-box; }
@@ -68,7 +71,7 @@
   .kopf {
     background: var(--kopf-grund);
     color: var(--kopf-text);
-    padding: 10px var(--abstand);
+    padding: 10px var(--seitenrand);
     border-bottom: 4px solid var(--akzent);
     display: flex;
     flex-wrap: wrap;
@@ -159,7 +162,7 @@
   .unterreiter button:hover { color: var(--text); box-shadow: inset 0 -2px 0 var(--rand); }
   .unterreiter button[aria-current="page"] { color: var(--akzent-dunkel); font-weight: 600; box-shadow: inset 0 -3px 0 var(--akzent); }
 
-  .inhalt { flex: 1; padding: var(--abstand); max-width: 1432px; width: 100%; margin: 0 auto; }
+  .inhalt { flex: 1; padding: var(--abstand); max-width: var(--spalte); width: 100%; margin: 0 auto; }
   .inhalt .formular { max-width: 1068px; }
   .inhalt:focus { outline: none; }
   h1 { font-size: 1.35rem; margin: 0 0 12px; font-weight: 800; letter-spacing: -0.02em; }
@@ -275,7 +278,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 16px;
-    padding: 12px var(--abstand);
+    padding: 12px var(--seitenrand);
     font-size: 0.85rem;
     border-top: 1px solid var(--rand);
     background: var(--flaeche);
@@ -468,7 +471,7 @@
     /* Navigation bleibt beim Scrollen oben stehen; Meldungen und Sprungziele liegen darunter */
     html { scroll-padding-top: 72px; }
     .navigation {
-      position: sticky; top: 0; bottom: auto; gap: 4px; padding: 8px var(--abstand); overflow-x: auto;
+      position: sticky; top: 0; bottom: auto; gap: 4px; padding: 8px var(--seitenrand); overflow-x: auto;
       border-top: 0; border-bottom: 1px solid var(--rand);
     }
     #meldung { top: 69px; }
