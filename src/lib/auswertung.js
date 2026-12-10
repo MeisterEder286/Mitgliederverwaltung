@@ -15,13 +15,13 @@
  *     Funktionsträger (V6) und ohne anonymisierte Anker. Grundlage ist Mitgliedschaft.status (Zeiträume + Sterbedatum).
  *   - Alter: Standard nach Jahrgang (Stichtagsjahr − Geburtsjahr) wie in der BLSV-Meldung; Option 'exakt'.
  *   - [A] Die Grenzen der früheren Access-Abfrage AltersgruppenA sind nicht bekannt; Voreinstellungen „BLSV“ und
- *     „fein“ (bis 6 / 7–14 / 15–18 / 19–26 / 27–40 / 41–60 / ab 61) – in der Oberfläche frei änderbar.
+ *     „fein“ (bis 6 / 7–14 / 15–18 / 19–30 / Zehnerschritte / ab 71) – in der Oberfläche frei änderbar.
  */
 var Auswertung = (function () {
 
   var VORGABEN = {
     blsv: [14, 18, 26],
-    fein: [6, 14, 18, 26, 40, 60]
+    fein: [6, 14, 18, 30, 40, 50, 60, 70]
   };
 
   function liste(daten, tab) { return (daten && daten[tab]) || []; }
