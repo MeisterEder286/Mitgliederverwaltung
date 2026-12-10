@@ -14,7 +14,7 @@
  */
 'use strict';
 const path = require('path');
-const { ladeProjekt, rein } = require(path.join('..', 'test', 'hilfe', 'projekt'));
+const { ladeProjekt, rein, emailFuerRolle } = require(path.join('..', 'test', 'hilfe', 'projekt'));
 const { erzeugeFakes } = require(path.join('..', 'test', 'hilfe', 'gas-fakes'));
 const { erzeugeVerein } = require(path.join('..', 'test', 'daten', 'generator'));
 
@@ -26,9 +26,8 @@ const verein = erzeugeVerein({ seed: 1, mitglieder: anzahl });
 const EXPORTART = ladeProjekt(erzeugeFakes({ tabs: {} }).globale).Mitglieder.EXPORTARTEN[0];
 
 function umgebung() {
-  const k = verein.tabs.Benutzer[0];
-  const z = verein.tabs.Benutzer.slice(1).find(r => r[k.indexOf('rolle')] === 'Mitgliederverwalter');
-  const f = erzeugeFakes({ tabs: verein.tabs, email: z[k.indexOf('email')] });
+  // Rollen stehen in der Tabelle Benutzerrolle; derselbe Helfer wie in den Tests sucht das passende Konto.
+  const f = erzeugeFakes({ tabs: verein.tabs, email: emailFuerRolle(verein.tabs, 'Mitgliederverwalter') });
   const g = ladeProjekt(f.globale);
   return { f, g };
 }
@@ -55,6 +54,19 @@ const AKTIONEN = [
     mitglied: { vorname: 'Erika', nachname: 'Messmaier', geburtsdatum: '2001-04-03', plz: '84061', ort: 'Ergoldsbach', strasse: 'Bahnhofstraße', hausnummer: '3' },
     eintrittsdatum: '2026-10-01', abteilungen: [{ abteilung_id: 2, status: 'aktiv' }], trotzDublette: true
   }]],
+  // So ruft die Oberfläche „Neues Mitglied“ auf: eine erwachsene Person, eine Abteilung, Einzel-Beitragsart, Zahler offen.
+  ['apiMitgliedAufnehmen', 'schreiben', f => {
+    const art = objekte(f, 'Beitragsart').find(x => x.typ === 'einzel' && x.aktiv === 'ja' && Number(x.alter_von) >= 18);
+    return [{
+      eintrittsdatum: '2026-10-01',
+      personen: [{
+        mitglied: { vorname: 'Erich', nachname: 'Aufnahmemaier', geburtsdatum: '1990-01-01', plz: '84061', ort: 'Ergoldsbach' },
+        abteilungen: [{ abteilung_id: 2, status: 'aktiv' }], trotzDublette: true, vertretung: null,
+        beitragsart_id: art.beitragsart_id, rolle: 'einzel'
+      }],
+      zahlung: { art: 'spaeter' }, verhaeltnis: { art: 'einzel' }
+    }];
+  }],
   ['apiFunktionEintragen', 'schreiben', f => {
     const m = objekte(f, 'Mitglied').find(x => x.anonymisiert !== 'ja' && !x.austritt_wirksam);
     const fa = objekte(f, 'Funktionsart').find(x => x.ebene === 'Verein') || objekte(f, 'Funktionsart')[0];
