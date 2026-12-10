@@ -297,6 +297,22 @@
   .tabelle-info { margin: 6px 0; }
   tr.klickbar { cursor: pointer; }
   tr.klickbar:hover td, tr.klickbar:focus td { background: var(--hover); }
+  /* Tabellen-Werkzeuge: Spaltenwahl, Mehrfachauswahl (App.tabelle optionen.spaltenwahl / auswahl) */
+  .tabelle-werkzeuge { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 6px; }
+  .auswahl-alle-schmal { display: none; align-items: center; gap: 8px; margin-right: auto; font-size: 0.9rem; }
+  .auswahlleiste { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px;
+    border: 1px solid var(--akzent); border-radius: var(--radius); background: var(--hover); position: sticky; top: 0; z-index: 2; }
+  .auswahlleiste[hidden] { display: none; }
+  .auswahl-text { font-weight: 600; margin-right: auto; }
+  th.auswahlzelle, td.auswahlzelle { width: 1%; padding-right: 4px; cursor: pointer; }
+  input.auswahlfeld { width: 20px; height: 20px; margin: 0; accent-color: var(--akzent); cursor: pointer; vertical-align: middle; }
+  tr.gewaehlt td { background: var(--hover); }
+  ul.spaltenwahl { list-style: none; margin: 0; padding: 0; }
+  ul.spaltenwahl li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--rand); }
+  ul.spaltenwahl li label { flex: 1 1 auto; }
+  ul.spaltenwahl input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--akzent); }
+  input.tippbestaetigung { display: block; width: 100%; max-width: 320px; margin: 6px 0 0; min-height: 40px; padding: 6px 10px;
+    border: 1px solid var(--rand); border-radius: var(--radius); font: inherit; }
   .sortierknopf { background: none; border: 0; font: inherit; font-weight: 600; cursor: pointer; padding: 0; color: inherit; }
   .filterleiste { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
   .filterleiste .suche { flex: 1 1 220px; }
@@ -462,6 +478,12 @@
     /* Trenner vor jeder sichtbaren Angabe, die nicht die erste ist */
     table.karten td.karte-neben:not(.karte-leer) ~ td.karte-neben:not(.karte-leer)::before { content: '·'; display: inline; margin: 0 6px; flex: none; }
     table.karten td.karte-aus, table.karten td.karte-leer { display: none; }
+    table.karten td.karte-auswahl { flex: 0 0 auto !important; width: auto; order: -3; padding: 0; align-self: center; }
+    table.karten td.karte-auswahl input.auswahlfeld { margin-right: 12px; }
+    table.karten tr.gewaehlt { background: var(--hover); border-color: var(--akzent); }
+    table.karten tr.gewaehlt td { background: transparent; }
+    table.karten td.karte-auswahl::before { content: none; }
+    .tabelle-werkzeuge .auswahl-alle-schmal:not([hidden]) { display: inline-flex; }
     table.karten tr.klickbar:hover, table.karten tr.klickbar:focus { background: var(--hover); }
     table.karten tr.klickbar:hover td, table.karten tr.klickbar:focus td { background: transparent; }
   }

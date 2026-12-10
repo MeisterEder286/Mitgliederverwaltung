@@ -386,7 +386,7 @@
     }, 'gefahr klein');
     if (k.stufe === 'konto_leeren') return A.knopf('Leeren', function (ev) {
       ev.stopPropagation();
-      return A.bestaetige('IBAN und Mandat leeren', 'Bei Konto ' + k.id + ' (' + (k.person || '') + ') IBAN, BIC und Mandat endgültig leeren?', 'Leeren', 'gefahr').then(function (ja) {
+      return A.bestaetigeGetippt('IBAN und Mandat leeren', 'Bei Konto ' + k.id + ' (' + (k.person || '') + ') IBAN, BIC und Mandat endgültig leeren? Das lässt sich nicht rückgängig machen.', 'leeren', 'Leeren').then(function (ja) {
         if (!ja) return;
         return A.rufe('apiDatenschutzKontoLeeren', k.id, k.version).then(function (antwort) {
           A.daten.uebernehme(antwort); A.meldung('Konto geleert.', 'ok'); neuLaden();
@@ -411,7 +411,7 @@
       ziel.appendChild(kacheln);
       if (d.protokoll_bereinigen) {
         ziel.appendChild(A.abschnitt('Protokoll bereinigen', [A.knopf('Jetzt bereinigen', function () {
-          return A.bestaetige('Protokoll bereinigen', 'Alte und neue Werte in ' + d.protokoll_bereinigen + ' Protokolleinträgen leeren? Zeitpunkt, Benutzer und Aktion bleiben erhalten.', 'Bereinigen', 'gefahr').then(function (ja) {
+          return A.bestaetigeGetippt('Protokoll bereinigen', 'Alte und neue Werte in ' + d.protokoll_bereinigen + ' Protokolleinträgen leeren? Zeitpunkt, Benutzer und Aktion bleiben erhalten. Das lässt sich nicht rückgängig machen.', 'bereinigen', 'Bereinigen').then(function (ja) {
             if (!ja) return;
             return A.rufe('apiDatenschutzProtokollBereinigen').then(function (r) { A.meldung(r.anzahl + ' Einträge bereinigt.', 'ok'); neuLaden(); }).catch(function () {});
           });

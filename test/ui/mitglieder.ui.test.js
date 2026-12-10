@@ -436,6 +436,46 @@ test('Mitgliederliste: Filter zurücksetzen, Status als Marke mit Symbol', async
     assert.deepStrictEqual(ui.fehler, []);
   } finally { await ui.schliessen(); }
 });
+test('Mitgliederliste: Mehrfachauswahl → CSV der Auswahl (protokolliert) und Schreiben an die Auswahl', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
+  try {
+    const p = ui.page;
+    await navigiere(ui, 'Mitglieder');
+    const boxen = p.locator('table tbody input.auswahlfeld');
+    await boxen.first().waitFor();
+    const ids = await p.locator('table tbody tr[data-auswahl]').evaluateAll(trs => trs.slice(0, 3).map(t => Number(t.dataset.auswahl)));
+    await boxen.nth(0).click();
+    await boxen.nth(2).click({ modifiers: ['Shift'] });
+    const leiste = p.locator('.auswahlleiste');
+    await leiste.getByText('3 ausgewählt').waitFor();
+    assert.ok(await p.locator('.mv-kopf').count() === 0, 'Klick ins Kästchen öffnet kein Mitglied');
+    await leiste.getByRole('button', { name: 'CSV', exact: true }).click();
+    await p.waitForTimeout(400);
+    assert.ok(ui.downloads.some(d => /Mitglieder_Auswahl/.test(d.name)));
+    assert.ok(ui.aufrufe.includes('apiMitgliederExport'), 'Export protokolliert');
+    await leiste.getByRole('button', { name: 'Schreiben erstellen' }).click();
+    await p.waitForFunction(() => App.aktuell() && App.aktuell().schluessel === 'korrespondenz');
+    const gewaehlt = await p.evaluate(() => (App.aktuell().param || {}).mitglied_ids);
+    assert.deepStrictEqual(gewaehlt.slice().sort(), ids.slice().sort());
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
+test('Mitgliederliste mobil (360 px): Kästchen in der Karte anklickbar, „Alle auswählen“ statt Tabellenkopf', async () => {
+  const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter', breite: 360 });
+  try {
+    const p = ui.page;
+    await navigiere(ui, 'Mitglieder');
+    const box = p.locator('table.karten tbody input.auswahlfeld').first();
+    await box.click();   // schlägt fehl, wenn eine andere Zelle das Kästchen überdeckt
+    await p.locator('.auswahlleiste', { hasText: '1 ausgewählt' }).waitFor();
+    assert.strictEqual(await p.locator('.mv-kopf').count(), 0);
+    assert.ok(await p.locator('.auswahl-alle-schmal').isVisible());
+    await keinUeberlauf(ui);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
 test('Neues Mitglied (Kind): Familienbeitrag gewählt, zahlt über die Mutter – Familie zusammen mit ihr, Einzel-Beitragsart entfällt', async () => {
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   const p = ui.page;
@@ -679,7 +719,7 @@ test('CSV „Aktuelle Auswahl“: sprechender Name, Status ohne Symbol, Reihenfo
     await p.getByRole('button', { name: 'Mitglieder', exact: true }).click();
     await p.waitForSelector('tbody tr');
     await p.locator('th button', { hasText: /^Name/ }).click();     // absteigend
-    const erster = (await p.locator('tbody tr').first().locator('td').nth(1).textContent()).trim();
+    const erster = (await p.locator('tbody tr').first().locator('td').nth(2).textContent()).trim();   // 0 = Auswahlkästchen
     await p.locator('.karte', { hasText: 'Aktuelle Auswahl' }).getByRole('button', { name: 'CSV' }).click();
     await p.waitForTimeout(400);
     const d = ui.downloads[ui.downloads.length - 1];

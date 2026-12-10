@@ -311,7 +311,7 @@
   function listenSpalten() {
     var sp = [
       { feld: 'mitgliedsnummer', titel: 'Nr.', karte: 'neben' },
-      { feld: 'nachname', titel: 'Name', wert: function (m) { return A.name(m); }, sort: function (m) { return A.name(m); } }
+      { feld: 'nachname', titel: 'Name', fest: true, wert: function (m) { return A.name(m); }, sort: function (m) { return A.name(m); } }
     ];
     if (sichtbar('Mitglied', 'geburtsdatum')) sp.push({ feld: 'geburtsdatum', titel: 'Geb.', karte: 'aus', wert: function (m) { return A.datum(m.geburtsdatum); } });
     if (sichtbar('Mitglied', 'ort')) sp.push({ feld: 'ort', titel: 'Ort', karte: 'neben' });
@@ -419,6 +419,8 @@
     ziel.appendChild(kacheln);
     tabelle = A.tabelle(listenSpalten(), [], {
       sortiere: 'nachname', leer: 'Keine Mitglieder für diese Auswahl.', karten: true, kartenTitel: 'nachname',
+      spaltenwahl: 'mitglieder',
+      auswahl: { id: function (m) { return m.mitglied_id; }, name: function (m) { return A.name(m); }, aktionen: auswahlAktionen(function () { return tabelle.spalten(); }) },
       beiKlick: function (m) { A.zeige('mitglied', { id: m.mitglied_id }); }
     });
     ziel.appendChild(tabelle);
@@ -428,7 +430,24 @@
     // Nur sinnvoll für Rollen mit eingeschränkter Sicht (Abteilungsleitung); wer alle sieht, findet jeden über die Liste.
     var siehtAlle = ((A.startdaten.benutzer || {}).rollen || []).some(function (r) { return ['Vorstand', 'Mitgliederverwalter', 'Kassier'].indexOf(r) >= 0; });
     if (A.darf('mitglied_suchen_exakt') && !siehtAlle) zeichneZuordnen(ziel);
-    if (A.darf('export')) zeichneListenExport(ziel, function () { return tabelle.sortiere(gefiltert(leiste.zustand)); });
+    if (A.darf('export')) zeichneListenExport(ziel, function () { return tabelle.sortiere(gefiltert(leiste.zustand)); }, function () { return tabelle.spalten(); });
+  }
+
+  /** Aktionen der Mehrfachauswahl in der Mitgliederliste (nur was die Rolle darf). */
+  function auswahlAktionen(tabelleSpalten) {
+    var l = [];
+    if (A.darf('anschreiben_erstellen')) l.push({ text: 'Schreiben erstellen', aktion: function (ms) {
+      A.zeige('korrespondenz', { mitglied_ids: ms.map(function (m) { return m.mitglied_id; }) });
+    } });
+    if (A.darf('export')) {
+      l.push({ text: 'CSV', aktion: function (ms) { return exportiere('liste', 'Mitglieder – Auswahl', exportSpalten(tabelleSpalten()), ms, ms.length + ' ausgewählt', false); } });
+      l.push({ text: 'Drucken', aktion: function (ms) { return exportiere('liste', 'Mitglieder – Auswahl', exportSpalten(tabelleSpalten()), ms, ms.length + ' ausgewählt', true); } });
+    }
+    return l;
+  }
+  /** Spalten mit Marke/Ampel liefern über `text` den Klartext ohne Symbol. */
+  function exportSpalten(sp) {
+    return sp.map(function (s) { return { titel: s.titel, wert: function (m) { return s.text ? s.text(m) : s.wert ? s.wert(m) : m[s.feld]; } }; });
   }
 
   // ------------------------------------------------------------------ Exaktsuche (Abteilungsleiter)
@@ -483,7 +502,7 @@
     }).catch(function () {});
   }
 
-  function zeichneListenExport(ziel, aktuelleAuswahl) {
+  function zeichneListenExport(ziel, aktuelleAuswahl, gewaehlteSpalten) {
     ziel.appendChild(A.abschnitt('Listen & Export'));
     ziel.appendChild(A.el('p', 'Jeder Export wird protokolliert (wer, wann, welche Liste). Kontaktlisten bitte nicht in Messenger-Gruppen weitergeben.', { className: 'leise' }));
     var nachName = function (a, b) { return A.falte(A.name(a)).localeCompare(A.falte(A.name(b))); };
@@ -491,8 +510,8 @@
     var nameSp = { titel: 'Name', wert: function (m) { return A.name(m); } };
     var listen = [];
     listen.push({ art: 'liste', titel: 'Aktuelle Auswahl', text: 'die oben gefilterte Liste', zeilen: aktuelleAuswahl,
-      // Spalten mit Marke/Ampel liefern über `text` den Klartext ohne Symbol
-      spalten: function () { return listenSpalten().map(function (s) { return { titel: s.titel, wert: function (m) { return s.text ? s.text(m) : s.wert ? s.wert(m) : m[s.feld]; } }; }); } });
+      // exportiert die am Bildschirm gewählten Spalten (Spaltenwahl) in deren Reihenfolge
+      spalten: function () { return exportSpalten((gewaehlteSpalten || listenSpalten)()); } });
     if (sichtbar('Mitglied', 'telefon')) listen.push({ art: 'kontaktliste', titel: 'Kontaktliste', text: 'Name, Telefon, Handy, E-Mail', zeilen: aktive,
       spalten: function () { return [nameSp, { titel: 'Telefon', feld: 'telefon' }, { titel: 'Handy', feld: 'handy' }, { titel: 'E-Mail', feld: 'email' }]; } });
     if (sichtbar('Mitglied', 'geburtsdatum')) {

@@ -904,6 +904,14 @@
    *   Kompakte Karten je Spalte über spalte.karte: 'marke' (rechts neben der Überschrift), 'neben' (ohne Titel
    *     in einer leisen Zeile, mit „·“ getrennt) oder 'aus' (nur in der Tabelle). Ohne Angabe: „Titel: Wert“-Zeile.
    *   spalte.ohneLeere: true – Spalte entfällt, wenn sie in der aktuellen Liste nirgends einen Wert hat.
+   *   spaltenwahl: 'schluessel' – Knopf „Spalten“: Spalten ein-/ausblenden und umordnen. Die Wahl liegt je
+   *     Schlüssel im localStorage dieses Browsers (nur Spaltennamen, keine Personendaten). spalte.fest: true –
+   *     Spalte lässt sich nicht ausblenden (z. B. der Name).
+   *   auswahl: { id(z), name(z), aktionen: [{ text, art, aktion(zeilen) }] } – Kontrollkästchen je Zeile, im Kopf
+   *     „alle“ (bezogen auf die gefilterte Liste), Shift-Klick wählt einen Bereich. Die Auswahl bleibt bei neuem
+   *     Filter oder „Mehr anzeigen“ erhalten; darüber eine Leiste „n ausgewählt“ mit den Aktionen.
+   *   Rückgabe: huelle mit aktualisiere(zeilen), sortiere(zeilen), spalten() (gewählte Spalten in Reihenfolge),
+   *     ausgewaehlte() und auswahlLeeren().
    */
   App.tabelle = function (spalten, zeilen, optionen) {
     optionen = optionen || {};
@@ -933,7 +941,122 @@
       });
       sortLeiste = App.el('div', null, { className: 'kartensortierung' }, [App.el('label', 'Sortieren nach', { htmlFor: wahlId }), sortWahl]);
     }
-    var huelle = App.el('div', null, null, [sortLeiste, rahmen, info, mehr]);
+    // ---- Spaltenwahl
+    var spaltenKey = optionen.spaltenwahl ? 'mv-spalten-' + optionen.spaltenwahl : null;
+    function spaltenId(s) { return s.feld || s.titel; }
+    function ladeSpaltenwahl() {
+      if (!spaltenKey) return null;
+      try { var w = JSON.parse(window.localStorage.getItem(spaltenKey) || 'null'); return w && Array.isArray(w.reihe) && Array.isArray(w.aus) ? w : null; } catch (e) { return null; }
+    }
+    var spaltenEinst = ladeSpaltenwahl();
+    /** Spalten in gewählter Reihenfolge; neue (noch nicht gemerkte) Spalten hinten an. */
+    function geordnet(einst) {
+      if (!einst) return spalten.slice();
+      var l = [];
+      einst.reihe.forEach(function (id) { spalten.forEach(function (s) { if (spaltenId(s) === id && l.indexOf(s) < 0) l.push(s); }); });
+      spalten.forEach(function (s) { if (l.indexOf(s) < 0) l.push(s); });
+      return l;
+    }
+    function gewaehlteSpalten() {
+      return geordnet(spaltenEinst).filter(function (s) { return s.fest || !spaltenEinst || spaltenEinst.aus.indexOf(spaltenId(s)) < 0; });
+    }
+    function spaltenDialog() {
+      var reihe = geordnet(spaltenEinst);
+      var aus = {};
+      (spaltenEinst ? spaltenEinst.aus : []).forEach(function (id) { aus[id] = true; });
+      var ul = App.el('ul', null, { className: 'spaltenwahl' });
+      function zeichneWahl(fokusId, richtung) {
+        App.leere(ul);
+        reihe.forEach(function (s, i) {
+          var id = spaltenId(s);
+          var cb = App.el('input', null, { type: 'checkbox', id: 'spw-' + i, checked: !aus[id], disabled: !!s.fest });
+          cb.addEventListener('change', function () { if (cb.checked) delete aus[id]; else aus[id] = true; });
+          var hoch = App.el('button', '↑', { type: 'button', className: 'knopf zweit klein', disabled: i === 0, aria: { label: s.titel + ' nach oben' } });
+          var runter = App.el('button', '↓', { type: 'button', className: 'knopf zweit klein', disabled: i === reihe.length - 1, aria: { label: s.titel + ' nach unten' } });
+          hoch.addEventListener('click', function () { reihe.splice(i - 1, 0, reihe.splice(i, 1)[0]); zeichneWahl(id, 'hoch'); });
+          runter.addEventListener('click', function () { reihe.splice(i + 1, 0, reihe.splice(i, 1)[0]); zeichneWahl(id, 'runter'); });
+          ul.appendChild(App.el('li', null, { dataset: { spalte: id } }, [cb, App.el('label', s.titel + (s.fest ? ' (immer sichtbar)' : ''), { htmlFor: 'spw-' + i }), hoch, runter]));
+          if (fokusId === id) setTimeout(function () { var k = richtung === 'hoch' ? (hoch.disabled ? runter : hoch) : (runter.disabled ? hoch : runter); k.focus(); }, 0);
+        });
+      }
+      zeichneWahl();
+      var inhalt = App.el('div', null, null, [App.el('p', 'Häkchen = Spalte anzeigen. Mit ↑ ↓ ändern Sie die Reihenfolge. Die Einstellung gilt nur in diesem Browser.', { className: 'leise' }), ul]);
+      App.dialog('Spalten anpassen', inhalt, [
+        { text: 'Standard', aktion: function (schliessen) {
+          spaltenEinst = null;
+          try { window.localStorage.removeItem(spaltenKey); } catch (e) { /* ohne Speicher */ }
+          schliessen(); zeichne();
+        } },
+        { text: 'Abbrechen' },
+        { text: 'Übernehmen', art: '', aktion: function (schliessen) {
+          spaltenEinst = { reihe: reihe.map(spaltenId), aus: Object.keys(aus) };
+          try { window.localStorage.setItem(spaltenKey, JSON.stringify(spaltenEinst)); } catch (e) { /* ohne Speicher: gilt bis zum Neuladen */ }
+          schliessen(); zeichne();
+        } }
+      ]);
+    }
+
+    // ---- Mehrfachauswahl
+    var ausw = optionen.auswahl || null;
+    var gewaehlt = {};          // id → Zeile
+    var letzterIndex = null;    // für Shift-Klick (Index in der aktuell sortierten Liste)
+    var aktuelleListe = [];
+    var alleKopf = null;        // Kontrollkästchen „alle“ im Tabellenkopf
+    var auswahlLeiste = null, auswahlText = null, alleSchmal = null;
+    function zeilenId(z) { return String(ausw.id(z)); }
+    function anzahlGewaehlt() { return Object.keys(gewaehlt).length; }
+    function auswahlZustand() {
+      if (!ausw) return;
+      var n = anzahlGewaehlt();
+      var drin = aktuelleListe.filter(function (z) { return gewaehlt[zeilenId(z)]; }).length;
+      var alle = aktuelleListe.length > 0 && drin === aktuelleListe.length;
+      [alleKopf, alleSchmal && alleSchmal.querySelector('input')].forEach(function (cb) {
+        if (!cb) return;
+        cb.checked = alle;
+        cb.indeterminate = drin > 0 && !alle;
+      });
+      if (alleSchmal) alleSchmal.hidden = !aktuelleListe.length;
+      auswahlText.textContent = n === 1 ? '1 ausgewählt' : App.zahl(n) + ' ausgewählt';
+      if (n > drin) auswahlText.textContent += ' (davon ' + App.zahl(n - drin) + ' durch Filter ausgeblendet)';
+      auswahlLeiste.hidden = n === 0;
+      Array.prototype.forEach.call(rahmen.querySelectorAll('tbody tr[data-auswahl]'), function (tr) {
+        var an = !!gewaehlt[tr.dataset.auswahl];
+        tr.classList.toggle('gewaehlt', an);
+        var cb = tr.querySelector('input.auswahlfeld');
+        if (cb) cb.checked = an;
+      });
+    }
+    function setzeAlle(an) {
+      aktuelleListe.forEach(function (z) { if (an) gewaehlt[zeilenId(z)] = z; else delete gewaehlt[zeilenId(z)]; });
+      letzterIndex = null;
+      auswahlZustand();
+    }
+    function alleKaestchen(text) {
+      var cb = App.el('input', null, { type: 'checkbox', className: 'auswahlfeld' });
+      cb.setAttribute('aria-label', text);
+      cb.addEventListener('change', function () { setzeAlle(cb.checked); });
+      return cb;
+    }
+    var werkzeuge = null;
+    if (spaltenKey || ausw) {
+      werkzeuge = App.el('div', null, { className: 'tabelle-werkzeuge' });
+      if (ausw) {
+        alleSchmal = App.el('label', null, { className: 'auswahl-alle-schmal' }, [alleKaestchen('Alle in der Liste auswählen'), App.el('span', 'Alle auswählen')]);
+        werkzeuge.appendChild(alleSchmal);
+      }
+      if (spaltenKey) werkzeuge.appendChild(App.knopf('Spalten …', spaltenDialog, 'zweit klein'));
+    }
+    if (ausw) {
+      auswahlText = App.el('span', '', { className: 'auswahl-text' });
+      auswahlText.setAttribute('aria-live', 'polite');
+      auswahlLeiste = App.el('div', null, { className: 'auswahlleiste', hidden: true, aria: { label: 'Aktionen für die Auswahl' } }, [auswahlText]);
+      auswahlLeiste.setAttribute('role', 'region');
+      (ausw.aktionen || []).forEach(function (a) {
+        auswahlLeiste.appendChild(App.knopf(a.text, function () { return a.aktion(huelle.ausgewaehlte()); }, a.art === undefined ? 'zweit klein' : a.art));
+      });
+      auswahlLeiste.appendChild(App.knopf('Auswahl aufheben', function () { gewaehlt = {}; letzterIndex = null; auswahlZustand(); }, 'zweit klein'));
+    }
+    var huelle = App.el('div', null, null, [werkzeuge, auswahlLeiste, sortLeiste, rahmen, info, mehr]);
 
     var sichtbar = spalten;   // Spalten der zuletzt gezeichneten Tabelle (ohne leere Spalten mit ohneLeere)
     function wertVon(s, z) { return s.wert ? s.wert(z) : z[s.feld]; }
@@ -961,10 +1084,16 @@
         sortWahl.value = sort.feld ? sort.feld + '|' + (sort.ab ? 'ab' : 'auf') : '';
         sortLeiste.hidden = !liste.length;
       }
-      if (!liste.length) { rahmen.appendChild(App.el('p', optionen.leer || 'Keine Einträge.', { className: 'leise' })); info.textContent = ''; mehr.hidden = true; return; }
-      var t = App.el('table', null, { className: optionen.karten ? 'karten' : '' });
+      aktuelleListe = liste;
+      alleKopf = null;
+      if (!liste.length) { rahmen.appendChild(App.el('p', optionen.leer || 'Keine Einträge.', { className: 'leise' })); info.textContent = ''; mehr.hidden = true; auswahlZustand(); return; }
+      var t = App.el('table', null, { className: (optionen.karten ? 'karten' : '') + (ausw ? ' mit-auswahl' : '') });
       var kopf = App.el('tr');
-      sichtbar = spalten.filter(function (s) { return !s.ohneLeere || liste.some(function (z) { return !leer(wertVon(s, z)); }); });
+      sichtbar = gewaehlteSpalten().filter(function (s) { return !s.ohneLeere || liste.some(function (z) { return !leer(wertVon(s, z)); }); });
+      if (ausw) {
+        alleKopf = alleKaestchen('Alle ' + liste.length + ' Einträge der Liste auswählen');
+        kopf.appendChild(App.el('th', null, { className: 'auswahlzelle', scope: 'col' }, [alleKopf]));
+      }
       sichtbar.forEach(function (s) {
         var th = App.el('th', null, { className: s.zahl ? 'zahl' : '', scope: 'col' });
         if (s.feld && s.sortierbar !== false) {
@@ -977,8 +1106,29 @@
       });
       t.appendChild(App.el('thead', null, null, [kopf]));
       var tbody = App.el('tbody');
-      liste.slice(0, anzahl).forEach(function (z) {
+      liste.slice(0, anzahl).forEach(function (z, index) {
         var tr = App.el('tr');
+        if (ausw) {
+          var zid = zeilenId(z);
+          tr.dataset.auswahl = zid;
+          var cb = App.el('input', null, { type: 'checkbox', className: 'auswahlfeld', checked: !!gewaehlt[zid] });
+          cb.setAttribute('aria-label', 'Auswählen: ' + (ausw.name ? ausw.name(z) : zid));
+          cb.addEventListener('click', function (e) {
+            e.stopPropagation();
+            var an = cb.checked;
+            var von = e.shiftKey && letzterIndex !== null ? Math.min(letzterIndex, index) : index;
+            var bis = e.shiftKey && letzterIndex !== null ? Math.max(letzterIndex, index) : index;
+            for (var i = von; i <= bis; i++) { var x = liste[i]; if (an) gewaehlt[zeilenId(x)] = x; else delete gewaehlt[zeilenId(x)]; }
+            letzterIndex = index;
+            auswahlZustand();
+          });
+          cb.addEventListener('keydown', function (e) { if (e.key === 'Enter') e.stopPropagation(); });
+          var zelle = App.el('td', null, { className: 'auswahlzelle' + (optionen.karten ? ' karte-auswahl' : '') }, [cb]);
+          if (optionen.karten) zelle.setAttribute('data-titel', '');
+          // Klick neben das Kästchen (große Trefferfläche) schaltet um, öffnet aber nicht die Zeile
+          zelle.addEventListener('click', function (e) { e.stopPropagation(); if (e.target === zelle) cb.dispatchEvent(new MouseEvent('click', { shiftKey: e.shiftKey, bubbles: false })); });
+          tr.appendChild(zelle);
+        }
         var klasse = optionen.zeilenKlasse ? optionen.zeilenKlasse(z) : '';
         var umschalter = null;
         if (optionen.beiKlick) {
@@ -1013,6 +1163,7 @@
       info.textContent = liste.length < 20 && liste.length <= anzahl ? '' : Math.min(anzahl, liste.length) + ' von ' + liste.length + ' angezeigt';
       info.hidden = !info.textContent;
       mehr.hidden = liste.length <= anzahl;
+      auswahlZustand();
     }
     /** Zeile auf-/zuklappen (optionen.aufklappen). */
     function klappbar(tr, knopf, z, tbody) {
@@ -1023,7 +1174,7 @@
         if (auf && i < 0) offene.push(z);
         if (!auf && i >= 0) offene.splice(i, 1);
         if (auf && !detail) {
-          detail = App.el('tr', null, { className: 'aufgeklappt' }, [App.el('td', null, { colSpan: sichtbar.length }, [optionen.aufklappen(z)])]);
+          detail = App.el('tr', null, { className: 'aufgeklappt' }, [App.el('td', null, { colSpan: sichtbar.length + (ausw ? 1 : 0) }, [optionen.aufklappen(z)])]);
           tbody.insertBefore(detail, tr.nextSibling);
         } else if (!auf && detail) { detail.remove(); detail = null; }
       }
@@ -1035,8 +1186,16 @@
       });
       setze(offene.indexOf(z) >= 0);
     }
-    huelle.aktualisiere = function (neueZeilen) { zeilen = neueZeilen; anzahl = block; zeichne(); };
+    huelle.aktualisiere = function (neueZeilen) {
+      zeilen = neueZeilen; anzahl = block; letzterIndex = null;
+      // gewählte Zeilen auf die frischen Objekte umbiegen (nach Neuladen der Daten)
+      if (ausw) zeilen.forEach(function (z) { var id = zeilenId(z); if (gewaehlt[id]) gewaehlt[id] = z; });
+      zeichne();
+    };
     huelle.sortiere = sortiert;   // für Exporte: gleiche Reihenfolge wie am Bildschirm
+    huelle.spalten = gewaehlteSpalten;
+    huelle.ausgewaehlte = function () { return sortiert(Object.keys(gewaehlt).map(function (id) { return gewaehlt[id]; })); };
+    huelle.auswahlLeeren = function () { gewaehlt = {}; letzterIndex = null; auswahlZustand(); };
     zeichne();
     return huelle;
   };
@@ -1291,6 +1450,34 @@
         { text: 'Abbrechen', aktion: function (s) { s(); resolve(false); } },
         { text: jaText || 'OK', art: art || '', aktion: function (s) { s(); resolve(true); } }
       ], { beiAbbruch: function () { resolve(false); } });
+    });
+  };
+
+  /**
+   * Rückfrage mit Tippbestätigung → Promise<boolean>. Für unumkehrbare Aktionen: Der Knopf wird erst aktiv,
+   * wenn das Wort `wort` (Groß-/Kleinschreibung egal) eingetippt ist. Escape oder Abbrechen = nein.
+   */
+  App.bestaetigeGetippt = function (titel, text, wort, jaText) {
+    return new Promise(function (resolve) {
+      var id = 'tipp-' + Math.random().toString(36).slice(2, 7);
+      var eingabe = App.el('input', null, { type: 'text', id: id, autocomplete: 'off', spellcheck: false, className: 'tippbestaetigung' });
+      var inhalt = App.el('div', null, null, [
+        App.el('p', text),
+        App.el('label', null, { htmlFor: id }, [document.createTextNode('Zur Bestätigung „'), App.el('strong', wort), document.createTextNode('“ eintippen:')]),
+        eingabe
+      ]);
+      var passt = function () { return eingabe.value.trim().toLocaleLowerCase('de-DE') === String(wort).toLocaleLowerCase('de-DE'); };
+      var erledigt = false;
+      var fertig = function (s, ja) { if (erledigt) return; erledigt = true; s(); resolve(ja); };
+      var d = App.dialog(titel, inhalt, [
+        { text: 'Abbrechen', aktion: function (s) { fertig(s, false); } },
+        { text: jaText || 'OK', art: 'gefahr', aktion: function (s) { if (passt()) fertig(s, true); } }
+      ], { beiAbbruch: function () { if (!erledigt) { erledigt = true; resolve(false); } } });
+      var ja = d.knoepfe[1];
+      ja.disabled = true;
+      eingabe.addEventListener('input', function () { ja.disabled = !passt(); });
+      eingabe.addEventListener('keydown', function (e) { if (e.key === 'Enter' && passt()) { e.preventDefault(); fertig(d.schliessen, true); } });
+      setTimeout(function () { try { eingabe.focus(); } catch (e) { /* egal */ } }, 0);
     });
   };
 

@@ -55,7 +55,11 @@ test('Nachweise als Mitgliederverwalter: Lizenz erfassen, Reiter, Löschen, CSV'
     if (await boxen.count()) {
       await boxen.first().check();
       await p.getByRole('button', { name: 'Markierte Vermerke löschen' }).click();
-      await p.getByRole('button', { name: 'Löschen', exact: true }).click();
+      // Tippbestätigung: Knopf erst nach Eingabe des Worts aktiv
+      const ja = p.getByRole('button', { name: 'Löschen', exact: true });
+      assert.ok(await ja.isDisabled());
+      await p.fill('dialog input.tippbestaetigung', 'LÖSCHEN');
+      await ja.click();
       await p.waitForSelector('.meldung.ok');
       assert.ok(ui.objekte('Qualifikation').some(q => q.geloescht_am));
     }

@@ -21,6 +21,15 @@ angezeigt wird, liefert das System für diese Rolle auch gar nicht aus.
 - **Suchen:** oben auf der Startseite oder in „Mitglieder“ – Name, Mitgliedsnummer, Ort. Umlaute egal (Müller = Mueller).
   Auf der Startseite wählen die Pfeiltasten einen Vorschlag, Enter öffnet ihn, Escape schließt die Vorschläge.
   In „Mitglieder“ setzt „Filter zurücksetzen“ Suche und Filter wieder auf den Grundzustand (Status „aktiv“).
+- **Mehrere Mitglieder auswählen** (Mitgliederliste): Kästchen vor der Zeile anklicken; mit gedrückter Umschalttaste
+  wählt ein zweiter Klick alle Zeilen dazwischen. Das Kästchen im Tabellenkopf (auf dem Handy „Alle auswählen“) nimmt
+  die ganze gefilterte Liste. Die Auswahl bleibt erhalten, wenn Sie danach anders filtern. Die Leiste „n ausgewählt“
+  bietet „Schreiben erstellen“, „CSV“ und „Drucken“ für genau diese Personen.
+- **Spalten anpassen** (Knopf „Spalten …“ über der Mitgliederliste): Spalten ein- und ausblenden und mit ↑ ↓ umordnen.
+  Die Einstellung gilt nur in diesem Browser; „Standard“ stellt den Ausgangszustand her. CSV und Druck der aktuellen
+  Auswahl übernehmen die gewählten Spalten.
+- **Unwiderrufliche Aktionen** (z. B. IBAN und Mandat leeren, Protokoll bereinigen, Führungszeugnis-Vermerke löschen)
+  verlangen, dass Sie das angezeigte Wort eintippen. Erst dann wird der Knopf aktiv.
 - **Listen drucken/exportieren:** jeweils über „Drucken“ (auch „Als PDF speichern“) oder „CSV“ (öffnet in Excel).
   Jeder Export wird mit Name, Zeit und Liste protokolliert. Kontaktlisten bitte nicht in Messenger-Gruppen weitergeben.
 - **E-Mail an alle / an meine Abteilung** (Mitglieder → ganz unten „E-Mail-Verteiler“): Schnellknöpfe „Alle aktiven

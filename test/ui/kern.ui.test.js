@@ -80,6 +80,81 @@ test('Rückfrage: Escape ergibt „nein“, Gefahr-Knopf ist rot markiert', asyn
   } finally { await ui.schliessen(); }
 });
 
+test('Tippbestätigung: Knopf erst nach dem Wort aktiv, Enter bestätigt, Escape ergibt „nein“', async () => {
+  const ui = await starteOberflaeche({ breite: 1000 });
+  try {
+    const p = ui.page;
+    await p.evaluate(() => { window.__a = App.bestaetigeGetippt('Löschen', 'Endgültig?', 'löschen', 'Löschen'); });
+    const ja = p.locator('dialog').getByRole('button', { name: 'Löschen' });
+    assert.match(await ja.getAttribute('class'), /gefahr/);
+    assert.ok(await ja.isDisabled());
+    await p.locator('dialog input.tippbestaetigung').fill('lösch');
+    assert.ok(await ja.isDisabled());
+    await p.locator('dialog input.tippbestaetigung').fill('LÖSCHEN');
+    assert.ok(!(await ja.isDisabled()));
+    await p.locator('dialog input.tippbestaetigung').press('Enter');
+    assert.strictEqual(await p.evaluate(() => window.__a), true);
+    assert.strictEqual(await p.locator('dialog').count(), 0);
+    await p.evaluate(() => { window.__b = App.bestaetigeGetippt('Löschen', 'Endgültig?', 'löschen'); });
+    await p.locator('dialog input.tippbestaetigung').waitFor();
+    await p.keyboard.press('Escape');
+    assert.strictEqual(await p.evaluate(() => window.__b), false);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
+// Hinweis: Im Testbrowser ist localStorage gesperrt; das Merken prüft dieser Test daher nicht (Code fängt das ab).
+test('Tabelle: Spaltenwahl und Mehrfachauswahl mit Shift-Bereich, bleibt bei neuem Filter', async () => {
+  const ui = await starteOberflaeche({ breite: 1000 });
+  try {
+    const p = ui.page;
+    await p.evaluate(() => {
+      try { localStorage.removeItem('mv-spalten-test'); } catch (e) { /* egal */ }
+      const zeilen = [];
+      for (let i = 1; i <= 8; i++) zeilen.push({ id: i, name: 'Person ' + i, ort: 'Ort ' + i, nr: 100 + i });
+      window.__zeilen = zeilen; window.__aktion = null;
+      const sp = [{ feld: 'name', titel: 'Name', fest: true }, { feld: 'ort', titel: 'Ort' }, { feld: 'nr', titel: 'Nr.' }];
+      const t = App.tabelle(sp, zeilen, { sortiere: 'nr', spaltenwahl: 'test',
+        auswahl: { id: z => z.id, name: z => z.name, aktionen: [{ text: 'Tu was', aktion: l => { window.__aktion = l.map(z => z.id); } }] } });
+      window.__t = t;
+      const inhalt = document.getElementById('inhalt'); App.leere(inhalt); inhalt.appendChild(t);
+    });
+    // Spalten: Ort ausblenden, Nr. nach vorn
+    await p.getByRole('button', { name: 'Spalten …' }).click();
+    assert.ok(await p.locator('dialog ul.spaltenwahl li[data-spalte=name] input').isDisabled(), 'Name ist fest');
+    await p.locator('dialog ul.spaltenwahl li[data-spalte=ort] input').uncheck();
+    await p.getByRole('button', { name: 'Nr. nach oben' }).click();
+    await p.getByRole('button', { name: 'Nr. nach oben' }).click();
+    await p.locator('dialog').getByRole('button', { name: 'Übernehmen' }).click();
+    const koepfe = await p.locator('#inhalt thead th').allTextContents();
+    assert.deepStrictEqual(koepfe.slice(1).map(t => t.replace(/[▲▼]/g, '').trim()), ['Nr.', 'Name']);
+    assert.deepStrictEqual(await p.evaluate(() => window.__t.spalten().map(s => s.feld)), ['nr', 'name']);
+    // Auswahl: 2, dann Shift bis 5
+    const boxen = p.locator('#inhalt tbody input.auswahlfeld');
+    await boxen.nth(1).click();
+    await boxen.nth(4).click({ modifiers: ['Shift'] });
+    await p.locator('.auswahlleiste', { hasText: '4 ausgewählt' }).waitFor();
+    assert.strictEqual(await p.locator('#inhalt tbody tr.gewaehlt').count(), 4);
+    // Kopf-Kästchen ist „teilweise“
+    assert.ok(await p.locator('#inhalt thead input.auswahlfeld').evaluate(c => c.indeterminate));
+    // neuer Filter: nur 1–3 sichtbar → Auswahl bleibt, Hinweis auf ausgeblendete
+    await p.evaluate(() => window.__t.aktualisiere(window.__zeilen.slice(0, 3)));
+    await p.locator('.auswahlleiste', { hasText: '4 ausgewählt (davon 2 durch Filter ausgeblendet)' }).waitFor();
+    await p.locator('.auswahlleiste').getByRole('button', { name: 'Tu was' }).click();
+    assert.deepStrictEqual(await p.evaluate(() => window.__aktion), [2, 3, 4, 5]);
+    // Alle (der gefilterten Liste) und aufheben
+    await p.locator('#inhalt thead input.auswahlfeld').check();
+    await p.locator('.auswahlleiste', { hasText: '5 ausgewählt' }).waitFor();
+    await p.locator('.auswahlleiste').getByRole('button', { name: 'Auswahl aufheben' }).click();
+    assert.ok(await p.locator('.auswahlleiste').isHidden());
+    // Standard stellt die Spalten wieder her
+    await p.getByRole('button', { name: 'Spalten …' }).click();
+    await p.locator('dialog').getByRole('button', { name: 'Standard' }).click();
+    assert.strictEqual(await p.locator('#inhalt thead th').count(), 4);
+    assert.deepStrictEqual(ui.fehler, []);
+  } finally { await ui.schliessen(); }
+});
+
 test('Post kam zurück: Erfolgsmeldung mit Rückgängig stellt den alten Stand her', async () => {
   const ui = await starteOberflaeche({ breite: 1000 });
   try {

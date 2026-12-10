@@ -126,7 +126,7 @@
         var l = d.zu_loeschen.filter(function (z) { return zustand.markiert[z.qualifikation_id]; });
         if (!l.length) { A.meldung('Bitte zuerst Vermerke markieren.', 'hinweis'); return; }
         var k = ev.currentTarget;
-        return A.bestaetige('Vermerke löschen', l.length + ' Führungszeugnis-Vermerk(e) werden unwiderruflich geleert.', 'Löschen', 'gefahr').then(function (ja) {
+        return A.bestaetigeGetippt('Vermerke löschen', l.length + ' Führungszeugnis-Vermerk(e) werden unwiderruflich geleert.', 'löschen', 'Löschen').then(function (ja) {
           if (!ja) return;
           k.disabled = true;
           return A.rufe('apiNachweiseLoeschen', l.map(function (z) { return { qualifikation_id: z.qualifikation_id, version: z.version }; })).then(function (r) {
