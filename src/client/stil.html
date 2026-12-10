@@ -135,14 +135,29 @@
   .mehr-liste button:hover { background: var(--hover); }
   .mehr-liste button[aria-current="page"] { color: var(--akzent-dunkel); font-weight: 700; box-shadow: inset 3px 0 0 var(--akzent); background: var(--akzent-hell); }
 
-  /* Unterreiter: Ansichten der aktuellen Gruppe als Pillen über der Liste */
-  .unterreiter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
-  .unterreiter button {
-    min-height: 44px; padding: 6px 14px; border: 1px solid var(--rand); border-radius: 999px;
-    background: var(--grund); color: var(--text); font: inherit; cursor: pointer;
+  /*
+    Unterbereiche (Ebene 2): grauer Streifen direkt unter der Hauptnavigation, randlos über die ganze Breite –
+    gehört optisch zur Navigation, nicht zur Seite. Reiter innerhalb einer Seite (.reiter) stehen weiß auf der Seite.
+    Auf dem Handy eine wischbare Zeile statt Umbruch.
+  */
+  .unterreiter {
+    display: flex; gap: 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: calc(-1 * var(--abstand)) calc(-1 * var(--abstand)) 16px; padding: 0 calc(var(--abstand) - 6px);
+    background: var(--flaeche);
+    /* Fläche bis an die Fensterränder, auch wenn .inhalt auf 1432 px begrenzt ist (kein Querscrollen) */
+    box-shadow: 0 0 0 100vmax var(--flaeche); clip-path: inset(0 -100vmax);
   }
-  .unterreiter button:hover { border-color: var(--akzent); }
-  .unterreiter button[aria-current="page"] { background: var(--akzent); border-color: var(--akzent); color: var(--akzent-text); font-weight: 600; }
+  .unterreiter::-webkit-scrollbar { display: none; }
+  /* Handy: rechter Rand blendet aus – zeigt, dass weitere Unterbereiche zum Wischen da sind */
+  @media (max-width: 719.98px) {
+    .unterreiter { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+  }
+  .unterreiter button {
+    flex: 0 0 auto; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 0; white-space: nowrap;
+    background: none; color: var(--text-leise); font: inherit; font-size: 0.95rem; cursor: pointer;
+  }
+  .unterreiter button:hover { color: var(--text); box-shadow: inset 0 -2px 0 var(--rand); }
+  .unterreiter button[aria-current="page"] { color: var(--akzent-dunkel); font-weight: 600; box-shadow: inset 0 -3px 0 var(--akzent); }
 
   .inhalt { flex: 1; padding: var(--abstand); max-width: 1432px; width: 100%; margin: 0 auto; }
   .inhalt .formular { max-width: 1068px; }

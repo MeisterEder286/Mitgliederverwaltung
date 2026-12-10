@@ -874,8 +874,8 @@
   // Auf schmalen Bildschirmen ist die Reiterleiste wischbar: Wechselt der gewählte Reiter, wird sie (nur waagrecht)
   // so verschoben, dass er ganz zu sehen ist. Selbst gewischte Stellung bleibt, bis die Auswahl wechselt.
   function zeigeAktiveReiter() {
-    Array.prototype.forEach.call(document.querySelectorAll('.reiter'), function (leiste) {
-      var b = leiste.querySelector('[aria-selected="true"]');
+    Array.prototype.forEach.call(document.querySelectorAll('.reiter, .unterreiter'), function (leiste) {
+      var b = leiste.querySelector('[aria-selected="true"], [aria-current="page"]');
       if (!b || leiste.gezeigt === b || !leiste.clientWidth) return;
       leiste.gezeigt = b;
       var l = leiste.getBoundingClientRect(), k = b.getBoundingClientRect();

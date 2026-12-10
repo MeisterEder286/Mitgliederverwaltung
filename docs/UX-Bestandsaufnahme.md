@@ -94,3 +94,10 @@ Jeder Schritt bekommt einen eigenen Commit, mit `npm test` und `npm run test:ui`
 - **Zu erledigen** ist jetzt eine Aufgabenliste (neuer Baustein `App.aufgabenliste`): offene Punkte oben mit farbiger Zahl (Fehler vor Warnungen), Punkte mit 0 gedämpft unter „Nichts offen“, Ladefehler gedämpft am Ende. Ohne offene Punkte: „Alles erledigt“.
 - **Überblick** fasst die Kennzahlen (Mitglieder und Summe offener Beiträge) zusammen; offene Beiträge und Rücklastschriften sind Aufgaben.
 - Ab 960 px zwei Spalten: links Aufgaben und Wiedervorlagen, rechts Überblick und Geburtstage (10 je Block, auf dem Handy als kompakte Karten).
+
+## Umgesetzt (Schritt 3: Navigation)
+
+- **Zwei Muster statt drei:** Die Unterbereiche einer Gruppe (z. B. Mitglieder · Familien · Funktionen) sind jetzt ein grauer Streifen direkt unter der Hauptnavigation, mit Unterstreichung statt grüner Pillen. Sie gehören damit optisch zur Navigation. Reiter innerhalb einer Seite (z. B. Postausgang · Neues Schreiben) stehen weiß auf der Seite.
+- Auf dem Handy ist der Streifen eine wischbare Zeile (Ausblendung am rechten Rand, aktiver Bereich wird ins Bild geschoben) statt zwei umbrechender Pillenzeilen.
+- „Dashboard“ unter Berichte heißt jetzt **„Vereinsentwicklung“** und konkurriert nicht mehr mit der Startseite.
+- Nicht umgesetzt (braucht eine fachliche Entscheidung): Bereiche zusammenlegen oder verschieben, z. B. Notizen ins Mitglied, die zehn Finanz-Reiter gruppieren, Messwerte nur für Admins.

@@ -309,9 +309,9 @@
   // ================================================================== Ansicht
 
   A.registriere('dashboard', {
-    titel: 'Dashboard', aktion: 'dashboard_lesen', reihenfolge: 67,   // Gruppe „Berichte“, nach den Auswertungen
+    titel: 'Vereinsentwicklung', aktion: 'dashboard_lesen', reihenfolge: 67,   // Gruppe „Berichte“, nach den Auswertungen
     zeichne: function (ziel) {
-      ziel.appendChild(A.el('h1', 'Dashboard'));
+      ziel.appendChild(A.el('h1', 'Vereinsentwicklung'));
       var aktuell = Number((A.startdaten.heute || A.heute()).slice(0, 4));
       var wahl = A.el('select', null, { aria: { label: 'Jahr' } });
       for (var j = aktuell; j >= aktuell - 10; j--) wahl.appendChild(A.el('option', String(j), { value: String(j) }));
