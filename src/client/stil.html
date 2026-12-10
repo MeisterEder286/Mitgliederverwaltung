@@ -346,6 +346,32 @@
   .aktionsmenue-liste .knopf.gefahr::after { content: ''; position: absolute; left: 8px; right: 8px; top: -3px; border-top: 1px solid var(--rand); }
   .aktionsmenue-liste .knopf.gefahr:hover:not(:disabled) { background: var(--fehler-grund); color: var(--fehler-text); }
 
+  /* Aufgabenliste (App.aufgabenliste): Zahl als farbige Plakette, Text, Pfeil – offene Punkte zuerst */
+  .aufgaben { list-style: none; margin: 0; padding: 0; }
+  .aufgaben > li + li { border-top: 1px solid var(--flaeche); }
+  .aufgabe {
+    display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 4px;
+    border: 0; background: none; font: inherit; color: inherit; text-align: left;
+  }
+  button.aufgabe { cursor: pointer; border-radius: var(--radius); }
+  button.aufgabe:hover { background: var(--hover); }
+  button.aufgabe::after { content: '›'; margin-left: auto; padding-left: 8px; font-size: 1.3rem; line-height: 1; color: var(--text-leise); }
+  .aufgabe-zahl {
+    flex: 0 0 auto; min-width: 2.6em; padding: 3px 8px; border-radius: 999px; text-align: center;
+    font-weight: 800; font-variant-numeric: tabular-nums; border: 1px solid var(--rand); background: var(--flaeche);
+  }
+  .aufgabe.fehler .aufgabe-zahl { background: var(--fehler-grund); color: var(--fehler-text); border-color: var(--fehler-text); }
+  .aufgabe.warnung .aufgabe-zahl { background: var(--warn-grund); color: var(--warn-text); border-color: var(--warn-rand); }
+  .aufgabe-text { min-width: 0; overflow-wrap: break-word; }
+  .aufgabe.laedt-zeile { color: var(--text-leise); }
+  .aufgabe.null { color: var(--text-leise); }
+  .aufgabe.null .aufgabe-zahl { border-style: dashed; background: none; font-weight: 600; }
+  .aufgabe.laedt-zeile .aufgabe-zahl { border-style: dashed; }
+  .aufgaben.ruhig .aufgabe { min-height: 40px; padding: 4px; font-size: 0.88rem; color: var(--text-leise); }
+  .aufgaben.ruhig .aufgabe-zahl { font-weight: 600; background: none; border-style: dashed; min-width: 2.2em; padding: 1px 6px; }
+  .aufgaben-ruhig-titel { margin: 12px 0 2px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .aufgaben-erledigt { margin: 4px 0; color: var(--ok-text); font-weight: 600; }
+
   /* Aufklapper als Knopf (z. B. „Filter (2 aktiv) ▾“) – sieht bedienbar aus, auch zugeklappt */
   .klappe > summary {
     list-style: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px;

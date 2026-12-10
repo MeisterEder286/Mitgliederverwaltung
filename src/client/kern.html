@@ -1048,6 +1048,60 @@
     if (beiKlick) k.addEventListener('click', beiKlick);
     return k;
   };
+  /**
+   * Aufgabenliste („Zu erledigen“): Zeilen mit farbiger Zahl, Text und Pfeil. Offene Punkte (anzahl > 0) stehen
+   * oben – Fehler vor Warnungen, sonst in Anlegereihenfolge –, Punkte mit 0 gedämpft im Teil „Nichts offen“.
+   * liste.platz() hält für eine später kommende Zahl eine „lädt …“-Zeile; .fuelle(anzahl, text, art, beiKlick)
+   * bzw. .scheitert(text) ersetzt sie. liste.neu(…) = platz().fuelle(…). Ohne offene Punkte: „Alles erledigt“.
+   */
+  App.aufgabenliste = function () {
+    var offen = App.el('ul', null, { className: 'aufgaben' });
+    var ruhigTitel = App.el('p', 'Nichts offen', { className: 'aufgaben-ruhig-titel leise', hidden: true });
+    var ruhig = App.el('ul', null, { className: 'aufgaben ruhig' });
+    var erledigt = App.el('p', '✓ Alles erledigt.', { className: 'aufgaben-erledigt', hidden: true });
+    var huelle = App.el('div', null, { className: 'aufgabenliste' }, [offen, erledigt, ruhigTitel, ruhig]);
+    var nr = 0;
+    function einordnen(ul, li) {
+      var r = Number(li.dataset.rang);
+      var nach = Array.prototype.filter.call(ul.children, function (x) { return Number(x.dataset.rang) > r; })[0];
+      ul.insertBefore(li, nach || null);
+      ruhigTitel.hidden = !ruhig.children.length;
+      erledigt.hidden = offen.children.length > 0;
+    }
+    function zeile(zahl, text, art, beiKlick) {
+      var inhalt = [App.el('span', zahl, { className: 'aufgabe-zahl' }), App.el('span', text, { className: 'aufgabe-text' })];
+      var k = beiKlick ? App.el('button', null, { type: 'button', className: 'aufgabe ' + (art || '') }, inhalt)
+        : App.el('span', null, { className: 'aufgabe ' + (art || '') }, inhalt);
+      if (beiKlick) k.addEventListener('click', beiKlick);
+      return App.el('li', null, null, [k]);
+    }
+    huelle.platz = function () {
+      var eigene = ++nr, li = zeile('…', 'lädt …', 'laedt-zeile start-laedt');
+      li.dataset.rang = String(1000 + eigene);
+      einordnen(offen, li);
+      return {
+        fuelle: function (anzahl, text, art, beiKlick) {
+          li.remove();
+          var neu = zeile(App.zahl(anzahl), text, anzahl ? (art || 'warnung') : 'null', beiKlick);
+          neu.dataset.rang = String((anzahl && art === 'fehler' ? 0 : 1000) + eigene);
+          einordnen(anzahl ? offen : ruhig, neu);
+          return neu;
+        },
+        scheitert: function (text) {
+          li.remove();
+          // unbekannt ist nicht „nichts offen“: gedämpft am Ende der offenen Liste (kein falsches „Alles erledigt“)
+          var neu = zeile('–', text + ' nicht geladen', 'null');
+          neu.dataset.rang = String(2000 + eigene);
+          einordnen(offen, neu);
+        },
+        weg: function () { li.remove(); erledigt.hidden = offen.children.length > 0; }
+      };
+    };
+    huelle.neu = function (anzahl, text, art, beiKlick) { return huelle.platz().fuelle(anzahl, text, art, beiKlick); };
+    erledigt.hidden = false;
+    return huelle;
+  };
+
   App.ampel = function (stufe, text) {   // stufe: 'gruen' | 'gelb' | 'rot' | 'grau'
     var zeichen = { gruen: '●', gelb: '▲', rot: '■', grau: '○' }[stufe] || '○';
     return App.el('span', zeichen + ' ' + text, { className: 'ampel ' + stufe });

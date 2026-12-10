@@ -36,7 +36,7 @@ test('Desktop: Reiter umbrechen, Navigation bleibt oben, Datenfehler-Kachel filt
     await ui.oeffne('start');
     await ui.ruhig();
     assert.strictEqual(await p.locator('.start-laedt').count(), 0, 'alle Platzhalter ersetzt');
-    await p.locator('.kachel', { hasText: 'Datenfehler' }).click();
+    await p.locator('.aufgabe', { hasText: 'Datenfehler' }).click();
     await ui.ruhig();
     assert.strictEqual(await p.getByLabel('Schwere').inputValue(), 'fehler');
     const stufen = await p.$$eval('#inhalt tbody tr td:first-child', l => l.map(x => x.textContent));

@@ -550,7 +550,7 @@
   // ================================================================== Automatisch anbringen
 
   var MIT_KNOPF = 'h1, h2, h3, th, label, dt, legend, .kachel-text, .fin-feld, [data-hilfe]';
-  var NUR_TITEL = '.reiter button, .unterreiter button, .navigation button, .mehr-liste button, button.kachel';
+  var NUR_TITEL = '.reiter button, .unterreiter button, .navigation button, .mehr-liste button, button.kachel, button.aufgabe';
 
   function eintragFuer(el) {
     if (el.dataset && el.dataset.hilfe) return App.hilfeEintrag(el.dataset.hilfe);
@@ -568,7 +568,8 @@
     if (App.aktuell && App.aktuell().schluessel === 'messwerte' && el.tagName !== 'H1' && el.closest('#inhalt')) return;
     el.hilfeVersorgt = true;
     if (el.matches(NUR_TITEL)) {
-      var t = el.matches('button.kachel') ? eintragFuer(el.querySelector('.kachel-text') || el) : eintragFuer(el);
+      var t = el.matches('button.kachel') ? eintragFuer(el.querySelector('.kachel-text') || el)
+        : el.matches('button.aufgabe') ? eintragFuer(el.querySelector('.aufgabe-text') || el) : eintragFuer(el);
       if (t && !el.title) el.title = t.kurz;
       return;
     }

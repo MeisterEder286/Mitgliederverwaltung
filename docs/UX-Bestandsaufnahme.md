@@ -88,3 +88,9 @@ Jeder Schritt bekommt einen eigenen Commit, mit `npm test` und `npm run test:ui`
 - **Mitgliederliste:** Filter als Knopf „Filter ▾“, Kennzahlen als kleine Chips, Karten auf dem Handy zweizeilig (Name + Status, darunter Nr. · Ort · Abteilungen). Spalten „Funktion“ und „Nachweise“ entfallen, wenn sie in der Auswahl leer sind.
 - **Mitglied-Detail:** Bearbeiten ist die Hauptaktion, daneben Schreiben und Notizen. Austritt, Wiedereintritt, Post kam zurück und Sterbefall (rot, abgesetzt) liegen unter „Weitere Aktionen“. Auf dem Handy steht die Beschriftung über dem Wert.
 - **Kopfleiste Handy:** „Beitragsjahr 2026“ in eigener Zeile statt Umbruch.
+
+## Umgesetzt (Schritt 2: Startseite)
+
+- **Zu erledigen** ist jetzt eine Aufgabenliste (neuer Baustein `App.aufgabenliste`): offene Punkte oben mit farbiger Zahl (Fehler vor Warnungen), Punkte mit 0 gedämpft unter „Nichts offen“, Ladefehler gedämpft am Ende. Ohne offene Punkte: „Alles erledigt“.
+- **Überblick** fasst die Kennzahlen (Mitglieder und Summe offener Beiträge) zusammen; offene Beiträge und Rücklastschriften sind Aufgaben.
+- Ab 960 px zwei Spalten: links Aufgaben und Wiedervorlagen, rechts Überblick und Geburtstage (10 je Block, auf dem Handy als kompakte Karten).

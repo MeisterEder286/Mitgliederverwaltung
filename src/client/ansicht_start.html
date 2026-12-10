@@ -15,9 +15,11 @@
     - Geburtstage nur mit Sichtklasse „kontakt“ (Geburtsdatum).
     - Schnellsuche (Name, Nummer, Ort): genau ein Treffer → Mitglied öffnen, sonst Mitgliederliste mit Suchbegriff. Vorschläge als
       Combobox (Pfeiltasten wählen, Enter öffnet, Escape schließt).
-    - Kacheln in Gruppen „Mitglieder“, „Zu erledigen“, „Finanzen“. In „Zu erledigen“ bleiben Kacheln mit 0 gedämpft
-      sichtbar (Bestätigung „nichts zu tun“). Was erst vom Server kommt, hält bis dahin mit einer Kachel „lädt …“ seinen
-      Platz; die Einrichtungs-Hinweise stehen am Seitenende, damit nichts nachträglich verschoben wird.
+    - Aufbau: links „Zu erledigen“ als Aufgabenliste (App.aufgabenliste: offene Punkte zuerst, Fehler vor Warnungen,
+      Punkte mit 0 gedämpft unter „Nichts offen“ – Bestätigung „nichts zu tun“) und Wiedervorlagen; rechts „Überblick“
+      (Kennzahlen, Summe offener Beiträge) und Geburtstage. Ab 960 px zweispaltig, darunter untereinander.
+      Was erst vom Server kommt, hält bis dahin mit einer „lädt …“-Zeile seinen Platz; die Einrichtungs-Hinweise
+      stehen am Seitenende, damit nichts nachträglich verschoben wird.
 -->
 <style>
   .start-suche { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -28,14 +30,17 @@
   .start-vorschlaege li { display: flex; align-items: center; min-height: 44px; padding: 6px 10px; border-bottom: 1px solid var(--flaeche); cursor: pointer; }
   .start-vorschlaege li:hover, .start-vorschlaege li.gewaehlt { background: var(--hover); }
   .start-vorschlaege li.gewaehlt { outline: 2px solid var(--akzent); outline-offset: -2px; }
-  .start-gruppe { margin: 0 0 4px; font-size: 1.05rem; }
+  .start-gruppe { margin: 0 0 8px; font-size: 1.05rem; }
+  .start-raster { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+  @media (min-width: 960px) { .start-raster { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; } }
+  .start-spalte { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .start-bereich { margin: 0; padding: 14px 16px; }
+  .start-bereich .kacheln { margin: 0; }
+  .start-bereich .abschnittskopf { margin-top: 0; }
   .start-slot { display: contents; }
-  .inhalt .kacheln[role="group"] > .kachel, .inhalt .start-slot > .kachel { min-height: 88px; }
   .kachel.start-laedt { border-style: dashed; color: var(--text-leise); }
-  .kachel.start-null { background: var(--flaeche); border-style: dashed; }
-  .kachel.start-null .kachel-zahl { color: var(--text-leise); font-weight: 600; }
   .start-hinweise { list-style: none; padding: 0; margin: 0 0 12px; }
-  .start-hinweise li { padding: 8px 10px; border-left: 4px solid #d39b00; background: #fffaeb; margin: 0 0 6px; border-radius: 0 var(--radius) var(--radius) 0; }
+  .start-hinweise li { padding: 8px 10px; border-left: 4px solid var(--warn-rand); background: #fffaeb; margin: 0 0 6px; border-radius: 0 var(--radius) var(--radius) 0; }
   .start-hinweise li.warnung { border-left-color: var(--fehler-text); background: var(--fehler-grund); }
   .start-hinweise li button { background: none; border: 0; padding: 0; font: inherit; color: var(--akzent); text-decoration: underline; cursor: pointer; text-align: left; }
 </style>
@@ -198,82 +203,81 @@
       if (A.darf('mitglied_lesen')) schnellsuche(ziel);
 
       var z = kennzahlen();
-      // Kacheln in Gruppen mit Überschrift; Plätze (start-slot) halten die Reihenfolge, auch wenn Antworten später kommen.
-      function gruppe(titel) {
-        var h = A.el('h2', titel, { className: 'start-gruppe' });
-        var k = A.el('div', null, { className: 'kacheln', aria: { label: titel } });
-        k.setAttribute('role', 'group');
-        ziel.appendChild(h);
-        ziel.appendChild(k);
-        return k;
+      // Zwei Spalten ab 960 px: links „Zu erledigen“ (+ Wiedervorlagen), rechts „Überblick“ (+ Geburtstage).
+      // Auf dem Handy untereinander in dieser Reihenfolge – das Wichtigste zuerst.
+      var links = A.el('div', null, { className: 'start-spalte' });
+      var rechts = A.el('div', null, { className: 'start-spalte' });
+      ziel.appendChild(A.el('div', null, { className: 'start-raster' }, [links, rechts]));
+      function bereich(spalte, titel, klasse) {
+        var s = spalte.appendChild(A.el('section', null, { className: 'karte start-bereich ' + (klasse || ''), aria: { label: titel } }));
+        s.appendChild(A.el('h2', titel, { className: 'start-gruppe' }));
+        return s;
       }
-      // Platz mit Platzhalterkacheln; fuelle() ersetzt sie durch das Ergebnis, scheitert() meldet den Ausfall an Ort und Stelle.
-      function platz(box, anzahl) {
-        var p = box.appendChild(A.el('div', null, { className: 'start-slot' }));
-        for (var i = 0; i < (anzahl || 0); i++) p.appendChild(A.kachel('…', 'lädt …', 'start-laedt'));
-        return p;
-      }
-      function fuelle(p) { return A.leere(p); }
-      function scheitert(p, text) { return function () { fuelle(p).appendChild(A.kachel('–', text + ' nicht geladen', 'start-null')); }; }
-      // In „Zu erledigen“ bleiben Kacheln mit 0 sichtbar (gedämpft) – sie bestätigen „nichts zu tun“.
-      function aufgabe(box, anzahl, text, art, beiKlick) {
-        return box.appendChild(A.kachel(A.zahl(anzahl), text, anzahl ? art : 'start-null', beiKlick));
-      }
-      var zuMitglieder = function (param) { return function () { A.zeige('mitglieder', param || null); }; };
-      var kacheln = gruppe('Mitglieder');
-      kacheln.appendChild(A.kachel(A.zahl(z.aktiv), nurAbteilung() ? 'aktiv in meiner Abteilung' : 'aktive Mitglieder', '', zuMitglieder({ status: 'aktiv' })));
-      kacheln.appendChild(A.kachel(A.zahl(z.neu), 'Neuaufnahmen ' + jahr(), '', zuMitglieder({ neu: jahr() })));
-      if (z.gekuendigt) kacheln.appendChild(A.kachel(A.zahl(z.gekuendigt), 'gekündigt zum Jahresende', 'warnung', zuMitglieder({ gekuendigt: true })));
-      if (A.sieht('kontakt')) kacheln.appendChild(A.kachel(A.zahl(z.jugend), 'Kinder und Jugendliche', '', zuMitglieder({ jugend: true })));
 
-      var verw = gruppe('Zu erledigen');
+      // ---- Zu erledigen: Aufgabenliste (offene Punkte zuerst, Fehler vor Warnungen; 0 gedämpft unten)
+      var aufgaben = A.aufgabenliste();
+      bereich(links, 'Zu erledigen', 'start-aufgaben').appendChild(aufgaben);
       if (A.sieht('hochsensibel')) {
-        aufgabe(verw, z.fzRot, 'Führungszeugnis fehlt/abgelaufen', 'fehler', function () { A.zeige('nachweise'); });
-        aufgabe(verw, z.fzGelb, 'Führungszeugnis bald fällig', 'warnung', function () { A.zeige('nachweise'); });
+        aufgaben.neu(z.fzRot, 'Führungszeugnis fehlt/abgelaufen', 'fehler', function () { A.zeige('nachweise'); });
+        aufgaben.neu(z.fzGelb, 'Führungszeugnis bald fällig', 'warnung', function () { A.zeige('nachweise'); });
       }
       // nur wer Ehrungen bearbeiten darf, kommt in die Ansicht (F-0203)
-      if (A.darf('ehrung_bearbeiten')) aufgabe(verw, z.ehrungen, 'offene Ehrungen bis ' + jahr(), 'warnung', function () { A.zeige('ehrungen'); });
-      var platzPost = platz(verw, A.darf('anschreiben_erstellen') ? 1 : 0),
-        platzAntraege = platz(verw),
-        platzQualitaet = platz(verw, A.darf('stammdaten_bearbeiten') ? 2 : 0),
-        platzDsgvo = platz(verw, A.darf('datenschutz_bearbeiten') ? 1 : 0),
-        platzWv = platz(verw);
-
-      // Finanzen (nur mit Finanzsicht): bereits geladen → sofort zeigen, sonst im gebündelten Start-Aufruf mitladen
-      var fin = null;
-      function zeichneFinanzen() {
-        if (!fin || A.aktuell().schluessel !== 'start') return;
-        var offen = A.daten.liste('sollstellungen').filter(function (s) {
-          return String(s.jahr) === jahr() && ['offen', 'ruecklastschrift', 'gemahnt', 'widerspruch'].indexOf(s.status) >= 0;
-        });
-        // gleiche Rechnung wie Finanzen → Einzugsstand: Soll + Gebühr − eingegangen, nie negativ
-        var summe = offen.reduce(function (n, s) { return n + Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }, 0);
-        fuelle(fin);
-        fin.appendChild(A.kachel(A.zahl(offen.length), 'offene/strittige Beiträge ' + jahr(), offen.length ? 'warnung' : '', function () { A.zeige('finanzen'); }));
-        fin.appendChild(A.kachel(A.betrag(summe), 'Summe offen/strittig ' + jahr(), '', function () { A.zeige('finanzen'); }));
-        var rl = offen.filter(function (s) { return s.status === 'ruecklastschrift'; }).length;
-        fin.appendChild(A.kachel(A.zahl(rl), 'Rücklastschriften ' + jahr(), rl ? 'fehler' : 'start-null', function () { A.zeige('finanzen'); }));
-      }
-      var ladeFinanzen = A.sieht('finanz') && !A.daten.geladen('finanzen');
-      if (A.sieht('finanz')) {
-        fin = platz(gruppe('Finanzen'), ladeFinanzen ? 3 : 0);
-        if (!ladeFinanzen) zeichneFinanzen();
-      }
+      if (A.darf('ehrung_bearbeiten')) aufgaben.neu(z.ehrungen, 'offene Ehrungen bis ' + jahr(), 'warnung', function () { A.zeige('ehrungen'); });
 
       var brauchtPost = A.darf('anschreiben_erstellen');
       var brauchtAntraege = A.darf('mitglied_anlegen') && A.darf('konto_bearbeiten');
       var brauchtQualitaet = A.darf('stammdaten_bearbeiten');
       var brauchtDsgvo = A.darf('datenschutz_bearbeiten');
       var brauchtHinweise = A.darf('konfig_aendern');
+      var platzPost = brauchtPost ? aufgaben.platz() : null;
+      var platzFehler = brauchtQualitaet ? aufgaben.platz() : null, platzWarn = brauchtQualitaet ? aufgaben.platz() : null;
+      var platzDsgvo = brauchtDsgvo ? aufgaben.platz() : null;
 
-      // Wiedervorlagen aus den internen Notizen (Leserkreis schneidet der Server; hier nur fällige bis heute)
+      // ---- Überblick: Kennzahlen als Kacheln (auf dem Handy kompakte Chips)
+      var ueberblick = A.el('div', null, { className: 'kacheln kompakt', aria: { label: 'Überblick' } });
+      ueberblick.setAttribute('role', 'group');
+      bereich(rechts, 'Überblick').appendChild(ueberblick);
+      var zuMitglieder = function (param) { return function () { A.zeige('mitglieder', param || null); }; };
+      ueberblick.appendChild(A.kachel(A.zahl(z.aktiv), nurAbteilung() ? 'aktiv in meiner Abteilung' : 'aktive Mitglieder', '', zuMitglieder({ status: 'aktiv' })));
+      ueberblick.appendChild(A.kachel(A.zahl(z.neu), 'Neuaufnahmen ' + jahr(), '', zuMitglieder({ neu: jahr() })));
+      if (z.gekuendigt) ueberblick.appendChild(A.kachel(A.zahl(z.gekuendigt), 'gekündigt zum Jahresende', 'warnung', zuMitglieder({ gekuendigt: true })));
+      if (A.sieht('kontakt')) ueberblick.appendChild(A.kachel(A.zahl(z.jugend), 'Kinder und Jugendliche', '', zuMitglieder({ jugend: true })));
+
+      // ---- Finanzen (nur mit Finanzsicht): offene Beiträge + Rücklastschriften als Aufgaben, Summe im Überblick
+      var finSumme = null, finOffen = null, finRl = null;
+      var ladeFinanzen = A.sieht('finanz') && !A.daten.geladen('finanzen');
+      function zeichneFinanzen() {
+        if (!finSumme || A.aktuell().schluessel !== 'start') return;
+        var offen = A.daten.liste('sollstellungen').filter(function (s) {
+          return String(s.jahr) === jahr() && ['offen', 'ruecklastschrift', 'gemahnt', 'widerspruch'].indexOf(s.status) >= 0;
+        });
+        // gleiche Rechnung wie Finanzen → Einzugsstand: Soll + Gebühr − eingegangen, nie negativ
+        var summe = offen.reduce(function (n, s) { return n + Math.max(0, Number(s.soll_betrag || 0) + Number(s.gebuehr || 0) - Number(s.ist_betrag || 0)); }, 0);
+        var rl = offen.filter(function (s) { return s.status === 'ruecklastschrift'; }).length;
+        finRl.fuelle(rl, 'Rücklastschriften ' + jahr(), 'fehler', function () { A.zeige('finanzen'); });
+        finOffen.fuelle(offen.length, 'offene/strittige Beiträge ' + jahr(), 'warnung', function () { A.zeige('finanzen'); });
+        A.leere(finSumme).appendChild(A.kachel(A.betrag(summe), 'Summe offen/strittig ' + jahr(), '', function () { A.zeige('finanzen'); }));
+      }
+      function finanzenScheitern() {
+        if (!finSumme) return;
+        finRl.scheitert('Rücklastschriften'); finOffen.scheitert('Beiträge');
+        A.leere(finSumme).appendChild(A.kachel('–', 'Beiträge nicht geladen'));
+      }
+      if (A.sieht('finanz')) {
+        finRl = aufgaben.platz(); finOffen = aufgaben.platz();
+        finSumme = ueberblick.appendChild(A.el('div', null, { className: 'start-slot' }));
+        if (ladeFinanzen) finSumme.appendChild(A.kachel('…', 'lädt …', 'start-laedt'));
+        else zeichneFinanzen();
+      }
+
+      // ---- Wiedervorlagen aus den internen Notizen (Leserkreis schneidet der Server; hier nur fällige bis heute)
       if (A.darf('notiz_lesen')) {
         var faellig = A.daten.liste('notizen').filter(function (n) {
           return !n.erledigt_am && n.wiedervorlage_am && String(n.wiedervorlage_am) <= heute();
         }).sort(function (a, b) { return String(a.wiedervorlage_am).localeCompare(String(b.wiedervorlage_am)); });
-        aufgabe(platzWv, faellig.length, 'fällige Wiedervorlagen', 'warnung', function () { A.zeige('notizen'); });
+        aufgaben.neu(faellig.length, 'fällige Wiedervorlagen', 'warnung', function () { A.zeige('notizen'); });
         if (faellig.length) {
-          var wv = A.el('div', null, { className: 'start-wiedervorlagen' });
+          var wv = links.appendChild(A.el('section', null, { className: 'karte start-bereich start-wiedervorlagen' }));
           wv.appendChild(A.abschnitt('Wiedervorlagen (' + faellig.length + ')', [A.knopf('alle anzeigen', function () { A.zeige('notizen'); }, 'zweit klein')]));
           var ul = A.el('ul', null, { className: 'liste' });
           faellig.slice(0, 5).forEach(function (n) {
@@ -287,18 +291,18 @@
             ul.appendChild(A.el('li', null, null, [b]));
           });
           wv.appendChild(ul);
-          ziel.appendChild(wv);
         }
       }
 
+      // ---- Geburtstage der nächsten 7 Tage
       if (z.geburtstage.length) {
-        ziel.appendChild(A.el('h2', 'Geburtstage in den nächsten 7 Tagen'));
-        ziel.appendChild(A.tabelle([
+        var gb = bereich(rechts, 'Geburtstage in den nächsten 7 Tagen', 'start-geburtstage');
+        gb.appendChild(A.tabelle([
           { feld: 'name', titel: 'Name', wert: function (x) { return A.name(x.m); }, sort: function (x) { return x.m.nachname; } },
-          { feld: 'tag', titel: 'Datum', wert: function (x) { return A.datum(x.m.geburtsdatum).slice(0, 6); }, sort: function (x) { return x.tage; } },
-          { feld: 'alter', titel: 'wird', zahl: true, wert: function (x) { return (x.m.alter || 0) + (x.tage === 0 ? 0 : 1); } },
-          { feld: 'tage', titel: 'in Tagen', zahl: true, wert: function (x) { return x.tage === 0 ? 'heute' : x.tage; } }
-        ], z.geburtstage, { block: 20, sortiere: 'tage', beiKlick: function (x) { A.zeige('mitglied', { id: x.m.mitglied_id }); } }));
+          { feld: 'tag', titel: 'Datum', karte: 'neben', wert: function (x) { return A.datum(x.m.geburtsdatum).slice(0, 6); }, sort: function (x) { return x.tage; } },
+          { feld: 'alter', titel: 'wird', zahl: true, karte: 'neben', wert: function (x) { return (x.m.alter || 0) + (x.tage === 0 ? 0 : 1); } },
+          { feld: 'tage', titel: 'in Tagen', zahl: true, karte: 'marke', wert: function (x) { return x.tage === 0 ? 'heute' : x.tage; } }
+        ], z.geburtstage, { block: 10, sortiere: 'tage', karten: true, kartenTitel: 'name', beiKlick: function (x) { A.zeige('mitglied', { id: x.m.mitglied_id }); } }));
       }
 
       // zuletzt: Länge unbekannt – am Seitenende verschiebt das Nachladen nichts
@@ -310,40 +314,39 @@
           r = r || {};
           if (ladeFinanzen) {
             if (r.finanzen && !r.finanzen.__fehler) { A.daten.setze(r.finanzen, true); zeichneFinanzen(); }
-            else scheitert(fin, 'Beiträge')();
+            else finanzenScheitern();
           }
           if (brauchtPost) {
             if (r.postausgang && !r.postausgang.__fehler) {
-              aufgabe(fuelle(platzPost), r.postausgang.anzahl || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
-            } else scheitert(platzPost, 'Postausgang')();
+              platzPost.fuelle(r.postausgang.anzahl || 0, 'Schreiben im Postausgang', 'warnung', function () { A.zeige('korrespondenz'); });
+            } else platzPost.scheitert('Postausgang');
           }
           if (brauchtAntraege && r.antraege && !r.antraege.__fehler && r.antraege.anzahl) {
-            platzAntraege.appendChild(A.kachel(A.zahl(r.antraege.anzahl), 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); }));
+            aufgaben.neu(r.antraege.anzahl, 'neue Online-Aufnahmeanträge', 'warnung', function () { A.zeige('beitritt'); });
           }
           if (brauchtQualitaet) {
             if (r.qualitaet && !r.qualitaet.__fehler) {
               var zu = function (schwere) { return function () { A.zeige('verwaltung', { reiter: 'datenqualitaet', schwere: schwere }); }; };
-              fuelle(platzQualitaet);
-              aufgabe(platzQualitaet, r.qualitaet.fehler, 'Datenfehler (Prüfregeln)', 'fehler', zu('fehler'));
-              aufgabe(platzQualitaet, r.qualitaet.warnung || 0, 'Warnungen Datenqualität', 'warnung', zu('warnung'));
-            } else scheitert(platzQualitaet, 'Datenqualität')();
+              platzFehler.fuelle(r.qualitaet.fehler, 'Datenfehler (Prüfregeln)', 'fehler', zu('fehler'));
+              platzWarn.fuelle(r.qualitaet.warnung || 0, 'Warnungen Datenqualität', 'warnung', zu('warnung'));
+            } else { platzFehler.scheitert('Datenqualität'); platzWarn.weg(); }
           }
           if (brauchtDsgvo) {
             if (r.dsgvo && !r.dsgvo.__fehler) {
               var n = (r.dsgvo.anfragen_offen || 0) + (r.dsgvo.anfragen_ueberfaellig || 0);
-              aufgabe(fuelle(platzDsgvo), n, 'offene DSGVO-Anfragen' + (r.dsgvo.anfragen_ueberfaellig ? ' (' + r.dsgvo.anfragen_ueberfaellig + ' überfällig)' : ''),
+              platzDsgvo.fuelle(n, 'offene DSGVO-Anfragen' + (r.dsgvo.anfragen_ueberfaellig ? ' (' + r.dsgvo.anfragen_ueberfaellig + ' überfällig)' : ''),
                 r.dsgvo.anfragen_ueberfaellig ? 'fehler' : 'warnung', function () { A.zeige('datenschutz', { reiter: 'anfragen' }); });
-            } else scheitert(platzDsgvo, 'DSGVO-Anfragen')();
+            } else platzDsgvo.scheitert('DSGVO-Anfragen');
           }
           if (brauchtHinweise && Array.isArray(r.hinweise) && r.hinweise.length) {
-            hinweise.appendChild(A.el('h3', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
+            hinweise.appendChild(A.el('h2', 'Hinweise zur Einrichtung', { className: 'start-gruppe' }));
             hinweise.appendChild(hinweisListe(r.hinweise));
           }
         }).catch(function () {
-          if (ladeFinanzen) scheitert(fin, 'Beiträge')();
-          if (brauchtPost) scheitert(platzPost, 'Postausgang')();
-          if (brauchtQualitaet) scheitert(platzQualitaet, 'Datenqualität')();
-          if (brauchtDsgvo) scheitert(platzDsgvo, 'DSGVO-Anfragen')();
+          if (ladeFinanzen) finanzenScheitern();
+          if (brauchtPost) platzPost.scheitert('Postausgang');
+          if (brauchtQualitaet) { platzFehler.scheitert('Datenqualität'); platzWarn.weg(); }
+          if (brauchtDsgvo) platzDsgvo.scheitert('DSGVO-Anfragen');
         });
       }
     }

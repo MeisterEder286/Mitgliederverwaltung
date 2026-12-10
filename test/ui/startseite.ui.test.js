@@ -55,7 +55,7 @@ test('Startseite: Kachelgruppen mit Überschrift, Schnellsuche per Tastatur', as
   const ui = await starteOberflaeche({ rolle: 'Mitgliederverwalter' });
   try {
     const p = ui.page;
-    for (const h of ['Mitglieder', 'Zu erledigen']) await p.getByRole('heading', { name: h, exact: true }).waitFor();
+    for (const h of ['Überblick', 'Zu erledigen']) await p.getByRole('heading', { name: h, exact: true }).waitFor();
     const m = await p.evaluate(() => App.daten.liste('mitglieder').find(x => x.status_abgeleitet === 'aktiv'));
     const feld = p.getByRole('combobox', { name: 'Mitglied suchen' });
     await feld.fill(m.nachname);
@@ -131,9 +131,9 @@ test('Startkacheln je Rolle: Ehrungen nur mit Recht; FZ-Kachel der Abteilungslei
     try {
       await ui.page.getByRole('heading', { name: 'Zu erledigen', exact: true }).waitFor();
       await ui.ruhig(200);
-      assert.strictEqual(await ui.page.locator('.kachel', { hasText: 'offene Ehrungen' }).count(), 0, rolle + ' sieht Ehrungen-Kachel');
+      assert.strictEqual(await ui.page.locator('.aufgabe', { hasText: 'offene Ehrungen' }).count(), 0, rolle + ' sieht Ehrungen-Aufgabe');
       if (rolle === 'Abteilungsleiter') {
-        const start = await ui.page.locator('.kachel', { hasText: 'Führungszeugnis fehlt/abgelaufen' }).locator('.kachel-zahl').innerText();
+        const start = await ui.page.locator('.aufgabe', { hasText: 'Führungszeugnis fehlt/abgelaufen' }).locator('.aufgabe-zahl').innerText();
         await ui.oeffne('nachweise');
         const nw = ui.page.locator('.kachel', { hasText: 'fehlt / abgelaufen' }).locator('.kachel-zahl');
         await nw.waitFor();
