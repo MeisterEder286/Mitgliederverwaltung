@@ -37,7 +37,7 @@ Abschnitte), `inkl` ist **inklusiv**. Die Summe aller exklusiven Zeiten plus `re
 | `cache` | CacheService: Snapshot-Teile, Benutzer, Konfig |
 | `messung` | Messpuffer im CacheService (get + put je Aufruf) |
 | `laden_ms` | Auswerten aller Skriptdateien bis zum Start der Funktion (`src/0_Messbeginn.js`). [?] Gilt nur, wenn Apps Script diese Datei zuerst lädt. Sonst ist der Wert zu klein. |
-| `seite_ms` | nur `doGet`: Auswerten der HTML-Vorlage (alle `client/*.html`) |
+| `seite_ms` | nur `doGet`: Auswerten der HTML-Vorlage (alle `client/*.html`) und Einsetzen der Startdaten. **Nicht** in `gesamt_ms`/`server_ms` enthalten – immer getrennt ansehen. |
 
 Zähler: `lesungen` (batchGet + SpreadsheetApp), `meta`, `schreibungen`, `flushes`, `oeffnen`, `cache`,
 `zellen_gelesen`, `zellen_geschrieben`, `tabellen` (gelesene Tabs) und `spur` (jeder Zugriff mit Zeitpunkt, Art,
@@ -264,6 +264,21 @@ dokumentierte Entscheidung ändert.
   (CACHEBAR/NEUTRAL/schreibend) lohnt nur für Aktionen mit Serveraufruf beim Reiterwechsel. Welche das sind, zeigt die
   Live-Messung.
 - Sofortanzeige mit Warteschlange (optimistic update) erst nach dem Serverteil. Dabei die Revision des Klicks senden.
+
+### 6.7 Seitenaufruf: Startdaten nicht durch die Vorlage (12/2026)
+
+`doGet` gab die Startdaten über ein Scriptlet in `client/index` aus. `template.evaluate()` verarbeitet große Werte sehr
+langsam: live `seite_ms` = 8.755 bei 12,2 s Seitenaufruf. Nachgestellt in einem Wegwerf-Projekt mit künstlichen Daten
+(1,1 MB, Zeit im Browser bis zur vollständigen Antwort, je ein Durchlauf):
+
+| Weg | Seitenaufruf | davon Seitenbau |
+|---|---|---|
+| Daten über Scriptlet (bisher) | 11,0 s | 8,6 s |
+| Marke in der Vorlage, Daten danach per `replace` + `createHtmlOutput` (jetzt) | 2,4 s | 0,2 s |
+| nur kleine Hülle (Vergleich, zwei Durchläufe) | 1,7 s | – |
+
+Ein eigener Ladebildschirm oder eine Starthülle lohnt sich damit nicht. Messung der echten App nach dem
+Veröffentlichen: offen.
 
 ### Verworfen (aus dem Referenzprojekt übernommen; nicht erneut prüfen ohne neuen Anlass)
 

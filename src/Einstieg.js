@@ -16,6 +16,8 @@
  *     öffentlich sein soll, endet auf „_“ (Apps Script blendet solche Funktionen für google.script.run aus).
  *   - Startdaten werden je nach _Konfig.snapshot_einbetten direkt in die Seite eingebettet (spart einen
  *     Server-Aufruf) oder vom Browser über apiStart nachgeladen – schaltbar, damit beides messbar ist.
+ *   - Startdaten NIE über ein Scriptlet ausgeben: template.evaluate() braucht dafür bei rund 1 MB etwa 8 s. doGet setzt
+ *     sie deshalb erst in die fertige Seite ein (gemessen 12/2026, docs/LEISTUNG.md).
  *   - Kein setXFrameOptionsMode(ALLOWALL): Die Homepage leitet per Redirect weiter, kein iFrame (B3).
  *   - Fehlerseiten sind bewusst nichtssagend (A9); Details stehen nur im Ausführungsprotokoll.
  */
@@ -57,6 +59,9 @@ function AnsichtenHtml_(aktionen) {
   return erlaubt.map(function (a) { return include_(a[0]); }).join('\n');
 }
 
+/** Platzhalter im Block #startdaten; doGet ersetzt ihn nach dem Auswerten der Vorlage durch das JSON. */
+var STARTDATEN_MARKE_ = '@@STARTDATEN@@';
+
 /**
  * Liefert die Oberfläche aus. Mit ?messen=1 hängt das Messwerk einen Bericht an – nur für Rollen mit messung_lesen
  * (Api.ausfuehren prüft das); er steht dann als <script type="application/json" id="mess-start"> in der Seite.
@@ -74,19 +79,25 @@ function doGet(e) {
   }
   var t0 = Date.now();
   var t = HtmlService.createTemplateFromFile('client/index');
-  t.startdatenJson = antwort.daten ? JsonEinbetten_(antwort.daten) : '';
+  t.startdatenJson = antwort.daten ? STARTDATEN_MARKE_ : '';   // Daten nie durch die Vorlage (siehe Kopfkommentar)
   t.ansichtenHtml = AnsichtenHtml_(benutzerAktionen);
-  var seite = Seite_(t);
+  var ausgabe = t.evaluate();
+  if (antwort.daten) {
+    var json = JsonEinbetten_(antwort.daten);
+    // Ersetzung als Funktion: „$&“ o. Ä. in den Daten bleibt wörtlich. Die Marke steht vor allen Skripten, also trifft die erste.
+    ausgabe = HtmlService.createHtmlOutput(ausgabe.getContent().replace(STARTDATEN_MARKE_, function () { return json; }));
+  }
+  var seite = Seite_(ausgabe);
   if (antwort._mess) {
-    antwort._mess.seite_ms = Date.now() - t0;   // Vorlage auswerten (alle client/*.html einbinden)
+    antwort._mess.seite_ms = Date.now() - t0;   // Vorlage auswerten (alle client/*.html einbinden) und Startdaten einsetzen
     seite.append('<script type="application/json" id="mess-start">' + JsonEinbetten_(antwort._mess) + '</script>');
   }
   return seite;
 }
 
 /** Titel und Viewport für jede ausgelieferte Seite (mobile-first, B7). */
-function Seite_(template) {
-  return template.evaluate()
+function Seite_(ausgabe) {
+  return ausgabe
     .setTitle('Mitgliederverwaltung TSV Ergoldsbach')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -160,7 +171,7 @@ function KeinZugang_(art) {
   } catch (err) {
     console.error('KeinZugang_: Konfig nicht lesbar', err);
   }
-  return Seite_(t);
+  return Seite_(t.evaluate());
 }
 
 /** Bindet eine HTML-Datei (z. B. client/stil) in ein Template ein. */

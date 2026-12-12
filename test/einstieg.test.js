@@ -12,16 +12,22 @@ const path = require('path');
 const vm = require('vm');
 const { rein } = require('./hilfe/projekt');
 
+/** Inhalt des Blocks #startdaten in der ausgelieferten Seite. */
+function startdatenBlock(seite) { return seite.getContent().match(/id="startdaten">([\s\S]*?)<\/script>/)[1]; }
+
 function lade(optionen) {
   const o = Object.assign({ einbetten: 'ja', zugriff: true, funktionskonto: true }, optionen);
   const protokoll = { aktionen: [], templates: [], trigger: [], messungen: null, setup: 0 };
-  const ktx = { email: 'kassier@tsv.example', name: 'Rita <b>', rollen: ['Kassier'], abteilungen: [], aktionen: ['start'], sicht: ['intern'] };
+  const ktx = { email: 'kassier@tsv.example', name: 'Rita <b> $& $1', rollen: ['Kassier'], abteilungen: [], aktionen: ['start'], sicht: ['intern'] };
 
   function template(datei) {
     const t = { datei, evaluate() {
       const ausgabe = { titel: null, meta: {}, setTitle(x) { this.titel = x; return this; },
-        addMetaTag(k, v) { this.meta[k] = v; return this; }, template: t };
+        addMetaTag(k, v) { this.meta[k] = v; return this; }, template: t,
+        inhalt: '<script type="application/json" id="startdaten">' + t.startdatenJson + '</script>' + t.ansichtenHtml,
+        getContent() { return this.inhalt; } };
       protokoll.templates.push(t);
+      protokoll.letzte = ausgabe;
       return ausgabe;
     } };
     return t;
@@ -47,7 +53,8 @@ function lade(optionen) {
       heute() { return '2026-10-25'; } },
     Messung: { auswertung() { return [{ funktion: 'apiPing' }]; }, clientWerte(l) { protokoll.messungen = l; } },
     Setup: { ausfuehren() { protokoll.setup++; return 'Bericht'; } },
-    HtmlService: { createTemplateFromFile: template, createHtmlOutputFromFile(n) { return { getContent: () => '<!-- ' + n + ' -->' }; } },
+    HtmlService: { createTemplateFromFile: template,
+      createHtmlOutput(h) { return Object.assign({}, protokoll.letzte, { inhalt: h, titel: null, meta: {} }); }, createHtmlOutputFromFile(n) { return { getContent: () => '<!-- ' + n + ' -->' }; } },
     ScriptApp: {
       getProjectTriggers() { return [{ getHandlerFunction: () => 'messungSchreiben', id: 'alt' }, { getHandlerFunction: () => 'anderes' }]; },
       deleteTrigger(t) { protokoll.trigger.push(['geloescht', t.id]); },
@@ -77,11 +84,12 @@ test('doGet bettet rollengeprüfte Startdaten ein und maskiert < gegen Skript-Au
   assert.strictEqual(seite.template.datei, 'client/index');
   assert.strictEqual(seite.titel, 'Mitgliederverwaltung TSV Ergoldsbach');
   assert.strictEqual(seite.meta.viewport, 'width=device-width, initial-scale=1');
-  const json = seite.template.startdatenJson;
+  const json = startdatenBlock(seite);
   assert.ok(!json.includes('<'), 'kein rohes < im eingebetteten JSON');
   const daten = JSON.parse(json);
   assert.strictEqual(daten.abteilungen[0].bezeichnung, 'Fußball</script>');
   assert.deepStrictEqual(Object.keys(daten.abteilungen[0]).sort(), ['aktiv', 'bezeichnung', 'id']);
+  assert.strictEqual(daten.benutzer.name, 'Rita <b> $& $1', 'Ersetzungsmuster bleiben wörtlich');
   assert.strictEqual(daten.beitragsjahr, '2026');
   assert.ok(daten.snapshot && daten.snapshot.listen && daten.snapshot.listen.mitglieder, 'Snapshot eingebettet (Spaltenform)');
   assert.strictEqual(daten.heute, '2026-10-25');
@@ -92,9 +100,18 @@ test('doGet bettet rollengeprüfte Startdaten ein und maskiert < gegen Skript-Au
   assert.ok(!seite.template.ansichtenHtml.includes('client/ansicht_verwaltung'), 'Verwaltung ohne stammdaten_bearbeiten nicht eingebunden');
 });
 
+test('doGet schickt die Startdaten nicht durch die Vorlage (evaluate() braucht sonst mehrere Sekunden)', () => {
+  const { g } = lade();
+  const seite = g.doGet({});
+  assert.strictEqual(seite.template.startdatenJson, g.STARTDATEN_MARKE_);
+  assert.ok(!seite.getContent().includes(g.STARTDATEN_MARKE_), 'Marke ersetzt');
+  const index = fs.readFileSync(path.join(__dirname, '..', 'src', 'client', 'index.html'), 'utf8');
+  assert.match(index, /id="startdaten"><\?!= startdatenJson \?><\/script>/);
+});
+
 test('doGet ohne Einbettung liefert leeren Startdaten-Block', () => {
   const { g } = lade({ einbetten: 'nein' });
-  assert.strictEqual(g.doGet({}).template.startdatenJson, '');
+  assert.strictEqual(startdatenBlock(g.doGet({})), '');
 });
 
 test('doGet ohne Berechtigung zeigt die generische Seite', () => {
